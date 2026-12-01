@@ -1,29 +1,96 @@
-# OmniHarness
+<p align="center">
+  <img src="public/icons/icon-192-v2.png" width="84" height="84" alt="OmniHarness logo" />
+</p>
 
-OmniHarness is a local control plane for supervising ACP-backed coding agents.
-One logical headless runner owns SQLite, auth, supervision, PTYs, and agent
-processes; the shared Vite interface runs in the web/PWA, Electron, iOS,
-Android, and VS Code and can stay connected to multiple runners.
+<h1 align="center">OmniHarness</h1>
 
-Use it when you want one durable place to start coding-agent runs, watch worker output, recover conversations, inspect execution events, and keep local agent processes under one durable control surface.
+<p align="center">
+  <strong>All your coding agents in one window.</strong><br />
+  Claude Code, Codex, Gemini and OpenCode, on every machine you work on, with files, a terminal and previews next to each conversation.
+</p>
 
-## What You Get
+<p align="center">
+  <a href="https://omniharness.dev">Website</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/setup-and-operations.md">Setup &amp; operations</a> ·
+  <a href="LICENSE">AGPL-3.0</a>
+</p>
 
-- **Multi-agent supervision:** start implementation, planning, and direct-control conversations with supported ACP workers.
-- **Live run visibility:** stream messages, worker output, execution events, and status changes while a run is active.
-- **Durable local history:** persist runs, messages, workers, settings, auth records, and execution events in SQLite.
-- **CLI parity:** launch and watch the same conversation modes from the terminal.
-- **ACP server mode:** expose OmniHarness itself as an ACP agent over stdio for compatible clients.
-- **Managed agent environment:** spawn workers with a practical `PATH` even when the app starts from a GUI, editor, or service manager.
-- **Phone-friendly local UI:** run the web app as a local PWA for supervising work away from the terminal.
-- **Multi-runner clients:** save any number of authenticated runners, keep their
-  event streams live, and switch the visible workspace without reconnecting.
+<p align="center">
+  <img src="docs/images/chat.jpg" alt="OmniHarness desktop app: three machines in the sidebar, Claude and Codex sessions grouped by project, and a conversation showing generated app screens inline" />
+</p>
 
-## Project Status
+## Why
 
-OmniHarness is early open-source software under active development. Expect sharp edges, fast-moving internals, and occasional database or workflow changes. The core local loop is the priority: reliable worker launch, observable agent activity, durable recovery, and straightforward developer setup.
+Coding CLIs are good at the work and bad at being managed. You end up with a
+terminal tab per agent, a different machine for each project, and no way to
+check on any of it from your phone. When a subscription hits its limit at 2am,
+the run just stops.
 
-## Install On macOS
+OmniHarness gives those CLIs one home. A small runner on each of your machines
+owns the agent processes, terminals, credentials and history. The interface
+connects to every runner at once, from a browser, the desktop app, VS Code or
+your phone, and keeps each conversation in its project with the files and shell
+it needs.
+
+It uses the CLI logins and subscriptions you already have. No API keys needed.
+
+## What it looks like
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/files.jpg" alt="File browser with a code viewer next to the session list" /></td>
+    <td width="50%"><img src="docs/images/terminal.jpg" alt="Terminal panel open beside a conversation" /></td>
+  </tr>
+  <tr>
+    <td><strong>File browser.</strong> Browse the session's project on whichever machine it runs on, read highlighted code, edit in place, or dock it beside the chat.</td>
+    <td><strong>Terminal.</strong> A real shell in the project directory on the agent's machine, for checking git or running the tests yourself.</td>
+  </tr>
+</table>
+
+## Features
+
+### One place for every agent and machine
+
+- Claude Code, Codex, Gemini CLI and OpenCode, all driven over the
+  [Agent Client Protocol](https://agentclientprotocol.com/).
+- Any number of machines. Each runs its own runner; the app stays connected to
+  all of them, tags every session with its machine, and switches without
+  reconnecting.
+- Sessions grouped by project, with search and pinning that follows you across
+  runners.
+
+### The context next to the conversation
+
+- Project file browser, code viewer and Markdown editor.
+- Inline previews for images, HTML pages and video.
+- An integrated terminal on the same machine as the agent.
+- Per-CLI model, reasoning effort and permission mode pickers in the composer.
+
+### Long runs that look after themselves
+
+- Quota-aware recovery: when a CLI hits its usage limit, the conversation waits
+  and resumes automatically at the reset time, even across restarts.
+- Several accounts per CLI, picked by priority, round robin, remaining quota, or
+  subscription first with API keys as a fallback.
+- Fork a conversation into a different CLI with an inspectable handoff, or into
+  a fresh git worktree.
+- Resume Claude Code sessions you started in a terminal.
+- Push notifications when an agent asks a question or needs permission.
+- Optional auto-commit of milestones.
+- Durable history in SQLite, so reconnecting or restarting never loses a
+  conversation.
+
+### Use it from anywhere
+
+- Web app and installable PWA, Electron desktop app, iOS and Android, and a
+  VS Code extension. All of them are clients; the runner does the work.
+- Private access from your other devices through Tailscale, set up with one
+  command.
+- A terminal CLI (`./omni`), an ACP server mode so other agents and editors can
+  drive OmniHarness, and a key-protected [HTTP API](docs/public-http-api.md).
+
+## Quick start
 
 The supported release path is a Mac with `git`, `curl`, and Terminal. Clone the
 repository and run the launcher:
@@ -89,316 +156,54 @@ check `dist/interface/.build-state.json` and rebuild the web interface only
 when the artifact is missing, incomplete, or stale. Development mode uses Vite
 and does not run this production rebuild gate.
 
-## Clients and deployment
+## Reach it from your phone or another Mac
 
-### Access through ngrok
-
-After completing local setup, run `ngrok http http://127.0.0.1:3050` in a
-second terminal ([ngrok CLI documentation](https://ngrok.com/docs/agent/cli)).
-Copy the HTTPS forwarding URL printed by ngrok and add it to the repository's
-`.env`, alongside the password configuration created by the launcher:
-
-```dotenv
-OMNIHARNESS_PUBLIC_ORIGIN=https://your-assigned-domain.ngrok-free.app
-OMNIHARNESS_TRUSTED_PROXIES=127.0.0.1
-```
-
-Replace the example domain with your actual URL, then restart OmniHarness with
-`./omniharness`. Open the HTTPS URL and log in with the password chosen during
-setup. Update the public origin and restart if your tunnel URL changes.
-
-Without the public origin or trusted proxy configuration, login can fail with
-“Cross-site request rejected.” Forward to port `3050`, which serves both the
-production interface and API. The proxy address above applies to ngrok running
-on the same machine and forwarding to `127.0.0.1`; other deployments should use
-their actual proxy peer address, never a catch-all trusted range.
-
-### Other clients
-
-The browser/PWA is served by any runner with `dist/interface`. The other hosts
-are remote clients and never embed or start a runner:
-
-```bash
-pnpm electron:build
-pnpm electron:package:local
-pnpm vscode:build
-pnpm vscode:package
-pnpm mobile:sync
-```
-
-Operational and security details:
-
-- [Runner deployment, data roots, proxies, backup, and smoke checks](docs/deployment/runner-operations.md)
-- [Authentication, sessions, credential storage, identity, and TLS](docs/security/authentication-and-tls.md)
-- [Desktop/editor migration, mobile/PWA limits, and v1 non-goals](docs/platforms/client-migration-and-limits.md)
-
-Run the separate restart control app if you want a small remote escape hatch
-with its own password-gated interface:
-
-```bash
-pnpm restart:control
-```
-
-It listens on port `3099`. Open `http://localhost:3099` to see status, recent
-logs, and buttons to start OmniHarness in dev or production mode. The web login
-uses `OMNIHARNESS_AUTH_PASSWORD_HASH` or `OMNIHARNESS_AUTH_PASSWORD` when either
-is configured, then falls back to `OMNIHARNESS_REMOTE_RESTART_PASSWORD`, then to
-the generated token file.
-
-To keep the restart controller alive across reboots even when macOS does not
-auto-login, install the boot-time daemon:
-
-```bash
-./scripts/install-restarter.sh
-```
-
-It installs as a `LaunchDaemon` by default. If you explicitly want the older
-login-session `LaunchAgent` behavior, set
-`OMNIHARNESS_RESTART_LAUNCHD_SCOPE=user` before running the installer.
-The installed job also restores the last runner mode (`dev` or `prod`) after a
-reboot. Using Stop in the restart controller removes that saved intent, so an
-intentionally stopped runner stays stopped after later controller restarts.
-
-The script API creates `.omniharness/remote-restart-token` on first run and
-accepts bearer auth:
-
-```bash
-curl -X POST "http://HOST:3099/restart?mode=dev" \
-  -H "Authorization: Bearer $(cat .omniharness/remote-restart-token)"
-```
-
-Use `mode=prod` to launch `./omniharness` instead of `pnpm run dev`.
-
-For public access through Cloudflare Tunnel, expose the restart app as a second
-hostname only if you intentionally want that public-tunnel deployment:
-
-```yaml
-ingress:
-  - hostname: horse-battery-staple.omniharness.dev
-    service: http://localhost:3050
-  - hostname: restart-horse-battery-staple.omniharness.dev
-    service: http://localhost:3099
-  - service: http_status:404
-```
-
-## Optional Setup
-
-Create a local env file only if you want password auth, phone pairing, public-origin links, or API-key based agent/model access:
-
-```bash
-cp .env.example .env
-```
-
-Local agent CLIs that are already logged in usually work without API keys. If you want workers to use provider keys from the environment, fill in the relevant variables in `.env`.
-
-## Password Auth
-
-OmniHarness requires a password before the web UI can create an authenticated session or pair a phone.
-
-For the simplest local setup, run the launcher and follow the prompt:
-
-```bash
-./omniharness
-```
-
-If `.env` or the current shell already contains `OMNIHARNESS_AUTH_PASSWORD` or
-`OMNIHARNESS_AUTH_PASSWORD_HASH`, the launcher keeps that existing configuration.
-
-Change or reset the password from the repo root:
-
-```bash
-pnpm auth:password set
-```
-
-Pass the password as an argument when you need a one-line command:
-
-```bash
-pnpm auth:password set "new-password"
-```
-
-The command removes active `OMNIHARNESS_AUTH_PASSWORD` and
-`OMNIHARNESS_AUTH_PASSWORD_HASH` lines from `.env`, then writes one fresh
-Argon2 hash. Restart OmniHarness after changing the password.
-
-Check or test the configured password:
-
-```bash
-pnpm auth:password status
-pnpm auth:password verify "new-password"
-```
-
-Hash-only passwords cannot be printed back out. If `status` says the password is
-hash-only and you do not know it, run `pnpm auth:password set` to replace it.
-
-## Private Access With Tailscale
-
-Tailscale Serve is the recommended way to reach OmniHarness from another Mac,
-phone, or tablet. It keeps the service inside your tailnet, applies your
-Tailscale access rules, and provides a private HTTPS URL. Install the recommended
-standalone [Tailscale app for macOS](https://tailscale.com/download/mac), sign in,
-and run:
+Tailscale Serve is the recommended route. It keeps OmniHarness inside your
+tailnet and gives it a private HTTPS address:
 
 ```bash
 pnpm setup:tailscale
 ./omniharness
 ```
 
-The command verifies the tailnet connection, refuses to overwrite an existing
-LAN or tunnel configuration, configures:
+Password login stays on either way. Public tunnels (Cloudflare, ngrok), the
+restart controller, password management and the native client builds are
+covered in [Setup and operations](docs/setup-and-operations.md).
+
+## CLI
+
+Start and watch conversations from the terminal, against the local runner or a
+remote one:
 
 ```bash
-tailscale serve --bg http://127.0.0.1:3050
+./omni -w codex "inspect the current repo state"
+./omni -w claude --cwd ~/code/app "fix the flaky auth test"
+./omni --runner https://my-mac.tailnet.ts.net -w gemini "summarise open TODOs"
 ```
 
-It writes the private `https://...ts.net` origin and loopback bind address to the
-ignored local `.env`; the second command restarts OmniHarness with those values.
+The CLI watches the created conversation and prints messages, events and worker
+output. Use `-w` to choose a worker, `--model` and `--effort` to pick a model,
+`--no-watch` to fire and return, or `--json` for the created conversation
+payload. A remote `--runner` needs a token from `--token-file`, `--token-stdin`
+or `OMNI_TOKEN`. Run `./omni --help` for every option.
 
-Check the real private route with `tailscale serve status`, then open the printed
-URL from another device on the tailnet. Password authentication remains required;
-tailnet membership is an additional security boundary, not a replacement.
-
-Useful safe operations:
+Run OmniHarness itself as an ACP agent over stdio:
 
 ```bash
-pnpm setup:tailscale -- --dry-run  # inspect without changing Tailscale or .env
-pnpm setup:tailscale -- --force    # preserve conflicting values as comments, then replace them
-pnpm setup:tailscale -- --reset    # disable OmniHarness HTTPS Serve and remove managed settings
+./omni acp
 ```
 
-`--force` applies only to conflicting OmniHarness values in `.env`. The command
-never replaces an unrelated existing Tailscale Serve route; move or remove that
-route explicitly first.
+In ACP mode, clients can create sessions, list persisted runs, load or resume
+a run, fork a fresh session from an existing one, prompt OmniHarness, and
+receive streamed run updates as ACP `session/update` notifications.
 
-If Serve reports an operator, administrator, MagicDNS, or HTTPS-certificate
-problem, follow the exact Tailscale error and retry. The setup command leaves
-`.env` unchanged when Serve fails.
+## Documentation
 
-### Optional Public Access With Cloudflare
-
-Use a public tunnel only when tailnet-only access is not sufficient. Expose port
-`3050`, never the ACP bridge on `7800`:
-
-```bash
-cloudflared tunnel --url http://localhost:3050
-```
-
-Set `OMNIHARNESS_PUBLIC_ORIGIN` in `.env` to the generated HTTPS URL and restart
-OmniHarness. Keep OmniHarness password authentication enabled even when the
-tunnel provider has separate access controls.
-
-The launcher does not require a global `omniharness` install. Run the app from
-the checkout with `./omniharness`, and run CLI conversations from the checkout
-with `./omni`.
-
-The launcher installs missing Codex and Claude ACP dependencies before opening
-the app. If installation fails, setup stops with the error. Existing adapters
-are checked locally on warm launches; upgrades run in the background.
-
-Preview the agent adapter setup or refresh it manually:
-
-```bash
-scripts/install-agent-acp.sh --dry-run
-```
-
-Then run the installer directly when you are ready:
-
-```bash
-scripts/install-agent-acp.sh
-```
-
-The setup script installs or refreshes Codex and Claude ACP dependencies,
-including on machines without preinstalled agent CLIs. Codex uses the maintained
-`@agentclientprotocol/codex-acp` package plus the current `@openai/codex`
-package. The Codex package selects its published macOS binary for the current
-CPU; the user does not compile an ACP adapter. Claude's adapter is installed from
-npm and includes the Claude Agent SDK; a standalone Claude CLI is not required.
-Gemini and OpenCode expose native ACP commands and need no separate adapter.
-The setup script also checks common agent tools.
-
-### Codex ACP Updates
-
-After the runner starts listening, it checks managed Codex ACP, Codex CLI, and
-npm-installed Claude ACP versions in the background, then checks again every six
-hours. Once the required adapters are installed, boot and restart never wait
-for registry checks or downloads. A per-user lock prevents overlapping
-background updaters, and each attempt has a ten-minute
-limit. The updater stops with its runner; failures leave OH running and retry at
-the next scheduled check.
-
-Update output is appended to `~/.omniharness/agent-updates/agent-updates.log`.
-Named `agent.update_*` events (and `error.surfaced` on failure) are available in
-`GET /api/events/log`. Automatic startup serves the existing built interface;
-run `pnpm build` or the setup launcher to publish interface source changes.
-Force an immediate refresh with:
-
-```bash
-scripts/install-agent-acp.sh --codex-acp=npm
-```
-
-Useful overrides:
-
-```bash
-OMNIHARNESS_CODEX_ACP_INSTALL=npm
-OMNIHARNESS_CODEX_ACP_NPM_ROOT=/custom/package/root
-OMNIHARNESS_CODEX_ACP_INSTALL_DIR=/custom/bin
-```
-
-Cargo mode remains an explicit adapter-development override and is never used by
-normal installation:
-
-```bash
-scripts/install-agent-acp.sh --codex-acp=cargo
-```
-
-### Docker-backed Codex ACP
-
-If you deliberately want ACP isolation, install a Docker-backed wrapper instead:
-
-```bash
-OMNIHARNESS_CODEX_ACP_INSTALL=docker ./omniharness
-```
-
-Or run the adapter installer directly:
-
-```bash
-scripts/install-agent-acp.sh --codex-acp=docker
-```
-
-This builds the local image `omniharness/codex-acp:local`, installs a
-`codex-acp` wrapper into `~/.local/bin`, and runs the ACP adapter inside Docker
-while mounting the current project and Codex credential/config paths. The normal
-OmniHarness worker `PATH` already includes `~/.local/bin`, so no extra PATH
-setup is usually needed.
-
-Useful overrides:
-
-```bash
-OMNIHARNESS_CODEX_ACP_DOCKER_IMAGE=ghcr.io/your-org/codex-acp:latest
-OMNIHARNESS_CODEX_ACP_INSTALL_DIR=/custom/bin
-OMNIHARNESS_DOCKER_BIN=podman
-OMNIHARNESS_CODEX_ACP_DOCKER_AS_ROOT=1
-```
-
-On Podman machines, start the VM first if needed:
-
-```bash
-podman machine start
-OMNIHARNESS_CODEX_ACP_INSTALL=docker OMNIHARNESS_DOCKER_BIN=podman ./omniharness
-```
-
-If you build the image locally instead of using a prebuilt image, give the
-Podman VM more than the default 2 GiB memory:
-
-```bash
-podman machine stop
-podman machine set --memory 8192
-podman machine start
-```
-
-The container includes Node.js, Codex CLI, `codex-acp`, `git`, `rg`, Python,
-`jq`, `make`, and common shell tools. Project commands run inside the Linux
-container, so host-only tools still need to be installed in the image or run via
-a non-Docker adapter.
+- [Setup and operations](docs/setup-and-operations.md): auth, Tailscale and tunnels, agent adapters, credential profiles, runtime data, troubleshooting
+- [Public HTTP API](docs/public-http-api.md)
+- [Runner deployment, data roots, proxies, backup, and smoke checks](docs/deployment/runner-operations.md)
+- [Authentication, sessions, credential storage, identity, and TLS](docs/security/authentication-and-tls.md)
+- [Desktop/editor migration, mobile/PWA limits, and v1 non-goals](docs/platforms/client-migration-and-limits.md)
 
 ## Development
 
@@ -422,128 +227,6 @@ pnpm test
 pnpm build
 ```
 
-## CLI
-
-Run the same ACP-backed conversation modes from the terminal:
-
-```bash
-./omni -i -w codex "implement docs/superpowers/plans/example.md"
-./omni -p -w gemini "write a plan for the CLI parity work"
-./omni -w codex "inspect the current repo state"
-```
-
-By default, the CLI starts direct-control conversations, watches the created run, and prints messages, execution events, and worker output updates. Use `-i` for implementation, `-p` for planning, `-w` to choose a worker, `--no-watch` for fire-and-return behavior, or `--json` to print the created conversation payload. The legacy implementation shorthand still works:
-
-```bash
-./omni docs/superpowers/plans/example.md
-```
-
-Run OmniHarness itself as an ACP agent over stdio:
-
-```bash
-./omni acp
-```
-
-In ACP mode, clients can create sessions, list persisted Omni runs, load or resume a run, fork a fresh ACP session from an existing run, switch between `implementation`, `planning`, and `direct`, prompt OmniHarness to start or continue conversations, and receive streamed run updates as ACP `session/update` notifications.
-
-## Runtime Data
-
-OmniHarness stores persisted conversation state in SQLite at `sqlite.db` under the app root. The app root is `OMNIHARNESS_ROOT` when set, otherwise the current working directory used to start the app.
-
-For normal local development, inspect runs, messages, workers, execution events, settings, and auth records with:
-
-```bash
-sqlite3 sqlite.db
-```
-
-`.omniharness/` is used for runtime side files such as the managed runtime lock, but it is not the default conversation database location.
-
-To delete all conversations and associated persisted artifacts:
-
-```bash
-scripts/delete-conversations.sh
-```
-
-## Agent Tool Environment
-
-ACP workers may be launched from a GUI app, service manager, editor integration, or another non-login process. Those environments often do not inherit the same `PATH` as your normal terminal.
-
-Before spawning agents, the OmniHarness runtime builds a managed worker `PATH` that includes:
-
-- project `node_modules/.bin`
-- common user bins such as `~/.cargo/bin`, `~/.local/bin`, `~/.bun/bin`, `~/.opencode/bin`, and pyenv shims
-- Homebrew, MacPorts, and system bins
-- the inherited environment `PATH`
-- login-shell `PATH` when available
-
-This keeps agents from losing essential tools just because the runtime was started from a thin environment. Installing tools globally is still recommended, but the runtime no longer depends only on the parent process `PATH`.
-
-Inspect runtime-side agent health with:
-
-```bash
-curl http://127.0.0.1:7800/doctor
-```
-
-The doctor response reports adapter availability, API key status, endpoint reachability, and tool diagnostics.
-
-## External Credential Profiles
-
-OmniHarness can apply a generic credential env overlay before spawning any ACP worker. Configure it in Settings -> Agents, set `OMNIHARNESS_CREDENTIAL_PROFILES_DIR` to a directory of profiles, or use the default `.omniharness/credential-profiles` under the OmniHarness root.
-
-Profiles are auto-discovered by worker type, so `.omniharness/credential-profiles/claude` applies to Claude workers. You can also set `OMNIHARNESS_CREDENTIAL_PROFILE_CLAUDE=runner` or pass `credentialProfile` to the runtime API.
-
-File-backed profile:
-
-```text
-.omniharness/credential-profiles/claude/
-  env/
-    ANTHROPIC_BASE_URL
-    ANTHROPIC_AUTH_TOKEN
-  unset
-  expires_at
-```
-
-`unset` is one environment variable per line. `expires_at` is optional and only used for status metadata. Secret values are applied to the child process but only key names are exposed in runtime status.
-
-Command-backed profile:
-
-```json
-{
-  "command": "/Users/you/.local/bin/baton",
-  "args": ["credential-profile"],
-  "timeoutMs": 5000
-}
-```
-
-Settings can also point a worker directly at a provider command without a profile folder. For Claude and Baton, set:
-
-```text
-OMNIHARNESS_CREDENTIAL_COMMAND_CLAUDE=/Users/you/.local/bin/baton
-OMNIHARNESS_CREDENTIAL_COMMAND_ARGS_CLAUDE=["credential-profile"]
-```
-
-The command must print JSON:
-
-```json
-{
-  "env": { "ANTHROPIC_BASE_URL": "https://api.example", "ANTHROPIC_AUTH_TOKEN": "..." },
-  "unset": ["ANTHROPIC_API_KEY"],
-  "expiresAt": "2026-06-14T04:23:48.000Z"
-}
-```
-
-## Troubleshooting Setup
-
-- **`This repository is pnpm-only`:** run commands with `pnpm`, not `npm install` or `yarn`.
-- **Unsupported pnpm version:** install pnpm 9 or newer, or run `./omniharness` from the repo root so the launcher can use Corepack's known-good default when available.
-- **Unsupported Node version:** use Node.js 22.13 or newer, but below Node.js 26. If you already installed dependencies with a different Node version, run `pnpm rebuild better-sqlite3 @node-rs/argon2 sharp`.
-- **Native SQLite binding errors:** run `pnpm rebuild better-sqlite3` under your current supported Node version.
-- **`ERR_PNPM_IGNORED_BUILDS` mentions `node-pty`:** current checkouts allow the `node-pty` build in `pnpm-workspace.yaml`. If you are upgrading an older checkout, make sure `allowBuilds.node-pty` is `true`, then rerun `pnpm install`; use `pnpm approve-builds node-pty` only if pnpm still reports the build as pending approval.
-- **No supported worker appears:** install or log into at least one supported agent CLI, then run `scripts/install-agent-acp.sh --dry-run` and inspect `curl http://127.0.0.1:7800/doctor`.
-- **Port already in use:** stop the previous OmniHarness process, or set `OMNIHARNESS_RUNNER_PORT` and `OMNIHARNESS_BRIDGE_URL` to unused addresses before starting.
-- **The private Tailscale URL times out:** run `tailscale status` and `tailscale serve status`, confirm the client device is in the same tailnet and permitted by its access rules, then restart `./omniharness` after setup.
-- **Phone pairing asks for auth:** set `OMNIHARNESS_AUTH_PASSWORD` or `OMNIHARNESS_AUTH_PASSWORD_HASH` in `.env` and restart.
-
 ## Repository Layout
 
 - `src/server` and `src/runtime` - runner, persistence, auth, lifecycle, and HTTP/SSE
@@ -554,6 +237,10 @@ The command must print JSON:
 - `scripts` - development, setup, runtime, and maintenance scripts
 - `tests` - Vitest and Playwright coverage
 - `docs/superpowers` - design notes, specs, and implementation plans used by the project
+
+## Project Status
+
+OmniHarness is early open-source software under active development. Expect sharp edges, fast-moving internals, and occasional database or workflow changes. The core local loop is the priority: reliable worker launch, observable agent activity, durable recovery, and straightforward developer setup.
 
 ## Contributing
 
