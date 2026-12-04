@@ -50,7 +50,8 @@ describe("React best practices", () => {
         if (/\bprocess\.env\.[A-Z0-9_]+\b/.test(file.source)) {
           violations.push(`${file.relativePath}: process.env`);
         }
-        if (/\btransaction(s)?\b/i.test(file.source)) {
+        // `.transaction(` is the IndexedDB API, not data sent around in transactions.
+        if (/(?<!\.)\btransaction(s)?\b/i.test(file.source)) {
           violations.push(`${file.relativePath}: transaction`);
         }
         return violations;

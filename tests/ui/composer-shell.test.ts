@@ -409,10 +409,9 @@ test("new conversations no longer render a conversation mode picker", () => {
   expect(pageSource).not.toContain("setSelectedConversationMode={");
 });
 
-test("worker cards expose individual stop controls", () => {
-  expect(pageSource).toContain("stopWorker.mutate({ runId: selectedRunId, workerId })");
-  expect(pageSource).toContain("onStopWorker={onStopWorker}");
-  expect(pageSource).toContain('aria-label={`Stop ${displayId}`}');
+test("the conversation stop control stops the conversation's active worker", () => {
+  expect(pageSource).toContain("const stopWorkerMutate = stopWorker.mutate;");
+  expect(pageSource).toContain("stopWorkerMutate({ runId: selectedRunId, workerId: stoppableConversationWorkerId })");
 });
 
 test("recoverRun.isPending is scoped to the selected run before suppressing auto-resume", () => {

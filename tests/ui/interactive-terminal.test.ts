@@ -32,10 +32,10 @@ test("desktop renders a resizable terminal pane split from the conversation", ()
   expect(homeAppSource).toContain('import("@/components/InteractiveTerminal")');
   expect(homeAppSource).toContain("useTerminalPanelResize(isResizingTerminalPanel, terminalPaneRef)");
   expect(homeAppSource).toContain("style={{ width: terminalPanelOpen ? terminalPanelWidth : 0 }}");
-  expect(homeAppSource).toContain("aria-hidden={!terminalPanelOpen}");
-  expect(homeAppSource).toContain("inert={!terminalPanelOpen ? true : undefined}");
+  expect(homeAppSource).toContain("aria-hidden={!terminalPanelOpen || fileWorkspaceExpanded}");
+  expect(homeAppSource).toContain("inert={!terminalPanelOpen || fileWorkspaceExpanded ? true : undefined}");
   expect(homeAppSource).toContain("onPointerDown={layout.handleTerminalPanelResizeStart}");
-  expect(homeAppSource).toContain("<InteractiveTerminal conversationId={selectedRunId} />");
+  expect(homeAppSource).toContain("{terminalPanelOpen ? <InteractiveTerminal conversationId={selectedRunId} /> : null}");
   expect(layoutControllerSource).toContain("handleTerminalPanelResizeStart");
   expect(layoutControllerSource).toContain("setIsResizingTerminalPanel(true)");
 });

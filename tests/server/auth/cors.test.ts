@@ -150,7 +150,7 @@ describe("bearer CORS", () => {
     expect(stranger.headers.get("access-control-allow-origin")).toBeNull();
   });
 
-  it("never adds bearer CORS headers to cookie-only routes", async () => {
+  it("serves bearer CORS on same-origin-session routes so remote server controls work", async () => {
     await createAuthSession({
       label: "Browser profile",
       authMethod: "password_login",
@@ -169,6 +169,7 @@ describe("bearer CORS", () => {
       },
     ), { surface: "test" });
 
-    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe(browserOrigin);
   });
 });

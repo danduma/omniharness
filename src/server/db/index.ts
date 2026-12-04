@@ -1103,6 +1103,17 @@ if (!authSessionColumnNames.has("client_kind")) {
   );
 }
 
+// Sessions last until revoked. Extend every session created under the old
+// 30/90-day limits, including ones that already lapsed, so nobody is logged out.
+{
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const foreverSeconds = nowSeconds + 60 * 60 * 24 * 365 * 100;
+  await client.execute({
+    sql: "UPDATE auth_sessions SET expires_at = ?, absolute_expires_at = ? WHERE revoked_at IS NULL AND absolute_expires_at < ?;",
+    args: [foreverSeconds, foreverSeconds, nowSeconds + 60 * 60 * 24 * 365 * 50],
+  });
+}
+
 // ── v1 → v2: append-only artifact storage ──────────────────────────
 // Add the new metadata columns on each domain table that gains an
 // artifact stream. ALTER ADD COLUMN is safe with default NULL.

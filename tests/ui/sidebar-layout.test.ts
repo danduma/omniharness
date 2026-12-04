@@ -939,7 +939,7 @@ test("starting a project-scoped conversation keeps the composer empty", () => {
 test("empty state centers the composer with the welcome stack instead of docking it to the bottom", () => {
   expect(pageSource).toContain("const renderComposer = (");
   expect(pageSource).toContain('{selectedRunId ? (');
-  expect(pageSource).toContain("What shall we build in {welcomeRepoName}?");
+  expect(pageSource).toContain('{t("conversation.welcome.beforeProject")}');
   expect(pageSource).toContain("const welcomeRepoName = resolveRepoName(currentProjectScope)");
   expect(pageSource).toContain('renderComposer("mt-2 w-full pt-0 sm:pt-0")');
   expect(pageSource).toContain('{selectedRunId ? renderComposer("w-full") : null}');

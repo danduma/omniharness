@@ -53,8 +53,8 @@ export class IndexedDbComposerAttachmentDraftStore implements ComposerAttachment
 
   constructor(private readonly factory: IDBFactory) {}
 
-  // Every operation chains off the same connection promise, so transactions are
-  // created in call order and IndexedDB runs overlapping ones in that order: a
+  // Every operation chains off the same connection promise, so IndexedDB work is
+  // opened in call order and IndexedDB runs overlapping ones in that order: a
   // put followed by a delete for the same draft can never land reversed.
   private open() {
     this.database ??= new Promise<IDBDatabase | null>((resolve) => {

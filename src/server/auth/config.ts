@@ -4,10 +4,12 @@ import path from "path";
 import { getAppDataPath } from "@/server/app-root";
 
 export const AUTH_SESSION_COOKIE = "omni_session";
-export const AUTH_SESSION_IDLE_MS = 1000 * 60 * 60 * 24 * 30;
-export const AUTH_SESSION_ABSOLUTE_MS = 1000 * 60 * 60 * 24 * 90;
-export const AUTH_NATIVE_SESSION_IDLE_MS = 1000 * 60 * 60 * 24 * 90;
-export const AUTH_NATIVE_SESSION_ABSOLUTE_MS = 1000 * 60 * 60 * 24 * 365;
+/** Sessions last until revoked: a login is never asked for again on its own. */
+export const AUTH_SESSION_LIFETIME_MS = 1000 * 60 * 60 * 24 * 365 * 100;
+export const AUTH_SESSION_IDLE_MS = AUTH_SESSION_LIFETIME_MS;
+export const AUTH_SESSION_ABSOLUTE_MS = AUTH_SESSION_LIFETIME_MS;
+export const AUTH_NATIVE_SESSION_IDLE_MS = AUTH_SESSION_LIFETIME_MS;
+export const AUTH_NATIVE_SESSION_ABSOLUTE_MS = AUTH_SESSION_LIFETIME_MS;
 
 function resolveAuthKeyPath() {
   if (process.env.OMNIHARNESS_AUTH_KEY_PATH?.trim()) {
