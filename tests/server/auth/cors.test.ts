@@ -100,6 +100,56 @@ describe("bearer CORS", () => {
     expect(response.headers.get("access-control-allow-credentials")).toBeNull();
   });
 
+  it("lets the browser read the 401 when its bearer session has expired", async () => {
+    const session = await createAuthSession({
+      label: "Browser profile",
+      authMethod: "password_login",
+      transport: "bearer",
+      clientKind: "browser",
+      boundOrigin: browserOrigin,
+    });
+    const past = new Date(Date.now() - 60_000);
+    await db.update(authSessions).set({ expiresAt: past, absoluteExpiresAt: past });
+    const registry = createRegistry();
+
+    const preflight = await registry.handle(new Request(
+      "https://runner.example/api/protected",
+      {
+        method: "OPTIONS",
+        headers: {
+          origin: browserOrigin,
+          "access-control-request-method": "GET",
+          "access-control-request-headers": "authorization",
+        },
+      },
+    ), { surface: "test" });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(browserOrigin);
+
+    const response = await registry.handle(new Request(
+      "https://runner.example/api/protected",
+      {
+        headers: {
+          origin: browserOrigin,
+          authorization: `Bearer ${session.tokenValue}`,
+        },
+      },
+    ), { surface: "test" });
+    expect(response.status).toBe(401);
+    expect(response.headers.get("access-control-allow-origin")).toBe(browserOrigin);
+
+    const stranger = await registry.handle(new Request(
+      "https://runner.example/api/protected",
+      {
+        headers: {
+          origin: "https://other.example",
+          authorization: `Bearer ${session.tokenValue}`,
+        },
+      },
+    ), { surface: "test" });
+    expect(stranger.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
   it("never adds bearer CORS headers to cookie-only routes", async () => {
     await createAuthSession({
       label: "Browser profile",

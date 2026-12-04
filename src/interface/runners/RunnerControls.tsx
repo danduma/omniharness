@@ -288,10 +288,10 @@ function ConnectedRunnerControls({
           baseUrl: draft.baseUrl,
           password: draft.password,
         });
-        if (
-          previous?.baseUrl !== profile.baseUrl
-          || (draft.password && (profile.isSameOrigin || nativeAuthorization))
-        ) {
+        // Connect with a password always re-authorizes. For a remote server in
+        // a plain browser that means the browser-authorization popup, which is
+        // the only way back in once its token has expired.
+        if (previous?.baseUrl !== profile.baseUrl || draft.password) {
           await authorizeProfile(profile.id, draft.password);
         } else {
           context.uiManager.close();

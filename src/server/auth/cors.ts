@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/server/db";
 import { authSessions } from "@/server/db/schema";
 import { getSessionFromTokenValue } from "@/server/auth/session";
@@ -25,7 +25,13 @@ function appendVary(headers: Headers, value: string) {
   headers.set("vary", [...values].join(", "));
 }
 
-async function hasActiveBrowserOrigin(origin: string) {
+/**
+ * An origin this runner has issued a browser bearer session to. Expired
+ * sessions still count: when a token expires, the browser must be able to read
+ * the 401 so the interface can ask for a new login. Without CORS headers the
+ * browser reports a bare network failure and the runner looks offline forever.
+ */
+async function isKnownBrowserOrigin(origin: string) {
   const rows = await db.select({ id: authSessions.id })
     .from(authSessions)
     .where(and(
@@ -33,8 +39,6 @@ async function hasActiveBrowserOrigin(origin: string) {
       eq(authSessions.clientKind, "browser"),
       eq(authSessions.boundOrigin, origin),
       isNull(authSessions.revokedAt),
-      gt(authSessions.expiresAt, new Date()),
-      gt(authSessions.absoluteExpiresAt, new Date()),
     ))
     .limit(1);
   return rows.length > 0;
@@ -66,7 +70,7 @@ export async function buildBearerCorsPreflight(
   if (!eligible) {
     return null;
   }
-  if (!await hasActiveBrowserOrigin(origin)) {
+  if (!await isKnownBrowserOrigin(origin)) {
     return Response.json({
       error: {
         code: "auth.cors_origin_rejected",
@@ -119,12 +123,11 @@ export async function attachBearerCors(
     return response;
   }
   const session = await getSessionFromTokenValue(token, { touch: false });
-  if (
-    !session
-    || session.transport !== "bearer"
-    || session.clientKind !== "browser"
-    || session.boundOrigin !== origin
-  ) {
+  const validForOrigin = session
+    && session.transport === "bearer"
+    && session.clientKind === "browser"
+    && session.boundOrigin === origin;
+  if (!validForOrigin && !await isKnownBrowserOrigin(origin)) {
     return response;
   }
   const headers = new Headers(response.headers);
