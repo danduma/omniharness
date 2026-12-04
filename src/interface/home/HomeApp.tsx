@@ -1378,6 +1378,7 @@ export function HomeApp({
           await runnerConnection?.retry();
         }}
         accessory={<RunnerControls />}
+        remote={runnerConnection ? !runnerConnection.isSameOrigin() : false}
       />
     );
   }

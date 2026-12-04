@@ -291,6 +291,11 @@ export class RunnerConnection extends StateManager<RunnerConnectionSnapshot> {
     return this.runtime?.apis ?? null;
   }
 
+  /** Whether this server is the one serving the page (cookie login) or a remote one (popup authorization). */
+  isSameOrigin() {
+    return this.profile.isSameOrigin;
+  }
+
   async authenticateWithPassword(input: { password: string; label: string }) {
     this.profile = this.persistence.getProfile(this.profile.id) ?? this.profile;
     const profile = this.profile;

@@ -16,6 +16,12 @@ interface LoginShellProps {
   pairError?: string | null;
   onSubmit: (password: string) => Promise<void> | void;
   accessory?: ReactNode;
+  /**
+   * A remote server only accepts browser authorization (the popup), never a
+   * password posted from this page, so the accessory's own controls are the
+   * whole screen.
+   */
+  remote?: boolean;
 }
 
 export function LoginShell({
@@ -26,6 +32,7 @@ export function LoginShell({
   pairError,
   onSubmit,
   accessory,
+  remote = false,
 }: LoginShellProps) {
   useI18nSnapshot();
   const { password } = useManagerSnapshot(loginShellManager);
@@ -33,6 +40,16 @@ export function LoginShell({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await onSubmit(password);
+  }
+
+  if (remote && accessory) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
+        <div className="rounded-xl border border-border/60 bg-background/90 p-1 shadow-sm">
+          {accessory}
+        </div>
+      </main>
+    );
   }
 
   return (
