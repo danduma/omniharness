@@ -11,6 +11,12 @@ else
   exit 127
 fi
 
+# Read the selected immutable release once so the adapter and CLI always match.
+# No pointer means this is an older installation using the original root.
+if [ -f "$install_root/active-install" ]; then
+  IFS= read -r install_root < "$install_root/active-install"
+fi
+
 adapter="$install_root/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
 current_codex="$install_root/node_modules/.bin/codex"
 

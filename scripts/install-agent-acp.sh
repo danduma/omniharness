@@ -144,7 +144,11 @@ installed_npm_package_version() {
   local package_name="$1"
   local package_json
   [ -n "$CODEX_ACP_NPM_ROOT" ] || return 1
-  package_json="$CODEX_ACP_NPM_ROOT/node_modules/$package_name/package.json"
+  local install_root="$CODEX_ACP_NPM_ROOT"
+  if [ -f "$install_root/active-install" ]; then
+    IFS= read -r install_root < "$install_root/active-install" || return 1
+  fi
+  package_json="$install_root/node_modules/$package_name/package.json"
   [ -f "$package_json" ] || return 1
   node -e 'process.stdout.write(require(process.argv[1]).version)' "$package_json" 2>/dev/null
 }
@@ -195,6 +199,7 @@ managed_codex_acp_npm_is_outdated() {
 run_install_codex_acp_npm() {
   local install_path
   local launcher_path="$ROOT_DIR/scripts/codex-acp-launcher.sh"
+  local staged_root
 
   if [ -z "$CODEX_ACP_NPM_ROOT" ] || [ -z "$CODEX_ACP_WRAPPER_DIR" ]; then
     echo "  -> cannot install current \`codex-acp\`: HOME is not set and managed install paths were not provided" >&2
@@ -218,8 +223,26 @@ run_install_codex_acp_npm() {
 
   mkdir -p "$CODEX_ACP_NPM_ROOT" "$CODEX_ACP_WRAPPER_DIR"
   echo "  -> installing the latest official Codex ACP adapter and Codex CLI"
-  npm install --prefix "$CODEX_ACP_NPM_ROOT" "$CODEX_ACP_NPM_PACKAGE@latest" "@openai/codex@latest" || return $?
-  install -m 0755 "$launcher_path" "$install_path" || return $?
+  # Never let npm retire files used by new or already-running workers. Keep
+  # releases immutable, and publish only a completely installed replacement.
+  mkdir -p "$CODEX_ACP_NPM_ROOT/installs"
+  staged_root="$(mktemp -d "$CODEX_ACP_NPM_ROOT/installs/install.XXXXXXXX")" || return $?
+  staged_root="$(cd "$staged_root" && pwd)"
+  npm install --prefix "$staged_root" "$CODEX_ACP_NPM_PACKAGE@latest" "@openai/codex@latest" || return $?
+  if [ ! -f "$staged_root/node_modules/@agentclientprotocol/codex-acp/dist/index.js" ] || [ ! -x "$staged_root/node_modules/.bin/codex" ]; then
+    echo "  -> incomplete Codex ACP installation at $staged_root; keeping the active install" >&2
+    return 1
+  fi
+  node --check "$staged_root/node_modules/@agentclientprotocol/codex-acp/dist/index.js" || return $?
+  "$staged_root/node_modules/.bin/codex" --version || return $?
+  # Both renames stay on their destination filesystem. Upgrade the launcher
+  # before publishing the pointer so legacy installations remain usable too.
+  local staged_launcher
+  staged_launcher="$(mktemp "$CODEX_ACP_WRAPPER_DIR/.codex-acp.XXXXXXXX")" || return $?
+  install -m 0755 "$launcher_path" "$staged_launcher" || return $?
+  mv -f "$staged_launcher" "$install_path" || return $?
+  printf '%s\n' "$staged_root" > "$staged_root/active-install"
+  mv -f "$staged_root/active-install" "$CODEX_ACP_NPM_ROOT/active-install" || return $?
   local acp_version
   local codex_version
   acp_version="$(installed_npm_package_version "$CODEX_ACP_NPM_PACKAGE" || echo unknown)"
@@ -701,7 +724,7 @@ if have_command codex || have_codex_acp; then
       existing_codex_acp="$(codex_acp_location)"
       managed_path="$CODEX_ACP_WRAPPER_DIR/codex-acp"
       if [ "$existing_codex_acp" = "$managed_path" ]; then
-        if [ ! -f "$CODEX_ACP_NPM_ROOT/node_modules/$CODEX_ACP_NPM_PACKAGE/package.json" ]; then
+        if ! installed_npm_package_version "$CODEX_ACP_NPM_PACKAGE" >/dev/null; then
           echo "  -> migrating the managed legacy \`codex-acp\` to the maintained official adapter"
           try_install run_install_codex_acp_npm
         elif managed_codex_acp_npm_is_outdated; then

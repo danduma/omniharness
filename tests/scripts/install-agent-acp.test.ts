@@ -97,6 +97,45 @@ describe("install-agent-acp.sh", () => {
     expect(result.stdout).not.toContain("Done.");
   });
 
+  it.each([0, 17, 18])("keeps the active Codex install usable while preparing an update (exit %s)", (installExit) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
+    tempDirs.push(tempDir);
+    const binDir = path.join(tempDir, "bin");
+    const npmRoot = path.join(tempDir, "managed");
+    const managedBinDir = path.join(tempDir, "launchers");
+    const adapter = "node_modules/@agentclientprotocol/codex-acp/dist/index.js";
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.mkdirSync(managedBinDir);
+    fs.mkdirSync(path.dirname(path.join(npmRoot, adapter)), { recursive: true });
+    fs.writeFileSync(path.join(npmRoot, adapter), 'console.log("old-adapter");');
+    fs.copyFileSync("scripts/codex-acp-launcher.sh", path.join(managedBinDir, "codex-acp"));
+    fs.chmodSync(path.join(managedBinDir, "codex-acp"), 0o755);
+    createFakeBin("claude-agent-acp", binDir);
+    const duringPath = path.join(tempDir, "during.txt");
+    createFakeBin("npm", binDir, `#!/bin/sh
+if [ "$1" != install ]; then exit 0; fi
+mkdir -p "$3/node_modules/@agentclientprotocol/codex-acp/dist" "$3/node_modules/.bin"
+printf 'console.log("new-adapter");' > "$3/${adapter}"
+codex-acp > "${duringPath}"
+if [ "${installExit}" != 18 ]; then
+  printf '#!/bin/sh\\nexit 0\\n' > "$3/node_modules/.bin/codex"
+  chmod +x "$3/node_modules/.bin/codex"
+fi
+exit ${installExit === 18 ? 0 : installExit}
+`);
+    const env = { ...process.env, HOME: tempDir, CARGO_HOME: path.join(tempDir, ".cargo"),
+      PATH: `${managedBinDir}:${binDir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+      OMNIHARNESS_CODEX_ACP_NPM_ROOT: npmRoot, OMNIHARNESS_CODEX_ACP_INSTALL_DIR: managedBinDir,
+      OMNIHARNESS_AGENT_UPDATE_STRICT: "1" };
+    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--ensure-only", "--codex-acp=npm"], { env, encoding: "utf8" });
+    expect(fs.readFileSync(duringPath, "utf8").trim()).toBe("old-adapter");
+    expect(result.status).toBe(installExit === 0 ? 0 : 1);
+    const launched = spawnSync(path.join(managedBinDir, "codex-acp"), [], { env, encoding: "utf8" });
+    expect(launched.status).toBe(0);
+    expect(launched.stdout.trim()).toBe(installExit === 0 ? "new-adapter" : "old-adapter");
+    expect(fs.readFileSync(path.join(npmRoot, adapter), "utf8")).toContain("old-adapter");
+  });
+
   it("reports background installation failures instead of claiming success", () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
     tempDirs.push(tempDir);
@@ -401,6 +440,14 @@ fi
     writeExecutable(path.join(managedBinDir, "codex-acp"), "#!/bin/sh\necho stale-codex-acp\n");
     createFakeBin("npm", binDir, `#!/bin/sh
 echo "$@" >> "${npmLogPath}"
+if [ "$1" = install ]; then
+  mkdir -p "$3/node_modules/@agentclientprotocol/codex-acp/dist" "$3/node_modules/@openai/codex" "$3/node_modules/.bin"
+  echo 'console.log("adapter");' > "$3/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
+  echo '{"version":"1.1.7"}' > "$3/node_modules/@agentclientprotocol/codex-acp/package.json"
+  echo '{"version":"0.146.0"}' > "$3/node_modules/@openai/codex/package.json"
+  printf '#!/bin/sh\\nexit 0\\n' > "$3/node_modules/.bin/codex"
+  chmod +x "$3/node_modules/.bin/codex"
+fi
 exit 0
 `);
     createFakeBin("node", binDir);
@@ -420,6 +467,7 @@ fi
         ...process.env,
         HOME: homeDir,
         CARGO_HOME: path.join(homeDir, ".cargo"),
+        OMNIHARNESS_AGENT_UPDATE_STRICT: "1",
         PATH: `${managedBinDir}:${binDir}:/usr/bin:/bin`,
       },
       encoding: "utf8",
@@ -452,6 +500,14 @@ fi
     fs.writeFileSync(path.join(npmRoot, "node_modules", "@openai", "codex", "package.json"), JSON.stringify({ version: "0.145.0" }));
     createFakeBin("npm", binDir, `#!/bin/sh
 echo "$@" >> "${npmLogPath}"
+if [ "$1" = install ]; then
+  mkdir -p "$3/node_modules/@agentclientprotocol/codex-acp/dist" "$3/node_modules/@openai/codex" "$3/node_modules/.bin"
+  echo 'console.log("adapter");' > "$3/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
+  echo '{"version":"1.1.7"}' > "$3/node_modules/@agentclientprotocol/codex-acp/package.json"
+  echo '{"version":"0.146.0"}' > "$3/node_modules/@openai/codex/package.json"
+  printf '#!/bin/sh\\nexit 0\\n' > "$3/node_modules/.bin/codex"
+  chmod +x "$3/node_modules/.bin/codex"
+fi
 if [ "$1" = "view" ]; then
   case "$2" in
     @agentclientprotocol/codex-acp) echo 1.1.7 ;;
@@ -467,12 +523,20 @@ exit 0
         ...process.env,
         HOME: homeDir,
         CARGO_HOME: path.join(homeDir, ".cargo"),
+        OMNIHARNESS_AGENT_UPDATE_STRICT: "1",
         PATH: `${managedBinDir}:${binDir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
       },
       encoding: "utf8",
     });
 
     expect(result.status).toBe(0);
+    expect(fs.existsSync(path.join(npmRoot, "active-install"))).toBe(true);
+    const again = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--ensure-only"], {
+      env: { ...process.env, HOME: homeDir, CARGO_HOME: path.join(homeDir, ".cargo"),
+        PATH: `${managedBinDir}:${binDir}:${path.dirname(process.execPath)}:/usr/bin:/bin` }, encoding: "utf8",
+    });
+    expect(again.status).toBe(0);
+    expect(again.stdout).toContain("official `codex-acp` and Codex CLI are current");
     expect(result.stdout).toContain("managed `codex-acp` or Codex CLI is outdated; refreshing both");
     expect(fs.readFileSync(npmLogPath, "utf8")).toContain("@agentclientprotocol/codex-acp@latest @openai/codex@latest");
   });
