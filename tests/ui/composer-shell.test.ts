@@ -47,7 +47,7 @@ test("composer uses a filled textarea shell with inline cli agent, model, and ef
   expect(pageSource).toContain("px-2 pb-0 pt-4 transition-all sm:px-5");
   expect(pageSource).toContain('"omni-composer-input w-full resize-none bg-transparent outline-none"');
   expect(pageSource).toContain('"min-h-[56px] sm:min-h-[72px] overflow-y-auto"');
-  expect(pageSource).toContain('selectedRunId ? "max-h-[100px] sm:max-h-[120px]" : "max-h-[50dvh] sm:max-h-[120px]"');
+  expect(pageSource).toContain('selectedRunId ? "max-h-[100px] sm:max-h-[120px]" : "max-h-[min(50dvh,max(5rem,calc(var(--omni-viewport-height,100dvh)-15rem)))] sm:max-h-[120px]"');
   expect(globalsSource).toContain(".omni-composer-input");
   expect(globalsSource).toContain("line-height: var(--omni-composer-line-height, 20px);");
   expect(pageSource).toContain("rows={1}");
@@ -76,12 +76,12 @@ test("mobile composer keeps the summary in one bounded controls row and grows on
   expect(pageSource).toContain('data-composer-controls="true"');
   expect(pageSource).toContain('className="mt-0 flex min-w-0 items-end gap-1 pb-2 sm:gap-2"');
   expect(pageSource).not.toContain('className="mt-0 flex flex-wrap items-center gap-1 pb-2 sm:flex-nowrap sm:gap-2"');
-  expect(pageSource).toContain('import { resizeComposerTextarea, restoreKeyboardAfterSpellcheckReplacement } from "@/lib/composer-textarea";');
+  expect(pageSource).toContain('import { collectScrolledAncestors, keepComposerEndInView, resizeComposerTextarea, restoreKeyboardAfterSpellcheckReplacement } from "@/lib/composer-textarea";');
   expect(pageSource).toContain("resizeComposerTextarea");
   expect(pageSource).toContain("useLayoutEffect");
   expect(pageSource).not.toContain('textarea.style.height = "0px"');
   expect(pageSource).toContain('min-h-[56px] sm:min-h-[72px]');
-  expect(pageSource).toContain('selectedRunId ? "max-h-[100px] sm:max-h-[120px]" : "max-h-[50dvh] sm:max-h-[120px]"');
+  expect(pageSource).toContain('selectedRunId ? "max-h-[100px] sm:max-h-[120px]" : "max-h-[min(50dvh,max(5rem,calc(var(--omni-viewport-height,100dvh)-15rem)))] sm:max-h-[120px]"');
   expect(pageSource).toContain("overflow-y-auto");
   expect(pageSource).not.toContain("const nextHeight = Math.min(contentHeight, maxHeight);");
   expect(pageSource).not.toContain('textarea.matches(":focus")');

@@ -101,3 +101,25 @@ test("ignores ordinary typing and browsers without the VirtualKeyboard API", () 
   })).toBe(false);
   expect(policyAtShow).toEqual([]);
 });
+
+test("composer autosize restores ancestor scroll positions clamped by the collapsed measurement", () => {
+  const page = { scrollTop: 320 };
+  let collapsed = false;
+  const textarea = {
+    style: {
+      get height() { return collapsed ? "auto" : "300px"; },
+      set height(value: string) {
+        collapsed = value === "auto";
+        // The browser clamps the scrolled page while the textarea is collapsed.
+        if (collapsed) page.scrollTop = 40;
+      },
+    },
+    scrollHeight: 300,
+    clientHeight: 300,
+    scrollTop: 0,
+  };
+
+  resizeComposerTextarea(textarea, [page]);
+
+  expect(page.scrollTop).toBe(320);
+});

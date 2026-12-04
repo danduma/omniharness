@@ -156,6 +156,7 @@ export function getUiTextSizeStyle(level: UiTextSizeLevel): CSSProperties {
 
 export function getConversationTextSizeStyle(level: ConversationTextSizeLevel): CSSProperties {
   const textSize = textSizeLevel(level);
+  const codeSize = Math.max(11, textSize.conversationSize - 2);
 
   return {
     "--omni-conversation-font-size": boostedPx(textSize.conversationSize, "--omni-mobile-conversation-font-boost"),
@@ -166,6 +167,10 @@ export function getConversationTextSizeStyle(level: ConversationTextSizeLevel): 
     // (kept one step above it, which preserves the historical 15px default).
     "--omni-composer-font-size": boostedPx(textSize.conversationSize + 1, "--omni-mobile-conversation-font-boost"),
     "--omni-composer-line-height": boostedPx(textSize.conversationLineHeight, "--omni-mobile-conversation-line-boost"),
+    // Monospace reads larger than prose at the same pixel size, so file text
+    // sits two steps below the conversation size, matching conversation code blocks.
+    "--omni-code-font-size": boostedPx(codeSize, "--omni-mobile-conversation-font-boost"),
+    "--omni-code-line-height": boostedPx(Math.round(codeSize * 1.6), "--omni-mobile-conversation-line-boost"),
   } as CSSProperties;
 }
 

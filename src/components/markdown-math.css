@@ -1,0 +1,18 @@
+/* TeX spacing must survive the Markdown container's aggressive word wrapping. */
+.markdown-math {
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal;
+}
+
+.markdown-math-display {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.25rem;
+}
+
+.markdown-math-display > .katex-display {
+  margin: 0.5em 0;
+}

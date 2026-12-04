@@ -1,5 +1,8 @@
 import React, { memo, useCallback, useId, useMemo } from "react";
 import { Check, Copy } from "lucide-react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
+import "./markdown-math.css";
 import { markdownBlockCopyManager } from "@/components/component-state-managers";
 import { ProjectFileContextMenu } from "@/components/ProjectFileContextMenu";
 import { t, useI18nSnapshot } from "@/lib/i18n";
@@ -223,6 +226,47 @@ function renderCodeSpan({
   );
 }
 
+/** Only KaTeX-generated markup is inserted; raw Markdown remains React-escaped. */
+function renderMath(source: string, displayMode: boolean, key: string) {
+  return (
+    <span
+      key={key}
+      className={cn("markdown-math", displayMode && "markdown-math-display")}
+      dangerouslySetInnerHTML={{
+        __html: katex.renderToString(source, {
+          displayMode,
+          output: "htmlAndMathml",
+          throwOnError: false,
+          trust: false,
+          strict: "ignore",
+          maxSize: 20,
+          maxExpand: 1000,
+        }),
+      }}
+    />
+  );
+}
+
+/** A complete display block only; incomplete streamed delimiters stay literal. */
+function readMathBlock(lines: string[], start: number) {
+  const first = lines[start].trimStart();
+  const opener = first.startsWith("\\[") ? "\\[" : first.startsWith("$$") ? "$$" : null;
+  if (!opener) return null;
+  const closer = opener === "$$" ? "$$" : "\\]";
+  const parts: string[] = [];
+  for (let index = start; index < lines.length; index += 1) {
+    const line = index === start ? first.slice(opener.length) : lines[index];
+    const end = line.indexOf(closer);
+    if (end >= 0) {
+      if (line.slice(end + closer.length).trim()) return null;
+      parts.push(line.slice(0, end));
+      return { source: parts.join("\n"), nextIndex: index + 1 };
+    }
+    parts.push(line);
+  }
+  return null;
+}
+
 function renderInlineMarkdown(
   text: string,
   keyPrefix: string,
@@ -231,7 +275,7 @@ function renderInlineMarkdown(
   onOpenProjectFile?: (file: ProjectFileReference) => void,
 ): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  const pattern = /(\[([^\]]+)\]\(([^)\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|(https?:\/\/[^\s<>()]+))/g;
+  const pattern = /(?<!\\)(\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|(?<!\$)\$(?![\s$])(?:\\.|[^$\\])*?[^\s\\$]\$(?![$\d]))|(\[([^\]]+)\]\(([^)\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|(https?:\/\/[^\s<>()]+))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -240,32 +284,37 @@ function renderInlineMarkdown(
       nodes.push(text.slice(lastIndex, match.index));
     }
 
-    if (match[2] && match[3]) {
-      const href = match[3];
+    if (match[1]) {
+      const token = match[1];
+      const dollarInline = token.startsWith("$") && !token.startsWith("$$");
+      const width = dollarInline ? 1 : 2;
+      nodes.push(renderMath(token.slice(width, -width), token.startsWith("\\[") || token.startsWith("$$"), `${keyPrefix}-math-${match.index}`));
+    } else if (match[3] && match[4]) {
+      const href = match[4];
       nodes.push(renderLink({
         href,
-        label: match[2],
+        label: match[3],
         keyValue: `${keyPrefix}-link-${match.index}`,
         inheritTextColor,
         projectRoot,
         onOpenProjectFile,
       }));
-    } else if (match[4]) {
+    } else if (match[5]) {
       nodes.push(renderCodeSpan({
-        text: match[4],
+        text: match[5],
         keyValue: `${keyPrefix}-code-${match.index}`,
         inheritTextColor,
         projectRoot,
         onOpenProjectFile,
       }));
-    } else if (match[5]) {
+    } else if (match[6]) {
       nodes.push(
         <strong
           key={`${keyPrefix}-strong-${match.index}`}
           className={cn("font-semibold", inheritTextColor ? "text-current" : "text-foreground")}
         >
           {renderInlineMarkdown(
-            match[5],
+            match[6],
             `${keyPrefix}-strong-${match.index}`,
             inheritTextColor,
             projectRoot,
@@ -273,10 +322,10 @@ function renderInlineMarkdown(
           )}
         </strong>,
       );
-    } else if (match[6]) {
-      nodes.push(<em key={`${keyPrefix}-em-${match.index}`} className="italic">{match[6]}</em>);
     } else if (match[7]) {
-      const href = match[7];
+      nodes.push(<em key={`${keyPrefix}-em-${match.index}`} className="italic">{renderInlineMarkdown(match[7], `${keyPrefix}-em-${match.index}`, inheritTextColor, projectRoot, onOpenProjectFile)}</em>);
+    } else if (match[8]) {
+      const href = match[8];
       nodes.push(renderLink({
         href,
         label: href,
@@ -365,7 +414,7 @@ function leadingWhitespace(line: string): string {
 }
 
 /**
- * Reads a table or fenced code block that continues a list item, returning its
+ * Reads a table, math block, or fenced code block that continues a list item, returning its
  * lines with the item's indentation removed, or null when `startIndex` does
  * not begin one.
  */
@@ -378,6 +427,11 @@ function readListItemBlock(
   const prefix = leadingWhitespace(firstLine);
   const dedent = (line: string) => (line.startsWith(prefix) ? line.slice(prefix.length) : line.trimStart());
   let index = startIndex;
+
+  const math = readMathBlock(lines, startIndex);
+  if (math) {
+    return { lines: lines.slice(startIndex, math.nextIndex).map(dedent), nextIndex: math.nextIndex };
+  }
 
   if (/^```/.test(firstLine.trim())) {
     const blockLines = [firstLine.trim()];
@@ -582,6 +636,7 @@ function parseMarkdownBlocks({ content, inheritTextColor, projectRoot, onOpenPro
       const line = lines[index];
       if (
         !line.trim() ||
+        readMathBlock(lines, index) !== null ||
         /^```/.test(line) ||
         /^(#{1,4})\s+/.test(line) ||
         /^\s*[-*]\s+/.test(line) ||
@@ -607,6 +662,13 @@ function parseMarkdownBlocks({ content, inheritTextColor, projectRoot, onOpenPro
 
     if (!trimmed) {
       index += 1;
+      continue;
+    }
+
+    const math = readMathBlock(lines, index);
+    if (math) {
+      blocks.push(renderMath(math.source, true, `math-${index}`));
+      index = math.nextIndex;
       continue;
     }
 
@@ -782,7 +844,7 @@ function parseMarkdownBlocks({ content, inheritTextColor, projectRoot, onOpenPro
               inheritTextColor ? "text-current" : "text-muted-foreground",
             )}
           >
-            {renderInlineMarkdown(quoteLines.join(" "), `quote-${start}`, inheritTextColor, projectRoot, onOpenProjectFile)}
+            {parseMarkdownBlocks({ content: quoteLines.join("\n"), inheritTextColor, projectRoot, onOpenProjectFile })}
           </blockquote>
         </CopyableMarkdownBlock>,
       );

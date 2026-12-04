@@ -246,7 +246,10 @@ const ConversationMain = memo(function ConversationMain({
 }: ConversationMainProps) {
   const i18nSnapshot = useI18nSnapshot();
   const isCompactLayout = useIsCompactLayout();
-  const { hasOutputBelow } = useManagerSnapshot(conversationMainManager);
+  const { hasOutputBelow: transcriptHasOutputBelow } = useManagerSnapshot(conversationMainManager);
+  // The jump-to-latest arrow belongs to a transcript; on the new-conversation
+  // screen it would only cover the draft.
+  const hasOutputBelow = transcriptHasOutputBelow && Boolean(selectedRunId);
   const selectedRunIsTerminal = isTerminalRunStatus(selectedRun?.status);
   // Subscribe to the unified worker conversation stream for the
   // direct-control worker. When the flag is enabled this drives the
@@ -694,7 +697,7 @@ const ConversationMain = memo(function ConversationMain({
           ) : null}
         </div>
     ) : (
-      <div className="omni-conversation-text-scale flex h-full w-full flex-col items-center justify-center pb-32 text-center">
+      <div className="omni-conversation-text-scale flex min-h-full w-full flex-col items-center justify-center pb-32 text-center [[data-omni-keyboard-open]_&]:py-4">
         {appErrors.length > 0 ? (
           <div className="mx-auto mb-6 w-full max-w-3xl space-y-3 px-6 text-left">
             {appErrors.map((error) => (
@@ -704,7 +707,7 @@ const ConversationMain = memo(function ConversationMain({
         ) : null}
         {/* Lift the heading on compact layouts so the gap above the composer is
             visible without changing the composer's position. */}
-        <h1 className="mx-auto mb-8 w-full max-w-3xl -translate-y-8 px-6 text-[1.7rem] font-semibold leading-tight sm:mb-14 sm:translate-y-0">
+        <h1 className="mx-auto mb-8 w-full max-w-3xl -translate-y-8 px-6 text-[1.7rem] font-semibold leading-tight sm:mb-14 sm:translate-y-0 [[data-omni-keyboard-open]_&]:translate-y-0">
           {t("conversation.welcome.beforeProject")}
           <DropdownMenu>
             <DropdownMenuTrigger

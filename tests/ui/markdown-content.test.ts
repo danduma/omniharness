@@ -542,3 +542,70 @@ describe("MarkdownContent - per-block copy buttons", () => {
     expect(findReactNodes(copyBlocks[1], (n) => n.type === "pre")).toHaveLength(1);
   });
 });
+
+describe("MarkdownContent - math rendering", () => {
+  const mathNodes = (content: string) => findReactNodes(
+    renderMarkdownContent({ content }),
+    (node) => typeof node.props?.className === "string" && node.props.className.split(" ").includes("markdown-math"),
+  );
+
+  it("renders the reported GPU example with accessible inline and display math", () => {
+    const nodes = mathNodes(String.raw`Let \(r=14.5\times10^9\) benchmark steps per GPU-second, \(k\) be the number of benchmark-step equivalents per attack operation, and \(\eta\) be the fleet’s parallel efficiency. The baseline uses \(k=1\), \(\eta=1\), continuous operation, and manageable memory and communication requirements. For \(G\) GPUs and a deadline of \(D\) hours,
+
+\[
+H=\frac{Wk}{3{,}600\,r\,\eta}\quad\text{GPU-hours},\qquad
+t=\frac{H}{G}\quad\text{hours},\qquad
+G_{\rm required}=\left\lceil\frac{H}{D}\right\rceil .
+\]`);
+    expect(nodes).toHaveLength(8);
+    for (const node of nodes) {
+      expect(node.props.dangerouslySetInnerHTML.__html).toContain('<math');
+      expect(node.props.dangerouslySetInnerHTML.__html).not.toContain('katex-error');
+    }
+    expect(nodes[7].props.className).toContain("markdown-math-display");
+    expect(nodes[7].props.dangerouslySetInnerHTML.__html).toContain('class="mfrac"');
+  });
+
+  it("supports dollar delimiters and display blocks adjacent to paragraphs", () => {
+    expect(mathNodes("Inline $x^2$.\n$$\nx+y\n$$\nAfter.")).toHaveLength(2);
+    expect(mathNodes(String.raw`Before.
+\[x+y\]
+After.`)).toHaveLength(1);
+  });
+
+  it("renders math in headings, lists, emphasis, tables, and quotes", () => {
+    const nodes = mathNodes(String.raw`# \(x\)
+
+- **\(y\)** and *\(z\)*
+
+  \[
+  \frac{a}{b}
+  \]
+
+| Value |
+| --- |
+| $v$ |
+
+> \[
+> q^2
+> \]`);
+    expect(nodes).toHaveLength(6);
+    expect(nodes.filter((node) => node.props.className.includes("markdown-math-display"))).toHaveLength(2);
+  });
+
+  it("leaves code, currency, escaped delimiters, and unfinished streams literal", () => {
+    expect(mathNodes('`\\(x\\)` and `$y$`\n\n```tex\n\\[x\\]\n$$y$$\n```')).toHaveLength(0);
+    expect(mathNodes(String.raw`Prices are $5 and $10. Escaped \$x\$ and \\(x\\).`)).toHaveLength(0);
+    expect(mathNodes(String.raw`Unfinished \(x and $y`)).toHaveLength(0);
+    expect(mathNodes("\\[\nx^2")).toHaveLength(0);
+    expect(mathNodes("$$x$")).toHaveLength(0);
+  });
+
+  it("contains malformed and untrusted TeX without throwing or injecting markup", () => {
+    const nodes = mathNodes(String.raw`\(\frac{\) and \(\href{javascript:alert(1)}{click}\) and \(\text{<img src=x onerror=alert(1)>}\)`);
+    expect(nodes).toHaveLength(3);
+    expect(nodes[0].props.dangerouslySetInnerHTML.__html).toContain("katex-error");
+    expect(nodes[1].props.dangerouslySetInnerHTML.__html).not.toContain("href=");
+    expect(nodes[2].props.dangerouslySetInnerHTML.__html).not.toContain("<img");
+  });
+});

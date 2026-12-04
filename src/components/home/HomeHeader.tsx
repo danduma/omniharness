@@ -1,5 +1,5 @@
 import { lazy, memo, useCallback, useSyncExternalStore, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
-import { ArrowLeftRight, Bug, ChevronDown, FolderGit2, FolderOpen, GitBranch, GitCommitHorizontal, Menu, MoreHorizontal, PanelLeft, Pencil, RotateCw, SquareTerminal } from "lucide-react";
+import { ArrowLeftRight, Bug, ChevronDown, FolderGit2, FolderOpen, GitBranch, GitCommitHorizontal, Menu, MoreHorizontal, PanelLeft, Pencil, Pin, PinOff, RotateCw, SquareTerminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import {
@@ -28,6 +28,11 @@ import type { ProjectDropPlacement } from "@/interface/home/utils";
 import type { ConversationSidebarTab, MessageRecord, RunRecord, SidebarGroup, SidebarRun } from "@/interface/home/types";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { useIsCompactLayout } from "@/hooks/use-mobile";
+import type { PinnedItemsSnapshot } from "@/interface/runners/PinnedItemsManager";
+import { useOptionalRunnerRegistryContext } from "@/interface/runners/RunnerRegistryProvider";
+import type { RunnerRegistrySnapshot } from "@/interface/runners/RunnerRegistry";
+import { StateManager } from "@/lib/state-manager";
+import { useManagerSelector } from "@/lib/use-manager-snapshot";
 import { getVisualViewportDialogStyle, useVisualViewportSnapshot } from "@/hooks/use-visual-viewport";
 import { ConversationSidebar, type ProjectPresetCommandMenuItem } from "./ConversationSidebar";
 import { RunWorkspaceBadge, resolveRunWorkspace } from "./RunWorkspaceBadge";
@@ -93,6 +98,32 @@ const SideWindow = lazy(
 const InteractiveTerminal = lazy(
   () => import("@/components/InteractiveTerminal").then((m) => ({ default: m.InteractiveTerminal })),
 );
+
+const NO_PINS = new StateManager<PinnedItemsSnapshot>({ projects: [], sessions: [], serverCount: 0 });
+const NO_RUNNER_REGISTRY = new StateManager<RunnerRegistrySnapshot>({ activeRunnerId: null, connections: [], identityCollisions: [] });
+const selectActiveRunnerId = (snapshot: RunnerRegistrySnapshot) => snapshot.activeRunnerId;
+
+/**
+ * Pin state for the session on screen, read from the same client-side pin
+ * store the sidebar uses, so toggling it here and there stays in step.
+ */
+function useSelectedSessionPin(runId: string | null) {
+  const runnerContext = useOptionalRunnerRegistryContext();
+  const pins = runnerContext?.pins ?? null;
+  const activeRunnerId = useManagerSelector(runnerContext?.registry ?? NO_RUNNER_REGISTRY, selectActiveRunnerId);
+  const selectPinned = useCallback(
+    (snapshot: PinnedItemsSnapshot) => Boolean(runId && activeRunnerId && snapshot.sessions.some(
+      (entry) => entry.profileId === activeRunnerId && entry.runId === runId,
+    )),
+    [activeRunnerId, runId],
+  );
+  const pinned = useManagerSelector(pins ?? NO_PINS, selectPinned);
+  const toggle = useCallback(() => {
+    if (!pins || !activeRunnerId || !runId) return;
+    void pins.setSessionPinned(activeRunnerId, runId, !pinned);
+  }, [activeRunnerId, pinned, pins, runId]);
+  return pins && activeRunnerId && runId ? { pinned, toggle } : null;
+}
 
 interface HomeHeaderProps {
   mobileNavOpen: boolean;
@@ -284,6 +315,7 @@ const HomeHeader = memo(function HomeHeader({
   const runWorkspace = resolveRunWorkspace(selectedRun, activeConversationCwd);
   const commitButtonLabel = pushOnCommitEnabled ? t("commit.menu.commitAndPushNow") : t("commit.menu.commitNow");
   const renameDialogStyle = getVisualViewportDialogStyle(visualViewport);
+  const sessionPin = useSelectedSessionPin(selectedRun?.id ?? null);
 
   const beginTopBarTitleEdit = () => {
     if (!selectedRun) {
@@ -501,6 +533,15 @@ const HomeHeader = memo(function HomeHeader({
                   )}
                 />
                 <DropdownMenuContent align="start" className="w-60">
+                  {sessionPin ? (
+                    <>
+                      <DropdownMenuItem onClick={sessionPin.toggle}>
+                        {sessionPin.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+                        <span>{t(sessionPin.pinned ? "conversation.sidebar.unpinSession" : "conversation.sidebar.pinSession")}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                    </>
+                  ) : null}
                   <DropdownMenuItem onClick={handleCopyWorkingDirectory} disabled={!activeConversationCwd && !selectedRun.projectPath}>
                     <span>{t("session.menu.copyWorkingDirectory")}</span>
                   </DropdownMenuItem>

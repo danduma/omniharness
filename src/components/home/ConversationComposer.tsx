@@ -11,7 +11,7 @@ import { isManualStopCommand, resolveBusyMessageActionForSubmitAction, type Busy
 import { getComposerSubmitShortcutLabel, isAppleComposerShortcutPlatform, shouldInterruptQueuedMessageKeyDown, shouldSubmitComposerKeyDown, shouldUseAlternateComposerSubmitKeyDown } from "@/interface/home/composer-keyboard";
 import type { ComposerWorkerOption, QueuedConversationMessageRecord, WorkerModelOption } from "@/interface/home/types";
 import { formatBytes, type PendingChatAttachment } from "@/lib/chat-attachments";
-import { resizeComposerTextarea, restoreKeyboardAfterSpellcheckReplacement } from "@/lib/composer-textarea";
+import { collectScrolledAncestors, keepComposerEndInView, resizeComposerTextarea, restoreKeyboardAfterSpellcheckReplacement } from "@/lib/composer-textarea";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { isPermissionModeForWorker, permissionModesForWorker } from "@/shared/worker-permission-modes";
 import { normalizeWorkerType } from "@/shared/worker-types";
@@ -211,8 +211,10 @@ function ConversationComposerInner({
     : t("conversation.composer.placeholder.default");
 
   useLayoutEffect(() => {
-    if (commandInputRef.current) {
-      resizeComposerTextarea(commandInputRef.current);
+    const textarea = commandInputRef.current;
+    if (textarea) {
+      resizeComposerTextarea(textarea, collectScrolledAncestors(textarea));
+      keepComposerEndInView(textarea);
     }
   }, [attachments.length, command, commandInputRef]);
 
@@ -490,7 +492,7 @@ function ConversationComposerInner({
           className={cn(
             "omni-composer-input w-full resize-none bg-transparent outline-none",
             "min-h-[56px] sm:min-h-[72px] overflow-y-auto",
-            selectedRunId ? "max-h-[100px] sm:max-h-[120px]" : "max-h-[50dvh] sm:max-h-[120px]",
+            selectedRunId ? "max-h-[100px] sm:max-h-[120px]" : "max-h-[min(50dvh,max(5rem,calc(var(--omni-viewport-height,100dvh)-15rem)))] sm:max-h-[120px]",
             themeMode === "night"
               ? "text-foreground placeholder:text-muted-foreground/80"
               : "text-[#454545] placeholder:text-[#c4c4c2] dark:text-foreground dark:placeholder:text-muted-foreground/80",

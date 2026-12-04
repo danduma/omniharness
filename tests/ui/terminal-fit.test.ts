@@ -224,10 +224,14 @@ test("composer input text follows the conversation text size", () => {
 });
 
 test("terminal aligns timeline markers with row text and connects the rail", () => {
-  expect(terminalSource).toContain("items-start gap-3");
-  expect(terminalSource).toContain("mt-[0.43rem]");
-  expect(terminalSource).toContain("absolute left-2 top-0 h-[0.68rem] w-px");
-  expect(terminalSource).toContain("absolute -bottom-2 left-2 top-[0.68rem] w-px");
+  // Dots follow the first text baseline, not a fixed offset that only
+  // matched one text size.
+  expect(terminalSource).toContain("relative flex items-baseline overflow-y-clip");
+  expect(terminalSource).toContain("self-baseline");
+  expect(terminalSource).toContain("relative inline-block align-middle");
+  expect(terminalSource).not.toContain("mt-[0.43rem]");
+  expect(terminalSource).not.toContain("mt-[0.42rem]");
+  expect(terminalSource).toContain('after && "-mb-2 pb-2"');
   expect(terminalSource).toContain("shouldTerminalConnectorExtend(entry.kind, previousEntry?.kind)");
   expect(terminalSource).toContain("shouldTerminalConnectorExtend(entry.kind, nextEntry?.kind)");
   expect(terminalSource).not.toContain('previousEntry?.kind !== "user_message"');

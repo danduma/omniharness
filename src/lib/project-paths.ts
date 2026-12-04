@@ -24,6 +24,16 @@ export function normalizeExplicitProjectPaths(explicitProjects: string[]) {
   ));
 }
 
+function findMostSpecificProjectRoot(storedPath: string, projectPaths: string[]) {
+  let match: string | null = null;
+  for (const projectPath of projectPaths) {
+    if (projectPath.length > (match?.length ?? 0) && isSameOrDescendantPath(storedPath, projectPath)) {
+      match = projectPath;
+    }
+  }
+  return match;
+}
+
 export function resolveStaleProjectFallback(
   explicitProjects: string[],
   storedProjectPaths: Array<string | null | undefined>,
@@ -44,9 +54,7 @@ export function resolveStaleProjectFallback(
       continue;
     }
 
-    const matchingExplicitProject = normalizedExplicitProjects.find((projectPath) => (
-      isSameOrDescendantPath(storedPath, projectPath)
-    ));
+    const matchingExplicitProject = findMostSpecificProjectRoot(storedPath, normalizedExplicitProjects);
 
     if (matchingExplicitProject) {
       directRunCounts.set(matchingExplicitProject, (directRunCounts.get(matchingExplicitProject) ?? 0) + 1);
@@ -80,9 +88,7 @@ export function resolveStoredProjectRoot(
     return null;
   }
 
-  const matchingExplicitProject = normalizedExplicitProjects.find((projectPath) => (
-    isSameOrDescendantPath(storedPath, projectPath)
-  ));
+  const matchingExplicitProject = findMostSpecificProjectRoot(storedPath, normalizedExplicitProjects);
   if (matchingExplicitProject) {
     return matchingExplicitProject;
   }

@@ -8,6 +8,7 @@ import { BugDropBootstrap } from "@/components/BugDropBootstrap";
 import { PwaBootstrap } from "@/components/PwaBootstrap";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/lib/i18n";
+import { installKeyboardViewportSync } from "@/lib/keyboard-viewport";
 import { OmniApp } from "@/ui/OmniApp";
 import { createRendererRuntimeAPIs } from "@/runtime-api/electron";
 import type { HomeBootstrapPayload } from "@/shared/bootstrap";
@@ -69,6 +70,7 @@ async function mount() {
     return;
   }
 
+  installKeyboardViewportSync();
   root.textContent = t("boot.loading.message");
   try {
     const runtimeApis = createRendererRuntimeAPIs();

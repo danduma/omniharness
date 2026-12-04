@@ -743,8 +743,12 @@ function TimelineMarker({
   running = false,
   tone,
   variant,
+  before = false,
+  after = false,
 }: {
   running?: boolean;
+  before?: boolean;
+  after?: boolean;
   tone: "thought" | "tool" | "error" | "user" | "permission";
   variant: "terminal" | "native";
 }) {
@@ -784,14 +788,65 @@ function TimelineMarker({
   }[tone];
 
   return (
-    <div className="relative z-10 flex w-4 shrink-0 justify-center">
-      <div
-        className={cn(
-          "mt-[0.43rem] h-2 w-2 rounded-full border",
-          running ? runningClass : toneClass,
-        )}
-      />
+    <TimelineRailDot
+      cellClassName="w-4"
+      dotClassName={cn("h-2 w-2", running ? runningClass : toneClass)}
+      railClassName={variant === "native" ? "bg-border/80" : "bg-border/80 dark:bg-white/14"}
+      before={before}
+      after={after}
+    />
+  );
+}
+
+/**
+ * A rail dot that sits on the first line of its row's text whatever that
+ * text is: any text size, a heading's padding or line height, a padded
+ * permission card. A fixed `margin-top` only matched one of those. The cell
+ * is baseline-aligned with the row content (rows use `items-baseline`), and
+ * `align-middle` centres the dot on that baseline plus half an x-height.
+ *
+ * The rail segments hang off the dot itself, so they always meet it, and run
+ * far past it; `timelineRowClass` clips them at the row's edges and moves the
+ * gap to the next row inside the row so the rail still bridges it.
+ */
+function TimelineRailDot({
+  cellClassName,
+  dotClassName,
+  railClassName,
+  before = false,
+  after = false,
+}: {
+  cellClassName: string;
+  dotClassName: string;
+  railClassName: string;
+  before?: boolean;
+  after?: boolean;
+}) {
+  return (
+    <div className={cn(
+      "relative z-10 shrink-0 self-baseline text-center text-[length:var(--terminal-message-size)] leading-none",
+      cellClassName,
+    )}>
+      <span className="relative inline-block align-middle">
+        {before ? (
+          <span aria-hidden="true" className={cn("absolute bottom-1/2 left-[calc(50%-0.5px)] h-[100vh] w-px", railClassName)} />
+        ) : null}
+        {after ? (
+          <span aria-hidden="true" className={cn("absolute left-[calc(50%-0.5px)] top-1/2 h-[100vh] w-px", railClassName)} />
+        ) : null}
+        <span className={cn("relative block rounded-full border", dotClassName)} />
+      </span>
     </div>
+  );
+}
+
+function timelineRowClass(gapClassName: string, after: boolean) {
+  return cn(
+    "relative flex items-baseline overflow-y-clip",
+    gapClassName,
+    // The parent's 0.5rem gap becomes padding here, inside the clip, so the
+    // trailing rail segment reaches the next row's dot.
+    after && "-mb-2 pb-2",
   );
 }
 
@@ -1501,23 +1556,14 @@ function NestedToolActivityRow({
   const markerTone = isErrorActivityStatus(tool.status) ? "error" : "tool";
 
   return (
-    <div className="relative flex items-start gap-2.5">
-      {!isFirst ? (
-        <div className={cn(
-          "absolute left-1.5 top-0 h-[0.61rem] w-px",
-          variant === "native" ? "bg-border/70" : "bg-border/70 dark:bg-white/12",
-        )} />
-      ) : null}
-      {!isLast ? (
-        <div className={cn(
-          "absolute -bottom-2 left-1.5 top-[0.61rem] w-px",
-          variant === "native" ? "bg-border/70" : "bg-border/70 dark:bg-white/12",
-        )} />
-      ) : null}
-      <div className="relative z-10 flex w-3 shrink-0 justify-center">
-        <div
-          className={cn(
-            "mt-[0.42rem] h-1.5 w-1.5 rounded-full border",
+    <div className={timelineRowClass("gap-2.5", !isLast)}>
+      <TimelineRailDot
+        cellClassName="w-3"
+        railClassName={variant === "native" ? "bg-border/70" : "bg-border/70 dark:bg-white/12"}
+        before={!isFirst}
+        after={!isLast}
+        dotClassName={cn(
+            "h-1.5 w-1.5",
             running
               ? markerTone === "error"
                 ? variant === "native" ? "border-destructive/80 bg-transparent" : "border-red-500/80 bg-transparent dark:border-red-400/80"
@@ -1526,8 +1572,7 @@ function NestedToolActivityRow({
                 ? variant === "native" ? "border-destructive/80 bg-destructive" : "border-red-500/80 bg-red-500 dark:border-red-400/80 dark:bg-red-400"
                 : variant === "native" ? "border-emerald-500/75 bg-emerald-500" : "border-emerald-500/75 bg-emerald-500 dark:border-emerald-400/75 dark:bg-emerald-400",
           )}
-        />
-      </div>
+      />
       <div className="min-w-0 flex-1 pb-0.5">
         <ToolActivity
           activity={tool}
@@ -1605,7 +1650,7 @@ function ToolGroupActivity({
         aria-hidden={!open}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="space-y-2 pb-0.5 pt-0.5">
+          <div className="flex flex-col gap-2 pb-0.5 pt-0.5">
             {activity.tools.map((tool, index) => (
               <NestedToolActivityRow
                 key={tool.id}
@@ -1742,22 +1787,14 @@ function WorkSummaryNestedItem({
   }[markerTone];
 
   return (
-    <div className="relative flex items-start gap-2.5">
-      {!isFirst ? (
-        <div className={cn(
-          "absolute left-1.5 top-0 h-[0.61rem] w-px",
-          variant === "native" ? "bg-border/70" : "bg-border/70 dark:bg-white/12",
-        )} />
-      ) : null}
-      {!isLast ? (
-        <div className={cn(
-          "absolute -bottom-2 left-1.5 top-[0.61rem] w-px",
-          variant === "native" ? "bg-border/70" : "bg-border/70 dark:bg-white/12",
-        )} />
-      ) : null}
-      <div className="relative z-10 flex w-3 shrink-0 justify-center">
-        <div className={cn("mt-[0.42rem] h-1.5 w-1.5 rounded-full border", markerColorClass)} />
-      </div>
+    <div className={timelineRowClass("gap-2.5", !isLast)}>
+      <TimelineRailDot
+        cellClassName="w-3"
+        railClassName={variant === "native" ? "bg-border/70" : "bg-border/70 dark:bg-white/12"}
+        before={!isFirst}
+        after={!isLast}
+        dotClassName={cn("h-1.5 w-1.5", markerColorClass)}
+      />
       <div className="min-w-0 flex-1 pb-0.5">
         {item.kind === "thinking" ? (
           <ThoughtActivity
@@ -1878,7 +1915,7 @@ function WorkSummaryActivity({
         aria-hidden={!open}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="space-y-2 pb-0.5 pt-2">
+          <div className="flex flex-col gap-2 pb-0.5 pt-2">
             {nestedItems.map((item, index) => (
               <WorkSummaryNestedItem
                 key={item.id}
@@ -2458,20 +2495,14 @@ const ActivityRow = memo(function ActivityRow({
     : "thought";
 
   return (
-    <div className="relative flex items-start gap-3">
-      {connectorExtendsBefore ? (
-        <div className={cn(
-          "absolute left-2 top-0 h-[0.68rem] w-px",
-          variant === "native" ? "bg-border/80" : "bg-border/80 dark:bg-white/14",
-        )} />
-      ) : null}
-      {connectorExtendsAfter ? (
-        <div className={cn(
-          "absolute -bottom-2 left-2 top-[0.68rem] w-px",
-          variant === "native" ? "bg-border/80" : "bg-border/80 dark:bg-white/14",
-        )} />
-      ) : null}
-      <TimelineMarker running={running} tone={markerTone} variant={variant} />
+    <div className={timelineRowClass("gap-3", connectorExtendsAfter)}>
+      <TimelineMarker
+        running={running}
+        tone={markerTone}
+        variant={variant}
+        before={connectorExtendsBefore}
+        after={connectorExtendsAfter}
+      />
       <div className="min-w-0 flex-1">
         {activity.kind === "message" ? (
           <div className="relative group/agent-message">

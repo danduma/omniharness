@@ -410,7 +410,7 @@ export function FileViewerPanel({
         </div>
       ) : (
         <div className="omni-conversation-text-scale min-h-0 flex-1 overflow-auto bg-muted/15 [scrollbar-width:thin]">
-          <pre className={cn("syntax-highlight py-3 font-mono text-[length:var(--omni-conversation-font-size)] leading-[var(--omni-conversation-line-height)]", wordWrap ? "min-w-0" : "min-w-max")}>
+          <pre className={cn("omni-code-text syntax-highlight py-3 font-mono", wordWrap ? "min-w-0" : "min-w-max")}>
             {highlightedLines.length === 0 && !line ? (
               <code className={cn("block px-4", wordWrap ? "whitespace-pre-wrap break-words" : "whitespace-pre")}>{content}</code>
             ) : lines.map((text, index) => {
@@ -489,7 +489,7 @@ function FileEditor({ className, content, documentKey, line, relativePath, wordW
       wrap={wordWrap ? "soft" : "off"}
       spellCheck={/\.(md|mdx|markdown)$/i.test(relativePath)}
       aria-label={t("projectFiles.editor", { path: relativePath })}
-      className={cn("field-sizing-fixed min-h-0 flex-1 resize-none rounded-none border-0 bg-muted/15 p-4 font-mono leading-relaxed focus-visible:ring-inset", className)}
+      className={cn("field-sizing-fixed min-h-0 flex-1 resize-none rounded-none border-0 bg-muted/15 p-4 font-mono omni-code-text focus-visible:ring-inset", className)}
       value={content}
       onChange={(event) => projectFilesManager.change(documentKey, event.currentTarget.value)}
     />

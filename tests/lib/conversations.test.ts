@@ -2,6 +2,32 @@ import { describe, expect, it } from "vitest";
 import { buildConversationGroups } from "@/lib/conversations";
 
 describe("buildConversationGroups", () => {
+  it.each([
+    ["/workspace/NLP", "/workspace/NLP/frm"],
+    ["/workspace/NLP/frm", "/workspace/NLP"],
+  ])("uses the nearest registered project with %s listed first", (firstProject, secondProject) => {
+    const explicitProjects = [firstProject, secondProject];
+    const runs = [
+      { id: "parent", projectPath: "/workspace/NLP" },
+      { id: "child", projectPath: "/workspace/NLP/frm" },
+      { id: "descendant", projectPath: "/workspace/NLP/frm/src" },
+      { id: "sibling", projectPath: "/workspace/NLP/frm-utils" },
+    ].map((run) => ({
+      ...run,
+      planId: `plan:${run.id}`,
+      status: "done",
+      createdAt: "2026-04-20T14:34:11.000Z",
+    }));
+
+    const groups = buildConversationGroups({ explicitProjects, plans: [], runs });
+
+    expect(groups.map((group) => group.path)).toEqual(explicitProjects);
+    expect(groups.find((group) => group.name === "frm")?.runs.map((run) => run.id).sort())
+      .toEqual(["child", "descendant"]);
+    expect(groups.find((group) => group.name === "NLP")?.runs.map((run) => run.id).sort())
+      .toEqual(["parent", "sibling"]);
+  });
+
   it("groups runs under their stored project path and uses run titles", () => {
     const result = buildConversationGroups({
       explicitProjects: ["/workspace/app"],

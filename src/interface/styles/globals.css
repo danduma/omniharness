@@ -381,6 +381,19 @@
   }
 
   /*
+   * While a soft keyboard covers part of the page (see keyboard-viewport.ts),
+   * pin the shell to the visible area so nothing ends up behind the keyboard
+   * out of scroll reach. The home-indicator inset is hidden by the keyboard.
+   */
+  html[data-omni-keyboard-open] #root {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--omni-viewport-offset-top, 0px);
+    height: var(--omni-viewport-height, 100dvh);
+    padding-bottom: 0;
+  }
+
+  /*
    * Shells ask for a full `h-dvh`, which is taller than the inset content box.
    * Let flex shrink them to fit instead of overriding their height: an `auto`
    * height here would resolve every nested `h-full` scroller to its content
@@ -456,6 +469,12 @@
   .omni-app-text-scale .omni-conversation-text-scale .leading-6,
   .omni-app-text-scale .omni-conversation-text-scale .leading-relaxed {
     line-height: var(--omni-conversation-line-height);
+  }
+
+  /* File viewer and editor text: one code size for both, driven by the conversation control. */
+  .omni-app-text-scale .omni-code-text {
+    font-size: var(--omni-code-font-size);
+    line-height: var(--omni-code-line-height);
   }
 
   .omni-composer-input {

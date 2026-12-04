@@ -350,7 +350,7 @@ test("workspace side window owns the Files tab and open documents", () => {
   expect(pageSource).toContain("void activeQuery.refetch()");
   expect(pageSource).toContain('className="omni-conversation-text-scale min-h-0 flex-1 overflow-auto bg-muted/15 [scrollbar-width:thin]"');
   expect(pageSource).not.toContain('"overflow-x-auto leading-relaxed"');
-  expect(pageSource).toContain('"syntax-highlight py-3 font-mono text-[length:var(--omni-conversation-font-size)] leading-[var(--omni-conversation-line-height)]"');
+  expect(pageSource).toContain('"omni-code-text syntax-highlight py-3 font-mono"');
   expect(pageSource).toContain('t("fileViewer.menu.wordWrap")');
   expect(pageSource).toContain('t("fileViewer.menu.refresh")');
   expect(sideWindowSource.indexOf('aria-label={t("projectFiles.closeTab", { path: tab.relativePath })}')).toBeLessThan(
@@ -642,7 +642,7 @@ test("conversation has a floating latest-output indicator above the composer", (
   expect(managerSource).toContain("hasOutputBelow: boolean;");
   expect(managerSource).toContain("setHasOutputBelow");
   expect(runSelectionEffectsSource).toContain("conversationMainManager.setHasOutputBelow(shouldConversationShowOutputBelow(viewport))");
-  expect(conversationMainSource).toContain("const { hasOutputBelow } = useManagerSnapshot(conversationMainManager);");
+  expect(conversationMainSource).toContain("const hasOutputBelow = transcriptHasOutputBelow && Boolean(selectedRunId);");
   expect(conversationMainSource).toContain('aria-label="Scroll to latest output"');
   expect(conversationMainSource).toContain("<ArrowDown");
   expect(conversationMainSource).toContain("bg-primary text-primary-foreground");
@@ -943,9 +943,9 @@ test("empty state centers the composer with the welcome stack instead of docking
   expect(pageSource).toContain("const welcomeRepoName = resolveRepoName(currentProjectScope)");
   expect(pageSource).toContain('renderComposer("mt-2 w-full pt-0 sm:pt-0")');
   expect(pageSource).toContain('{selectedRunId ? renderComposer("w-full") : null}');
-  expect(pageSource).toContain('className="omni-conversation-text-scale flex h-full w-full flex-col items-center justify-center pb-32 text-center"');
+  expect(pageSource).toContain('className="omni-conversation-text-scale flex min-h-full w-full flex-col items-center justify-center pb-32 text-center [[data-omni-keyboard-open]_&]:py-4"');
   expect(pageSource).toContain('className="mx-auto mb-6 w-full max-w-3xl space-y-3 px-6 text-left"');
-  expect(pageSource).toContain('className="mx-auto mb-8 w-full max-w-3xl -translate-y-8 px-6 text-[1.7rem] font-semibold leading-tight sm:mb-14 sm:translate-y-0"');
+  expect(pageSource).toContain('className="mx-auto mb-8 w-full max-w-3xl -translate-y-8 px-6 text-[1.7rem] font-semibold leading-tight sm:mb-14 sm:translate-y-0 [[data-omni-keyboard-open]_&]:translate-y-0"');
   expect(pageSource).not.toContain('className="omni-conversation-text-scale mx-auto flex h-full w-full max-w-3xl flex-col items-center justify-center px-6 text-center"');
   expect(pageSource).not.toContain("Welcome to OmniHarness");
   expect(pageSource).not.toContain("{getConversationModeCopy(selectedConversationMode).description}");

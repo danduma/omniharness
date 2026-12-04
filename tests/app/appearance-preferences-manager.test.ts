@@ -48,6 +48,8 @@ describe("AppearancePreferencesManager", () => {
       "--omni-conversation-font-size": "calc(14px + var(--omni-mobile-conversation-font-boost, 0px))",
       "--omni-conversation-line-height": "calc(24px + var(--omni-mobile-conversation-line-boost, 0px))",
       "--omni-composer-font-size": "calc(15px + var(--omni-mobile-conversation-font-boost, 0px))",
+      "--omni-code-font-size": "calc(12px + var(--omni-mobile-conversation-font-boost, 0px))",
+      "--omni-code-line-height": "calc(19px + var(--omni-mobile-conversation-line-boost, 0px))",
     });
   });
 
