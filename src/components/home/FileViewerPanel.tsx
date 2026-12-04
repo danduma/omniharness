@@ -26,7 +26,8 @@ import { t, useI18nSnapshot } from "@/lib/i18n";
 import { useOpenProjectHtml } from "@/lib/use-open-project-html";
 import { buildProjectFileFullPath, isHtmlProjectFile } from "@/lib/project-file-links";
 import { detectSyntaxLanguage, highlightCodeLine } from "@/lib/syntax-highlighting";
-import { buildRuntimeQuery, runtimeErrorMessage } from "@/runtime-api/request";
+import { runtimeErrorMessage } from "@/runtime-api/request";
+import { buildProjectFileUrl } from "@/runtime-api/project-file-urls";
 import { cn } from "@/lib/utils";
 import { useManagerSelector, useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import type { ProjectFileContentResponse } from "@/interface/home/types";
@@ -83,8 +84,10 @@ export function FileViewerPanel({
     mutationFn: async () => {
       const snapshot = registry?.profileStore.getSnapshot();
       const profile = snapshot?.profiles.find((item) => item.id === snapshot.activeRunnerId);
-      const url = new URL(`/api/fs/files${buildRuntimeQuery({ root, file: relativePath, download: "1" })}`,
-        profile?.baseUrl ?? window.location.origin);
+      const url = new URL(buildProjectFileUrl(
+        profile?.baseUrl ?? window.location.origin,
+        { root, file: relativePath, download: "1" },
+      ));
       if (runtimeApis.runtime.surface === "web" && url.origin === window.location.origin && profile?.authTransport !== "bearer") {
         triggerDownload(url.toString(), relativePath);
         return;

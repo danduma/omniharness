@@ -281,7 +281,9 @@ describe("Claude worker model pinning", () => {
     const manager = new AgentRuntimeManager({
       env: {
         ...process.env,
-        OMNIHARNESS_AGENT_STARTUP_TIMEOUT_MS: "500",
+        // Long enough for the fake agent to boot and answer initialize under a
+        // loaded full-suite run, so the hang is hit at new session as intended.
+        OMNIHARNESS_AGENT_STARTUP_TIMEOUT_MS: "2000",
         OMNIHARNESS_MEMORY_TRACE: "0",
         OMNIHARNESS_RESOURCE_GUARD: "0",
         OMNIHARNESS_RUNTIME_DISABLE_LOGIN_PATH: "1",

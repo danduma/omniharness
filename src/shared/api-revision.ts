@@ -41,8 +41,9 @@ export const ROUTE_CONTRACT_DECLARATION = {
   // supervisor routes (supervisor, planning, plans, project memory, run answer,
   // Codex auth status, LLM models). The removals only take away endpoints for
   // features no client offers any more, so the revision window is unchanged
-  // rather than locking out paired clients that never call them.
-  fingerprint: "fnv1a32:76efbdf2",
+  // rather than locking out paired clients that never call them. Then by
+  // recording PUT /api/fs/files (project file save), an additive route.
+  fingerprint: "fnv1a32:61d01582",
   classification: "additive-capability",
   capability: "project_file_image_preview",
   apiRevision: 1,

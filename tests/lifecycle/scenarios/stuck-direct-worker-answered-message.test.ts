@@ -79,8 +79,10 @@ async function seedAnsweredConversation() {
   const runId = `run-${randomUUID()}`;
   const workerId = `${runId}-worker-1`;
   const userMessageId = randomUUID();
-  const askedAt = new Date(Date.now() - 36 * 60_000);
-  const lastTurnEndedAt = new Date(Date.now() - 6 * 60_000);
+  // Silent past both reaper ceilings: the 5-minute stream timeout and the
+  // 30-minute ceiling for a turn the runtime still reports as running.
+  const askedAt = new Date(Date.now() - 70 * 60_000);
+  const lastTurnEndedAt = new Date(Date.now() - 40 * 60_000);
   const now = new Date();
 
   await db.insert(plans).values({

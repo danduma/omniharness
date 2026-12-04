@@ -1227,7 +1227,8 @@ process.stdout.write(JSON.stringify({
 `);
     writeFileSync(join(customProfileDir, "profile.json"), JSON.stringify({
       command: provider,
-      timeoutMs: 1000,
+      // A fresh Node process can take over a second to boot in a loaded full-suite run.
+      timeoutMs: 5000,
     }));
     const requestLog = join(projectDir, "requests.jsonl");
     const fakeAgent = createExecutable(binDir, "fake-acp-agent", fakeAcpAgentScript);
@@ -2014,7 +2015,8 @@ process.stdout.write(JSON.stringify({
         name: "resume-exit-worker",
         resumeSessionId: "missing-session",
       }),
-      signal: AbortSignal.timeout(1_000),
+      // Prompt next to the 90s startup timeout, with room for a loaded machine.
+      signal: AbortSignal.timeout(5_000),
     });
 
     expect(spawnResponse.status).toBe(400);

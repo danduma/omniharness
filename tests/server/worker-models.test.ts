@@ -49,10 +49,12 @@ describe("worker model catalog", () => {
     });
 
     expect(catalog.codex.map((model) => model.value)).toEqual(expect.arrayContaining([
+      "gpt-6.2-sol",
       "gpt-5.4",
-      "gpt-5.4-mini",
       "gpt-5.5",
     ]));
+    // Retired from the Codex catalog; discovery did not report it either.
+    expect(catalog.codex.map((model) => model.value)).not.toContain("gpt-5.4-mini");
     expect(catalog.opencode.map((model) => model.value)).toEqual(expect.arrayContaining([
       "openai/gpt-5.4",
       "openai/gpt-5.4-mini",
@@ -258,7 +260,7 @@ describe("worker model catalog", () => {
     const manager = new WorkerModelCatalogManager({
       loadCachedCatalog: async () => ({
         codex: [
-          { value: "gpt-5.5", label: "GPT-5.5" },
+          { value: "gpt-6.3-preview", label: "GPT-6.3 Preview" },
         ],
         opencode: [
           { value: "openai/gpt-5.5", label: "GPT-5.5" },
@@ -282,7 +284,7 @@ describe("worker model catalog", () => {
 
     expect(snapshot.refreshing).toBe(true);
     expect(snapshot.catalog.codex).toEqual(expect.arrayContaining([
-      { value: "gpt-5.5", label: "GPT-5.5" },
+      { value: "gpt-6.3-preview", label: "GPT-6.3 Preview" },
     ]));
     expect(snapshot.catalog.opencode).toEqual(expect.arrayContaining([
       { value: "openai/gpt-5.5", label: "GPT-5.5" },

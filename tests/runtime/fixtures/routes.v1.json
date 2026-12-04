@@ -94,6 +94,7 @@
     "POST /api/terminals",
     "POST /api/terminals/:id/input",
     "POST /api/terminals/:id/resize",
+    "PUT /api/fs/files",
     "PUT /api/runs/:id/goal"
   ]
 }

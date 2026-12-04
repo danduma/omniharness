@@ -13,6 +13,10 @@ export default defineConfig({
     // under parallel CPU load. Bump to 20s as a floor — well-behaved
     // tests still finish in milliseconds.
     testTimeout: 20_000,
+    // Many suites spawn real agent and runner subprocesses. One worker per
+    // core starves them and turns timing assertions flaky; half the cores
+    // keeps the full run green.
+    maxWorkers: "50%",
   },
   plugins: [tsconfigPaths()],
   resolve: {

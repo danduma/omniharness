@@ -1,4 +1,5 @@
 import { isVideoPath } from "./file-media";
+import { buildProjectFileUrl } from "@/runtime-api/project-file-urls";
 
 export type ProjectFileReference = {
   root: string;
@@ -136,13 +137,9 @@ export function isHtmlProjectFile(reference: Pick<ProjectFileReference, "relativ
 }
 
 export function buildProjectHtmlBrowserUrl(reference: ProjectFileReference, origin: string) {
-  const url = new URL("/api/fs/files", origin);
-  url.search = new URLSearchParams({ root: reference.root, file: reference.relativePath, browser: "1" }).toString();
-  return url.toString();
+  return buildProjectFileUrl(origin, { root: reference.root, file: reference.relativePath, browser: "1" });
 }
 
 export function buildProjectVideoBrowserUrl(reference: ProjectFileReference, origin: string, download = false) {
-  const url = new URL("/api/fs/files", origin);
-  url.search = new URLSearchParams({ root: reference.root, file: reference.relativePath, video: "1", ...(download ? { download: "1" } : {}) }).toString();
-  return url.toString();
+  return buildProjectFileUrl(origin, { root: reference.root, file: reference.relativePath, video: "1", ...(download ? { download: "1" } : {}) });
 }
