@@ -1,5 +1,7 @@
 import { execFile } from "child_process";
-import { promisify } from "util";
+import { promisify, stripVTControlCharacters } from "util";
+import { emitNamedEvent } from "@/server/events/named-events";
+import { t } from "@/lib/i18n-core";
 import type { SupportedWorkerType } from "@/shared/worker-types";
 import { mergeClaudeGatewayModels, type ClaudeGatewayModelInput } from "@/lib/claude-model-gateway";
 import { labelFromModelId, normalizeWorkerModelLabel as normalizeLabel } from "@/shared/model-label";
@@ -249,10 +251,12 @@ function parseCodexModels(output: string) {
 
 function parseOpenCodeModels(output: string) {
   const modelIds = new Set<string>();
-  const modelPattern = /\b[a-z][a-z0-9_-]*\/[a-z0-9][a-z0-9._:-]*(?:-[a-z0-9._:-]+)*\b/gi;
+  // OpenRouter ids include an upstream provider path and sometimes a ~ alias.
+  // Match whole lines so diagnostics and paths cannot become selectable models.
+  const modelPattern = /^\s*([a-z][a-z0-9_-]*\/[~a-z0-9][a-z0-9._:~/-]*)\s*$/gim;
 
-  for (const match of output.matchAll(modelPattern)) {
-    modelIds.add(match[0]);
+  for (const match of stripVTControlCharacters(output).matchAll(modelPattern)) {
+    modelIds.add(match[1]);
   }
 
   return [...modelIds].map((value) => ({
@@ -327,7 +331,7 @@ export class WorkerModelCatalogManager {
     const baseCatalog = mergeCatalogWithCache(await this.loadCacheOnce());
     const [codexResult, openCodeResult] = await Promise.allSettled([
       this.runCommand("codex", ["debug", "models"]).then(parseCodexModels),
-      this.runCommand("opencode", ["models", "--refresh"]).then(parseOpenCodeModels),
+      this.discoverOpenCodeModels(),
     ]);
 
     if (codexResult.status === "fulfilled") {
@@ -339,9 +343,32 @@ export class WorkerModelCatalogManager {
 
     if (openCodeResult.status === "fulfilled") {
       baseCatalog.opencode = mergeModelOptions(HARDCODED_WORKER_MODELS.opencode, openCodeResult.value);
+      emitNamedEvent({ kind: "worker.models_discovered", workerType: "opencode", count: openCodeResult.value.length });
+    } else {
+      emitNamedEvent({ kind: "worker.models_discovery_failed", workerType: "opencode" });
+      emitNamedEvent({
+        kind: "error.surfaced",
+        code: "worker.models.discovery_failed",
+        surface: "toast",
+        workerType: "opencode",
+        message: t("settings.agents.openCodeModelDiscoveryFailed"),
+      });
     }
 
     return baseCatalog;
+  }
+
+  private async discoverOpenCodeModels() {
+    try {
+      return parseOpenCodeModels(await this.runCommand("opencode", ["models", "--refresh"]));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/--refresh/i.test(message) || !/(?:unrecognized|unknown|unexpected|unsupported)\s+(?:flag|option|argument)/i.test(message)) {
+        throw error;
+      }
+      emitNamedEvent({ kind: "worker.models_refresh_unsupported", workerType: "opencode" });
+      return parseOpenCodeModels(await this.runCommand("opencode", ["models"]));
+    }
   }
 }
 

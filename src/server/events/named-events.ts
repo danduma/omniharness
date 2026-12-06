@@ -36,6 +36,7 @@ export type { RuntimeStopReason, RuntimeSurface } from "@/shared/runtime";
 // ---------------------------------------------------------------------------
 
 export type SurfacedErrorCode =
+  | "worker.models.discovery_failed"
   | "agent.update_failed"
   | "plan.review.leftover_state"
   | "plan.review.failed"
@@ -991,6 +992,7 @@ export type ErrorSurfacedEvent = {
   workerId?: string;
   conversationId?: string;
   accountId?: string;
+  workerType?: string;
   presetCommandId?: string;
   path?: string;
   cause?: { name: string; message: string } | null;
@@ -1149,6 +1151,9 @@ export type AgentUpdateEvent =
   | { kind: "agent.update_skipped"; path: string; reason: "another_updater_running" };
 
 export type NamedEvent =
+  | { kind: "worker.models_discovered"; workerType: "opencode"; count: number }
+  | { kind: "worker.models_discovery_failed"; workerType: "opencode" }
+  | { kind: "worker.models_refresh_unsupported"; workerType: "opencode" }
   | AgentUpdateEvent
   | RuntimeEvent
   | AuthEvent

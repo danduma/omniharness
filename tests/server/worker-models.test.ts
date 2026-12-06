@@ -1,8 +1,65 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildWorkerModelCatalog, mergeClaudeGatewayModelsIntoCatalog, WorkerModelCatalogManager } from "@/server/worker-models";
 import type { WorkerModelCatalog } from "@/server/worker-models";
+import { getEventCursor, getNamedEventsSince } from "@/server/events/named-events";
 
 describe("worker model catalog", () => {
+  it("retries without --refresh on OpenCode versions that reject the flag", async () => {
+    const cursor = getEventCursor();
+    const runCommand = vi.fn(async (command: string, args: string[]) => {
+      if (command !== "opencode") return "";
+      if (args.includes("--refresh")) {
+        throw new Error("Unrecognized flag: --refresh in command opencode models");
+      }
+      return "refuseless/glm-5.3-abliterated\nopenrouter/~anthropic/claude-fable-latest\nopenrouter/openai/gpt-6.2-sol\n";
+    });
+    const catalog = await buildWorkerModelCatalog({ runCommand });
+    expect(runCommand).toHaveBeenCalledWith("opencode", ["models"]);
+    expect(catalog.opencode.map((model) => model.value)).toEqual(expect.arrayContaining([
+      "refuseless/glm-5.3-abliterated",
+      "openrouter/~anthropic/claude-fable-latest",
+      "openrouter/openai/gpt-6.2-sol",
+    ]));
+    const events = getNamedEventsSince(cursor).events.map((entry) => entry.event);
+    expect(events).toContainEqual({ kind: "worker.models_refresh_unsupported", workerType: "opencode" });
+    expect(events).toContainEqual({ kind: "worker.models_discovered", workerType: "opencode", count: 3 });
+  });
+
+  it("preserves complete OpenRouter ids and ignores diagnostics in model output", async () => {
+    const catalog = await buildWorkerModelCatalog({
+      runCommand: async (command) => command === "opencode" ? [
+        "INFO loaded config /Users/test/.config/opencode/opencode.jsonc",
+        "\u001b[32mopenrouter/~deepseek/deepseek-flash-latest:tee\u001b[0m",
+        "openrouter/anthropic/claude-opus-5.5",
+        "openrouter/anthropic/claude-opus-5.5",
+      ].join("\n") : "",
+    });
+    const discovered = catalog.opencode.map((model) => model.value);
+    expect(discovered).toContain("openrouter/~deepseek/deepseek-flash-latest:tee");
+    expect(discovered).toContain("openrouter/anthropic/claude-opus-5.5");
+    expect(discovered).not.toContain("openrouter/anthropic");
+    expect(discovered).not.toContain("Users/test");
+    expect(discovered.filter((value) => value === "openrouter/anthropic/claude-opus-5.5")).toHaveLength(1);
+  });
+
+  it("reports failed OpenCode discovery while preserving cached models without retrying unrelated errors", async () => {
+    const cursor = getEventCursor();
+    const runCommand = vi.fn(async (command: string) => {
+      if (command === "opencode") throw new Error("Authentication failed");
+      return "";
+    });
+    const manager = new WorkerModelCatalogManager({
+      runCommand,
+      loadCachedCatalog: async () => ({ opencode: [{ value: "custom/existing", label: "Existing" }] }),
+    });
+    const catalog = await manager.refreshCatalog();
+    expect(catalog.opencode).toContainEqual({ value: "custom/existing", label: "Existing" });
+    expect(runCommand).not.toHaveBeenCalledWith("opencode", ["models"]);
+    const events = getNamedEventsSince(cursor).events.map((entry) => entry.event);
+    expect(events).toContainEqual(expect.objectContaining({ kind: "worker.models_discovery_failed", workerType: "opencode" }));
+    expect(events).toContainEqual(expect.objectContaining({ kind: "error.surfaced", code: "worker.models.discovery_failed", workerType: "opencode" }));
+  });
+
   it("adds encoded gateway models after native Claude models without duplicates", async () => {
     const catalog = await buildWorkerModelCatalog({ runCommand: async () => "" });
     const merged = mergeClaudeGatewayModelsIntoCatalog(catalog, {
