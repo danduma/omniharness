@@ -92,6 +92,7 @@ import {
 } from "@/lib/claude-session-model";
 import type { ResolvedAccountCredentials } from "@/server/accounts/account-resolver";
 import { t } from "@/lib/i18n-core";
+import { selectOpenCodeModel } from "./opencode-model";
 
 const MAX_STDERR_LINES = 50;
 const ENDPOINT_TIMEOUT_MS = 750;
@@ -1884,6 +1885,16 @@ export class AgentRuntimeManager {
     let sessionConfigOptions = Array.isArray(sessionRecord?.configOptions)
       ? sessionRecord.configOptions
       : [];
+
+    if (connection && type === "opencode" && requestedModel) {
+      sessionConfigOptions = await selectOpenCodeModel({
+        connection,
+        sessionId,
+        workerId: name,
+        requestedModel,
+        configOptions: sessionConfigOptions,
+      });
+    }
 
     // Explicit selections were already passed to the process through
     // ANTHROPIC_MODEL. Verify the provider's reported value against the model

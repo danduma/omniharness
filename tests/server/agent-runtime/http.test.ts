@@ -2425,7 +2425,7 @@ process.stdout.write(JSON.stringify({
     await fetch(`${baseUrl}/agents/opencode-credential-worker`, { method: "DELETE" });
   }, 15_000);
 
-  it("starts OpenCode ACP workers without forwarding a model flag", async () => {
+  it("refuses an unconfirmed OpenCode model without forwarding an unsupported model flag", async () => {
     const projectDir = createTempDir("omni-runtime-opencode-model-project-");
     const binDir = createTempDir("omni-runtime-opencode-model-bin-");
     const fakeHome = createTempDir("omni-runtime-opencode-model-home-");
@@ -2461,10 +2461,12 @@ process.stdout.write(JSON.stringify({
       }),
     });
 
-    expect(spawnResponse.status).toBe(201);
+    expect(spawnResponse.status).toBe(409);
+    expect(await spawnResponse.text()).toContain("google/gemini-3.5-flash");
     const events = readFileSync(requestLog, "utf8").trim().split(/\r?\n/g).map((line) => JSON.parse(line));
     const initialize = events.find((event) => event.method === "initialize");
     expect(initialize.argv).toEqual(["acp"]);
+    expect(events.some((event) => event.method === "session/prompt")).toBe(false);
 
     await fetch(`${baseUrl}/agents/opencode-model-worker`, { method: "DELETE" });
   }, 15_000);
