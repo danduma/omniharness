@@ -757,6 +757,7 @@
   "notifications.push.runnerNeedsInput": "{runner} needs input",
   "notifications.push.runnerComplete": "{runner}: conversation complete",
   "runtime.connection.serverUnavailable": "Cannot connect to server. Reconnecting…",
+  "runtime.opencode.credentialBridgeFailed": "Could not make OpenCode provider credentials available to this worker. The launch was stopped.",
   "runtime.opencode.modelUnconfirmed": "OpenCode did not confirm the requested model \"{model}\". The launch was stopped before sending a prompt.",
   "runtime.opencode.modelMismatch": "Requested OpenCode model \"{requested}\", but the provider reported \"{reported}\". The launch was stopped before sending a prompt.",
   "runtime.opencode.modelSelectionFailed": "OpenCode could not select model \"{model}\". The launch was stopped before sending a prompt.",

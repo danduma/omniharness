@@ -757,6 +757,7 @@
   "notifications.push.runnerNeedsInput": "{runner} needs input",
   "notifications.push.runnerComplete": "{runner}: conversation complete",
   "runtime.connection.serverUnavailable": "No se puede conectar con el servidor. Reconectando…",
+  "runtime.opencode.credentialBridgeFailed": "No se pudieron proporcionar las credenciales del proveedor de OpenCode a este agente. Se detuvo el inicio.",
   "runtime.opencode.modelUnconfirmed": "OpenCode no confirmó el modelo solicitado \"{model}\". Se detuvo el inicio antes de enviar el mensaje.",
   "runtime.opencode.modelMismatch": "Se solicitó el modelo de OpenCode \"{requested}\", pero el proveedor indicó \"{reported}\". Se detuvo el inicio antes de enviar el mensaje.",
   "runtime.opencode.modelSelectionFailed": "OpenCode no pudo seleccionar el modelo \"{model}\". Se detuvo el inicio antes de enviar el mensaje.",

@@ -93,6 +93,7 @@ import {
 import type { ResolvedAccountCredentials } from "@/server/accounts/account-resolver";
 import { t } from "@/lib/i18n-core";
 import { selectOpenCodeModel } from "./opencode-model";
+import { bridgeOpenCodeCredentials } from "./opencode-credentials";
 
 const MAX_STDERR_LINES = 50;
 const ENDPOINT_TIMEOUT_MS = 750;
@@ -275,6 +276,7 @@ function bridgeProjectScopedCliCredentials(type: string, env: EnvLike) {
       const scopedDataDir = join(scopedDataHome, "opencode");
       mkdirSync(scopedDataDir, { recursive: true });
       bridgeCredentialFileIfMissing(join(homeDir, ".local", "share", "opencode", "auth.json"), join(scopedDataDir, "auth.json"));
+      bridgeOpenCodeCredentials(join(homeDir, ".local", "share", "opencode", "opencode.db"), join(scopedDataDir, "opencode.db"));
     }
     if (scopedStateHome) {
       mkdirSync(join(scopedStateHome, "opencode"), { recursive: true });

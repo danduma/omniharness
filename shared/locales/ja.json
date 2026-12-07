@@ -757,6 +757,7 @@
   "notifications.push.runnerNeedsInput": "{runner} needs input",
   "notifications.push.runnerComplete": "{runner}: conversation complete",
   "runtime.connection.serverUnavailable": "サーバーに接続できません。再接続しています…",
+  "runtime.opencode.credentialBridgeFailed": "このエージェントにOpenCodeプロバイダーの認証情報を提供できませんでした。起動を停止しました。",
   "runtime.opencode.modelUnconfirmed": "OpenCodeが要求されたモデル「{model}」を確認しませんでした。メッセージを送信する前に起動を停止しました。",
   "runtime.opencode.modelMismatch": "OpenCodeモデル「{requested}」を要求しましたが、プロバイダーは「{reported}」と報告しました。メッセージを送信する前に起動を停止しました。",
   "runtime.opencode.modelSelectionFailed": "OpenCodeでモデル「{model}」を選択できませんでした。メッセージを送信する前に起動を停止しました。",

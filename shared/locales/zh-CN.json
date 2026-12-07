@@ -757,6 +757,7 @@
   "notifications.push.runnerNeedsInput": "{runner} needs input",
   "notifications.push.runnerComplete": "{runner}: conversation complete",
   "runtime.connection.serverUnavailable": "无法连接到服务器。正在重新连接…",
+  "runtime.opencode.credentialBridgeFailed": "无法向此代理提供 OpenCode 提供商凭据。已停止启动。",
   "runtime.opencode.modelUnconfirmed": "OpenCode 未确认请求的模型“{model}”。已在发送消息前停止启动。",
   "runtime.opencode.modelMismatch": "请求的 OpenCode 模型为“{requested}”，但提供商报告的是“{reported}”。已在发送消息前停止启动。",
   "runtime.opencode.modelSelectionFailed": "OpenCode 无法选择模型“{model}”。已在发送消息前停止启动。",
