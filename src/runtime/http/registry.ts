@@ -62,6 +62,18 @@ function routeKey(method: string, pathname: string) {
   return `${normalizeMethod(method)} ${pathname}`;
 }
 
+/** A final `:name*` part matches the rest of the path (zero or more segments). */
+function isRestPart(part: string) {
+  return part.startsWith(":") && part.endsWith("*");
+}
+
+function partsLengthMatches(patternParts: string[], actualParts: string[]) {
+  const last = patternParts[patternParts.length - 1];
+  return last !== undefined && isRestPart(last)
+    ? actualParts.length >= patternParts.length - 1
+    : patternParts.length === actualParts.length;
+}
+
 function jsonError(status: number, error: RuntimeErrorPayload) {
   return Response.json({ error }, { status });
 }
@@ -108,13 +120,17 @@ export class OmniHttpRegistry {
   private matchDynamicRoute(method: Method, pathname: string) {
     const actualParts = pathname.split("/").filter(Boolean);
     for (const route of this.dynamicRoutes) {
-      if (route.method !== method || route.parts.length !== actualParts.length) {
+      if (route.method !== method || !partsLengthMatches(route.parts, actualParts)) {
         continue;
       }
       const params: Record<string, string> = {};
       let matched = true;
       for (let index = 0; index < route.parts.length; index += 1) {
         const expected = route.parts[index] ?? "";
+        if (isRestPart(expected)) {
+          params[expected.slice(1, -1)] = actualParts.slice(index).map((part) => decodeURIComponent(part)).join("/");
+          break;
+        }
         const actual = actualParts[index] ?? "";
         if (expected.startsWith(":")) {
           params[expected.slice(1)] = decodeURIComponent(actual);
@@ -202,7 +218,7 @@ export class OmniHttpRegistry {
   private routeMatchesPathname(pattern: string, pathname: string) {
     const patternParts = pattern.split("/").filter(Boolean);
     const actualParts = pathname.split("/").filter(Boolean);
-    return patternParts.length === actualParts.length
+    return partsLengthMatches(patternParts, actualParts)
       && patternParts.every((part, index) => (
         part.startsWith(":") || part === actualParts[index]
       ));

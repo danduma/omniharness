@@ -184,6 +184,8 @@ export interface RuntimeAPIs {
     }, options?: RuntimeCallOptions): Promise<ProjectFileContentResponse>;
     download(input: { root: string; file: string }, options?: RuntimeCallOptions): Promise<Blob>;
     video(input: { root: string; file: string }, options?: RuntimeCallOptions): Promise<Blob>;
+    /** Opens a token-scoped preview of the site folder holding an HTML page; returns the page's runner-relative path. */
+    sitePreview(input: { root: string; file: string }, options?: RuntimeCallOptions): Promise<{ path: string }>;
     image(input: {
       root: string;
       file: string;

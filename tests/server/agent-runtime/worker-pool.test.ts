@@ -45,6 +45,7 @@ function makeMember(key: string, opts: { warmedAt?: number; child?: FakeChild; a
     session: null,
     sessionId: `s-${key}-${opts.warmedAt ?? Date.now()}`,
     protocolVersion: 1,
+    peerToken: null,
     warmedAt: opts.warmedAt ?? Date.now(),
   };
 }

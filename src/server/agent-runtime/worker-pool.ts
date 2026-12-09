@@ -28,6 +28,8 @@ export type WorkerPoolMember = {
   session: unknown;
   sessionId: string;
   protocolVersion: string | number | null;
+  /** Peer-messaging identity minted for this process; bound to the adopting agent. */
+  peerToken: string | null;
   warmedAt: number;
 };
 

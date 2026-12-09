@@ -21,6 +21,7 @@ import { MarkdownContent } from "@/components/MarkdownContent";
 import { fileViewerPanelManager } from "@/components/component-state-managers";
 import { formatBytes } from "@/lib/chat-attachments";
 import { ProjectVideoViewer } from "./ProjectVideoViewer";
+import { SitePreviewFrame } from "./SitePreviewFrame";
 import { isImagePath, isVideoPath } from "@/lib/file-media";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { useOpenProjectHtml } from "@/lib/use-open-project-html";
@@ -48,7 +49,7 @@ export function FileViewerPanel({
 }) {
   const openInBrowser = useOpenProjectHtml();
   const targetLineRef = useRef<HTMLDivElement | null>(null);
-  const { wordWrap, renderMarkdown, actualSize, imageByKey } = useManagerSnapshot(fileViewerPanelManager);
+  const { wordWrap, renderMarkdown, renderHtml, actualSize, imageByKey } = useManagerSnapshot(fileViewerPanelManager);
   const documentKey = projectDocumentKey(runnerId, root, relativePath);
   const draft = useManagerSelector(projectFilesManager, (state) => state.drafts[documentKey]);
   const dirty = isProjectDraftDirty(draft);
@@ -57,6 +58,8 @@ export function FileViewerPanel({
   const isVideo = isVideoPath(relativePath);
   const isMarkdown = /\.(md|mdx|markdown)$/i.test(relativePath);
   const renderAsMarkdown = isMarkdown && (draft ? draft.mode === "preview" : renderMarkdown);
+  const isHtml = isHtmlProjectFile({ relativePath });
+  const renderAsHtml = isHtml && !draft && renderHtml;
   const conflict = draft?.error != null && getErrorCode(draft.error) === "filesystem.file_changed";
   useI18nSnapshot();
   const runtimeApis = useRuntimeAPIs();
@@ -196,6 +199,15 @@ export function FileViewerPanel({
                       <span>{t("fileViewer.menu.renderMarkdown")}</span>
                     </DropdownMenuCheckboxItem>
                   ) : null}
+                  {isHtml && !draft ? (
+                    <DropdownMenuCheckboxItem
+                      checked={renderHtml}
+                      onCheckedChange={() => fileViewerPanelManager.toggleRenderHtml()}
+                    >
+                      <Globe className="h-4 w-4" />
+                      <span>{t("fileViewer.menu.previewPage")}</span>
+                    </DropdownMenuCheckboxItem>
+                  ) : null}
                   <DropdownMenuCheckboxItem
                     checked={wordWrap}
                     onCheckedChange={() => fileViewerPanelManager.toggleWordWrap()}
@@ -247,6 +259,9 @@ export function FileViewerPanel({
                 onClick={() => {
                   if (isImage) {
                     fileViewerPanelManager.forgetImage(imageKey);
+                  }
+                  if (renderAsHtml) {
+                    fileViewerPanelManager.reloadSitePreview(documentKey);
                   }
                   void activeQuery.refetch();
                 }}
@@ -359,6 +374,14 @@ export function FileViewerPanel({
         <p role="status" className="p-3 text-sm text-muted-foreground">{t("fileViewer.loading")}</p>
       ) : isVideo ? (
         <ProjectVideoViewer key={`${root}:${relativePath}`} root={root} relativePath={relativePath} />
+      ) : renderAsHtml ? (
+        <SitePreviewFrame
+          key={documentKey}
+          runnerId={runnerId}
+          root={root}
+          relativePath={relativePath}
+          documentKey={documentKey}
+        />
       ) : activeQuery.isLoading ? (
         <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground">
           <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />

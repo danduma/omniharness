@@ -209,6 +209,13 @@ export function createAgentRuntimeServer(options: CreateAgentRuntimeServerOption
         return;
       }
 
+      if (method === "POST" && parts.length === 2 && parts[0] === "agent-peers" && parts[1] === "resolve") {
+        const body = await readJson<{ token?: unknown }>(req);
+        const name = typeof body.token === "string" ? manager.resolvePeerToken(body.token) : null;
+        writeJson(res, name ? 200 : 404, name ? { name } : { error: "unknown_peer_token" });
+        return;
+      }
+
       if (method === "GET" && parts.length === 1 && parts[0] === "agents") {
         writeJson(res, 200, manager.listAgents());
         return;

@@ -209,6 +209,15 @@ export const planningArtifactsManager = new class extends StateManager<{ selecte
 }();
 
 const FILE_VIEWER_RENDER_MARKDOWN_STORAGE_KEY = "omni-file-viewer-render-markdown";
+const FILE_VIEWER_RENDER_HTML_STORAGE_KEY = "omni-file-viewer-render-html";
+
+export type SitePreviewWidth = "fill" | "tablet" | "phone";
+
+/** Pixel widths of the fixed site preview presets; `fill` uses the panel width. */
+export const SITE_PREVIEW_WIDTH_PX: Record<Exclude<SitePreviewWidth, "fill">, number> = {
+  tablet: 834,
+  phone: 390,
+};
 
 /** What the browser made of an image the viewer handed it, once it settled. */
 export type FileViewerImageState = {
@@ -220,12 +229,25 @@ export type FileViewerImageState = {
 export class FileViewerPanelManager extends StateManager<{
   wordWrap: boolean;
   renderMarkdown: boolean;
+  renderHtml: boolean;
+  sitePreviewWidth: SitePreviewWidth;
+  /** Bumped per document to reload its site preview frame. */
+  sitePreviewReloadByKey: Record<string, number>;
   actualSize: boolean;
   imageByKey: Record<string, FileViewerImageState>;
   videoFailedByKey: Record<string, boolean>;
 }> {
   constructor() {
-    super({ wordWrap: true, renderMarkdown: true, actualSize: false, imageByKey: {}, videoFailedByKey: {} });
+    super({
+      wordWrap: true,
+      renderMarkdown: true,
+      renderHtml: true,
+      sitePreviewWidth: "fill",
+      sitePreviewReloadByKey: {},
+      actualSize: false,
+      imageByKey: {},
+      videoFailedByKey: {},
+    });
   }
 
   hydrateFromLocalStorage() {
@@ -236,7 +258,27 @@ export class FileViewerPanelManager extends StateManager<{
     if (stored === "true" || stored === "false") {
       this.setKey("renderMarkdown", stored === "true");
     }
+    const storedHtml = window.localStorage.getItem(FILE_VIEWER_RENDER_HTML_STORAGE_KEY);
+    if (storedHtml === "true" || storedHtml === "false") {
+      this.setKey("renderHtml", storedHtml === "true");
+    }
   }
+
+  toggleRenderHtml = () => {
+    this.setKey("renderHtml", (current) => {
+      const next = !current;
+      if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {
+        safeSetBrowserStorageItem(window.localStorage, FILE_VIEWER_RENDER_HTML_STORAGE_KEY, String(next));
+      }
+      return next;
+    });
+  };
+
+  setSitePreviewWidth = (width: SitePreviewWidth) => this.setKey("sitePreviewWidth", width);
+
+  reloadSitePreview = (key: string) => this.setKey("sitePreviewReloadByKey", (current) => (
+    { ...current, [key]: (current[key] ?? 0) + 1 }
+  ));
 
   setWordWrap = (wordWrap: boolean) => this.setKey("wordWrap", wordWrap);
 

@@ -312,6 +312,9 @@ export function createRuntimeDomains({
           signal: options?.signal,
         }) as Promise<Blob>;
       },
+      sitePreview(input, options) {
+        return post("/api/fs/site-preview", input, options) as Promise<{ path: string }>;
+      },
       image(input, options) {
         return request("GET", `/api/fs/files/image${buildRuntimeQuery({
           root: input.root,

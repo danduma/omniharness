@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { ALargeSmall, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, LoaderCircle, Menu } from "lucide-react";
-import { incomingAgentCommunication } from "@/lib/agent-communication";
+import { incomingAgentCommunication, parsePeerMessageEnvelope } from "@/lib/agent-communication";
 import { AgentCommunicationCard } from "@/components/terminal/AgentCommunicationCard";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { ProjectFileContextMenu } from "@/components/ProjectFileContextMenu";
@@ -2766,7 +2766,7 @@ export function Terminal({
         .flatMap((entry) => {
           if (
             entry.type === "message"
-            || (entry.type === "usage" && Boolean(incomingAgentCommunication(entry.type, entry.text, entry.raw)))
+            || ((entry.type === "usage" || entry.type === "user_input") && Boolean(incomingAgentCommunication(entry.type, entry.text, entry.raw)))
             || entry.type === "session_message"
             || entry.type === "user_message_chunk"
             || entry.type === "thought"
@@ -2888,6 +2888,8 @@ export function Terminal({
     };
     const fallbackUserMessages = userMessages
       .filter(isPlaceableFallbackMessage)
+      // A peer agent's message renders from its stream entry as communication.
+      .filter((message) => !parsePeerMessageEnvelope(message.content))
       .filter((message) => !(entries ?? []).some((entry) => workerEntryMatchesUserMessage(entry, message)));
     // Across workers the seqs come from different counters, so a borrowed one
     // would sort this message against an unrelated sequence. Leave it out and
@@ -2898,7 +2900,7 @@ export function Terminal({
     const userActivity: TerminalActivityItemWithOrder[] = usingUnifiedStream
       ? [
         ...(visibleEntries ?? [])
-          .filter((entry) => entry.type === "user_input" || entry.type === "supervisor_input" || (entry.type === "user_message_chunk" && !incomingAgentCommunication(entry.type, entry.text, entry.raw)))
+          .filter((entry) => entry.type === "supervisor_input" || ((entry.type === "user_input" || entry.type === "user_message_chunk") && !incomingAgentCommunication(entry.type, entry.text, entry.raw)))
           .map((entry) => ({ source: "stream" as const, entry })),
         ...fallbackUserMessages.map((message) => ({ source: "fallback" as const, message })),
       ]

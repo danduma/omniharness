@@ -196,7 +196,7 @@ export const handleCreateDirectoryRequest: OmniHttpHandler = async (request) => 
   }
 };
 
-function resolveAllowedProjectRoot(rawRoot: string | null) {
+export function resolveAllowedProjectRoot(rawRoot: string | null) {
   const projectPath = path.resolve(rawRoot || getDefaultAllowedRoot());
   const allowedRoot = findAllowedRootFor(projectPath);
   if (!allowedRoot || !isPathInside(fs.realpathSync(allowedRoot), fs.realpathSync(projectPath))) {
@@ -205,7 +205,7 @@ function resolveAllowedProjectRoot(rawRoot: string | null) {
   return projectPath;
 }
 
-function projectFileError(error: unknown) {
+export function projectFileError(error: unknown) {
   if (error instanceof ProjectFileAccessError) return error;
   const code = error instanceof Error && "code" in error ? error.code : null;
   if (code === "ENOENT" || code === "ENOTDIR") {
@@ -220,7 +220,7 @@ function projectFileError(error: unknown) {
   return new ProjectFileAccessError(500, "filesystem.file_operation_failed", "The filesystem operation failed.");
 }
 
-function projectFileErrorResponse(error: ProjectFileAccessError) {
+export function projectFileErrorResponse(error: ProjectFileAccessError) {
   return Response.json({ error: { code: error.code, message: error.message } }, { status: error.status });
 }
 

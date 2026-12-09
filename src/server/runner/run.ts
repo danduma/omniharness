@@ -25,6 +25,7 @@ import { acquireRunnerLock } from "./runner-lock";
 import { emitRunnerStaticUiStatus } from "./static-ui-status";
 import { configureRunnerReadinessSource } from "./identity";
 import { getClaudeAccountAuthService } from "@/server/accounts/claude-account-auth-service";
+import { configureAgentPeersEndpoint } from "@/server/agent-peers/mcp-config";
 
 export interface RunnerProcessHandle {
   origin: string;
@@ -109,6 +110,8 @@ export async function startRunnerProcess(
 
   try {
     await dbReady;
+    // Before startup recovery can relaunch workers, so they get peer tools too.
+    configureAgentPeersEndpoint({ host: config.host, port: config.port, repositoryRoot: config.repositoryRoot });
     await recoverGoalOutboxAtStartup();
     await compactGoalControlHistory();
     // Deliveries do not survive a restart; reclaim any row their death orphaned.
@@ -184,6 +187,7 @@ export async function startRunnerProcess(
           includeInitialData: false,
         }),
     });
+    configureAgentPeersEndpoint({ host: config.host, port: server.getPort(), repositoryRoot: config.repositoryRoot });
     agentUpdates.start();
     emitRunnerStaticUiStatus(config, server.staticUiEnabled);
     readiness.markHttpListening(server.origin);

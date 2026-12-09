@@ -3,6 +3,7 @@ import { notifyEventStreamSubscribers } from "@/server/events/live-updates";
 import { providerQuotaNoticeText } from "@/server/quota/reset-parser";
 import type { AgentOutputEntry } from "@/lib/agent-output";
 import { prepareClaudeGatewayLaunch, type ClaudeGatewayCredentialSource } from "@/server/integrations/claude-model-gateway/worker-env";
+import { withAgentPeersMcpServer } from "@/server/agent-peers/mcp-config";
 import {
   captureWorkerTurnGeneration,
   currentWorkerTurnSignal,
@@ -626,6 +627,7 @@ export async function prewarmWorker(params: {
   mcpServers?: BridgeMcpServer[];
   credentialSource?: ClaudeGatewayCredentialSource;
 }) {
+  params = { ...params, mcpServers: withAgentPeersMcpServer(params.mcpServers) };
   const gateway = await prepareClaudeGatewayLaunch(params);
   const preparedParams = gateway ? {
     ...params,
@@ -661,6 +663,7 @@ export async function spawnAgent(params: {
   resumeSessionId?: string;
   credentialSource?: ClaudeGatewayCredentialSource;
 }) {
+  params = { ...params, mcpServers: withAgentPeersMcpServer(params.mcpServers) };
   const gateway = await prepareClaudeGatewayLaunch({ ...params, workerId: params.name });
   const normalizedModel = gateway?.rawModel ?? (params.model ? normalizeModelForWorkerType(params.type, params.model) : undefined);
   const { model: _model, ...restParams } = params;
@@ -799,6 +802,19 @@ function bridgeReadInit(options: BridgeReadOptions): RequestInit {
 export async function getAgent(name: string, options: BridgeReadOptions = {}) {
   const agent = await requestBridge<unknown>(`/agents/${name}`, bridgeReadInit(options), "Get agent", options);
   return normalizeAgentRecord(agent);
+}
+
+/** Agent name owning a peer-messaging token, or null when no live agent holds it. */
+export async function resolveAgentPeerToken(token: string): Promise<string | null> {
+  const res = await fetch(`${BRIDGE_URL}/agent-peers/resolve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Resolve agent peer token failed: ${res.status} ${res.statusText}`);
+  const payload = await res.json() as { name?: unknown };
+  return typeof payload.name === "string" && payload.name ? payload.name : null;
 }
 
 export async function listAgents(options: BridgeReadOptions = {}) {

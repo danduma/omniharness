@@ -65,6 +65,7 @@ import {
   applyAccountCredentialEnv,
   resolveAccountCredentials,
 } from "@/server/accounts/account-resolver";
+import { attachAgentPeerToken } from "./agent-peer-token";
 import {
   computeEnvFingerprint,
   computeWorkerPoolKey,
@@ -1508,6 +1509,17 @@ export class AgentRuntimeManager {
     return record ? this.toStatus(record) : null;
   }
 
+  /** Name of the live agent whose process was launched with this peer token. */
+  resolvePeerToken(token: string): string | null {
+    if (!token) return null;
+    for (const record of this.agents.values()) {
+      if (record.peerToken === token && record.state !== "stopped" && record.state !== "error") {
+        return record.name;
+      }
+    }
+    return null;
+  }
+
   async readAgentOutput(name: string, options?: { cursor?: number; limit?: number }) {
     const record = this.agents.get(name);
     if (!record) {
@@ -1759,6 +1771,7 @@ export class AgentRuntimeManager {
     let connection: acp.ClientSideConnection | undefined;
     let init: unknown;
     let session: unknown;
+    let peerToken: string | null = null;
     let managedSkillLinks: string[] = [];
 
     if (pooledMember) {
@@ -1770,6 +1783,7 @@ export class AgentRuntimeManager {
       connection = pooledMember.connection;
       init = pooledMember.init;
       session = pooledMember.session;
+      peerToken = pooledMember.peerToken;
       managedSkillLinks = [];
       this.startingAgentResources.set(name, {
         child,
@@ -1849,6 +1863,7 @@ export class AgentRuntimeManager {
           connection = result.connection;
           init = result.init;
           session = result.session;
+          peerToken = result.peerToken;
           break;
         } catch (error) {
           lastError = normalizeAgentStartupError({ type, command: candidate.command, error, stderrBuffer });
@@ -2146,6 +2161,7 @@ export class AgentRuntimeManager {
       protocolVersion,
       agentCapabilities: normalizeGoalAgentCapabilities(initRecord),
       steeringSupported: readSteeringSupport(initRecord),
+      peerToken,
       authMethods: Array.isArray(initRecord?.authMethods) ? initRecord.authMethods : [],
       requestedModel,
       pendingModel: null,
@@ -2964,6 +2980,7 @@ export class AgentRuntimeManager {
         session: result.session,
         sessionId,
         protocolVersion,
+        peerToken: result.peerToken,
         warmedAt: Date.now(),
       });
 
@@ -3071,6 +3088,7 @@ export class AgentRuntimeManager {
     agentType?: string;
     spawnPurpose?: "run" | "prewarm";
   }) {
+    const peerAttachment = attachAgentPeerToken(input.mcpServers);
     const resourceAdmission = await acquireWorkerSpawnResources({
       cwd: input.cwd,
       env: input.env,
@@ -3139,7 +3157,7 @@ export class AgentRuntimeManager {
         const sessionMeta = buildSessionMeta(input.agentType, input.skillRoots);
         const sessionSetupParams = {
           cwd: input.cwd,
-          mcpServers: input.mcpServers,
+          mcpServers: peerAttachment.mcpServers,
           ...(input.additionalDirectories?.length ? { additionalDirectories: input.additionalDirectories } : {}),
           ...(sessionMeta ? { _meta: sessionMeta } : {}),
         } as Parameters<acp.ClientSideConnection["newSession"]>[0];
@@ -3156,7 +3174,7 @@ export class AgentRuntimeManager {
             processFailure,
             startupTimeout("Agent ACP new session", input.startupTimeoutMs),
           ]);
-        return { child, connection, init, session };
+        return { child, connection, init, session, peerToken: peerAttachment.peerToken };
       } catch (error) {
         try {
           await terminateUnregisteredAgentChild(child);

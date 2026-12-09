@@ -6,6 +6,7 @@ export const RUNNER_API_REVISION = {
 } as const;
 
 export const RUNNER_CAPABILITIES = [
+  "agent_peer_messaging",
   "browser_authorization_pkce",
   "claude_account_auth",
   "cross_origin_stream_tickets",
@@ -14,6 +15,7 @@ export const RUNNER_CAPABILITIES = [
   "goal_control",
   "project_file_image_preview",
   "runner_administration",
+  "site_preview",
   "unified_worker_stream",
 ] as const;
 
@@ -42,10 +44,12 @@ export const ROUTE_CONTRACT_DECLARATION = {
   // Codex auth status, LLM models). The removals only take away endpoints for
   // features no client offers any more, so the revision window is unchanged
   // rather than locking out paired clients that never call them. Then by
-  // recording PUT /api/fs/files (project file save), an additive route.
-  fingerprint: "fnv1a32:61d01582",
+  // recording PUT /api/fs/files (project file save), an additive route. Then by
+  // the agent peer messaging routes, which only agent processes call. Then by
+  // the site preview routes (create a token, serve a site folder under it).
+  fingerprint: "fnv1a32:fb56f8df",
   classification: "additive-capability",
-  capability: "project_file_image_preview",
+  capability: "site_preview",
   apiRevision: 1,
 } as const;
 

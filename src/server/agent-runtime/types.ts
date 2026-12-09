@@ -91,6 +91,8 @@ export type AgentRecord = {
    *  it accepts `_session/steering`, which injects a message into the running
    *  turn instead of requiring cancel-and-replace. */
   steeringSupported?: boolean;
+  /** Secret the `omni-peers` MCP server presents to identify this process. */
+  peerToken?: string | null;
   authMethods: unknown[];
   requestedModel: string | null;
   pendingModel: string | null;

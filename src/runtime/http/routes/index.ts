@@ -32,6 +32,7 @@ import {
 import { handleNotificationsRequest } from "./notifications";
 import { handleAttachmentsRequest } from "./attachments";
 import { handleBrowseFilesystemRequest, handleCreateDirectoryRequest, handleProjectFilesRequest, handleProjectImageRequest, handleSaveProjectFileRequest } from "./filesystem";
+import { handleCreateSitePreviewRequest, handleSitePreviewRequest } from "./site-preview";
 import { handleGitRequest } from "./git";
 import { handleMessagesRequest } from "./messages";
 import { handleConversationsRequest } from "./conversations";
@@ -48,6 +49,7 @@ import { handleEventsRequest } from "./events";
 import { handleRunDeleteRequest, handleRunPatchRequest, handleRunPostRequest } from "./runs";
 import { handleGoalRequest } from "./goals";
 import { handleExternalSessionsRequest } from "./external-sessions";
+import { handleAgentPeersListRequest, handleAgentPeersMessageRequest } from "./agent-peers";
 import { handleHandoffCancelRequest, handleHandoffLaunchRequest, handleHandoffRequest, handleRunHandoffsRequest } from "./handoffs";
 import { handleRunResumeRequest } from "./run-resume";
 import {
@@ -76,6 +78,8 @@ export function createOmniRuntimeHttpRegistry() {
       auth: "public",
       responseKind: "json",
     })
+    .route("GET", "/api/agent-peers", handleAgentPeersListRequest, { auth: "public", responseKind: "json" })
+    .route("POST", "/api/agent-peers/messages", handleAgentPeersMessageRequest, { auth: "public", responseKind: "json" })
     .route("GET", "/api/public/v1", handlePublicApiDiscoveryRequest, { auth: "public", responseKind: "json" })
     .route("POST", "/api/public/v1/chat", handlePublicChatRequest, { auth: "public", responseKind: "json" })
     .route("GET", "/api/public/v1/chat/:id", handlePublicChatStatusRequest, { auth: "public", responseKind: "json" })
@@ -161,6 +165,8 @@ export function createOmniRuntimeHttpRegistry() {
     .route("GET", "/api/fs/files/image", handleProjectImageRequest, {
       auth: "same-origin-session",
     })
+    .route("POST", "/api/fs/site-preview", handleCreateSitePreviewRequest, { responseKind: "json" })
+    .route("GET", "/api/preview/:token/:path*", handleSitePreviewRequest, { auth: "public" })
     .route("POST", "/api/git", handleGitRequest)
     .route("GET", "/api/messages", handleMessagesRequest)
     .route("POST", "/api/conversations", handleConversationsRequest)

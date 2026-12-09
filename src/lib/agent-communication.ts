@@ -18,11 +18,13 @@ export function outgoingAgentCommunication(raw: unknown): AgentCommunication | u
   const meta = record(data?._meta);
   const claude = record(meta?.claudeCode);
   const name = string(claude?.toolName) ?? string(data?.toolName) ?? string(data?.title);
-  if (!name || !/^(?:SendMessage|(?:.*[.:/])?send_message)$/i.test(name)) return;
+  if (!name || !/^(?:SendMessage|(?:.*[.:/]|mcp__omni-peers__)?send_message)$/i.test(name)) return;
   let input = record(data?.rawInput);
   if (!input && typeof data?.rawInput === "string") {
     try { input = record(JSON.parse(data.rawInput)); } catch { return; }
   }
+  // Codex reports MCP calls as `{ server, tool, arguments }`.
+  input = record(input?.arguments) ?? input;
   const text = string(input?.message) ?? string(input?.content);
   if (!text) return;
   return { peer: string(input?.to) ?? string(input?.recipient) ?? string(input?.target) ?? null, text };
@@ -41,10 +43,59 @@ export function incomingAgentCommunication(type: string, text: string, raw: unkn
     return { peer: string(data?.senderSessionId) ?? null, text,
       senderSessionId: string(data?.senderSessionId), recipientSessionId: string(data?.recipientSessionId) };
   }
+  if (type === "user_input" || type === "user_message_chunk") {
+    const peer = parsePeerMessageEnvelope(text);
+    if (peer) {
+      return { peer: peer.fromTitle ?? peer.fromAgent ?? peer.fromConversation,
+        text: peer.body, senderSessionId: peer.fromConversation };
+    }
+  }
   if (type !== "user_message_chunk") return;
   // Only a complete provider envelope at the start of the entry is evidence.
   const match = text.trim().match(/^<teammate-message\b([^>]*)>([\s\S]*?)<\/teammate-message>$/);
   if (!match) return;
   const peer = match[1].match(/\bteammate_id=["']([^"']+)["']/)?.[1] ?? null;
   return { peer, text: match[2].trim() };
+}
+
+/**
+ * OmniHarness peer messages: one agent session's `send_message` call lands in
+ * another session's conversation as this envelope, so both the receiving agent
+ * and the transcript can tell who sent it and where to reply.
+ */
+export interface PeerMessageEnvelope {
+  fromConversation: string;
+  fromAgent?: string;
+  fromTitle?: string;
+  body: string;
+}
+
+function escapeAttribute(value: string) {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/[\r\n]+/g, " ");
+}
+function unescapeAttribute(value: string) {
+  return value.replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
+export function formatPeerMessageEnvelope(envelope: PeerMessageEnvelope): string {
+  const attributes = [
+    `from_conversation="${escapeAttribute(envelope.fromConversation)}"`,
+    ...(envelope.fromAgent ? [`from_agent="${escapeAttribute(envelope.fromAgent)}"`] : []),
+    ...(envelope.fromTitle ? [`from_title="${escapeAttribute(envelope.fromTitle)}"`] : []),
+  ];
+  return `<peer-message ${attributes.join(" ")}>\n${envelope.body.trim()}\n</peer-message>`;
+}
+
+/** Only a complete envelope spanning the whole entry is a peer message. */
+export function parsePeerMessageEnvelope(text: string): PeerMessageEnvelope | undefined {
+  const match = text.trim().match(/^<peer-message\b([^>]*)>([\s\S]*)<\/peer-message>$/);
+  if (!match) return;
+  const attribute = (key: string) => {
+    const value = match[1].match(new RegExp(`\\b${key}="([^"]*)"`))?.[1];
+    return value ? unescapeAttribute(value) : undefined;
+  };
+  const fromConversation = attribute("from_conversation");
+  if (!fromConversation) return;
+  return { fromConversation, fromAgent: attribute("from_agent"), fromTitle: attribute("from_title"), body: match[2].trim() };
 }

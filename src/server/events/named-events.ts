@@ -18,6 +18,7 @@
  */
 import { notifyEventStreamSubscribers } from "./live-updates";
 import type { HandoffEvent } from "./handoff-events";
+import type { AgentPeerEvent } from "./agent-peer-events";
 import type { ClaudeSessionModelReason } from "@/lib/claude-session-model";
 import type { GoalAction, GoalMutationAction, GoalPublishedEventKind, GoalSnapshot } from "@/shared/goal-plan";
 import { randomBytes } from "node:crypto";
@@ -38,6 +39,7 @@ export type { RuntimeStopReason, RuntimeSurface } from "@/shared/runtime";
 export type SurfacedErrorCode =
   | "worker.models.discovery_failed"
   | "agent.update_failed"
+  | "agent_peer.delivery_failed"
   | "plan.review.leftover_state"
   | "plan.review.failed"
   | "conversation.delete.foreign_key"
@@ -158,6 +160,7 @@ export type SurfacedErrorCode =
   | "filesystem.video_read_failed"
   | "filesystem.directory_create_failed"
   | "filesystem.file_save_failed"
+  | "filesystem.site_preview_failed"
   | "codex_auth_missing"
   | "codex_auth_refresh_failed"
   | "codex_auth_unavailable"
@@ -1003,6 +1006,9 @@ export type FilesystemEvent =
   | { kind: "filesystem.file_save_failed"; root: string | null; path: string | null; reason: string }
   | { kind: "filesystem.video_read_failed"; path: string | null; reason: string }
   | { kind: "filesystem.directory_created"; parentPath: string; path: string }
+  | { kind: "filesystem.site_preview_created"; root: string; path: string; siteRoot: string }
+  | { kind: "filesystem.site_preview_failed"; root: string | null; path: string | null; reason: string }
+  | { kind: "filesystem.site_preview_expired" }
   | {
       kind: "filesystem.directory_create_failed";
       parentPath: string | null;
@@ -1174,7 +1180,8 @@ export type NamedEvent =
   | ArtifactEvent
   | AcpEvent
   | ClaudeModelGatewayEvent
-  | HandoffEvent;
+  | HandoffEvent
+  | AgentPeerEvent;
 
 // Internal: snapshot marker stored in the ring so `Last-Event-ID` resume
 // from immediately after a snapshot remains resolvable. The marker itself
@@ -1248,6 +1255,9 @@ const DELTA_ONLY_EVENT_KINDS = new Set<string>([
   "filesystem.file_saved",
   "filesystem.file_save_failed",
   "filesystem.directory_create_failed",
+  "filesystem.site_preview_created",
+  "filesystem.site_preview_failed",
+  "filesystem.site_preview_expired",
   "runtime.output_logs_pruned",
   "runtime.output_logs_prune_deferred",
   "runtime.output_logs_prune_failed",

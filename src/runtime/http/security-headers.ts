@@ -20,6 +20,9 @@ export function buildInterfaceSecurityHeaders({
       `media-src ${mode === "packaged" ? "'self' blob:" : "'self' http: https: blob:"}`,
       `connect-src ${connectSource}`,
       "worker-src 'self' blob:",
+      // Site previews load in a sandboxed iframe from the active runner, which
+      // may be on another origin.
+      "frame-src 'self' http: https:",
       "frame-ancestors 'none'",
       "object-src 'none'",
       "base-uri 'none'",
