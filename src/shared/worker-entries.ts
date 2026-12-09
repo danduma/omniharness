@@ -253,6 +253,42 @@ function asContentRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+/** Image content, including Codex's local view_image resource links. */
+export function workerImageContent(raw: unknown): (Record<string, unknown> & { mimeType: string }) | null {
+  const content = asContentRecord(asContentRecord(raw)?.content);
+  if (content?.type === "image") {
+    return { ...content, mimeType: typeof content.mimeType === "string" ? content.mimeType.toLowerCase() : "image/png" };
+  }
+  if (content?.type !== "resource_link" || typeof content.uri !== "string") {
+    return null;
+  }
+
+  let localPath = content.uri;
+  if (localPath.startsWith("file:")) {
+    try {
+      const url = new URL(localPath);
+      if (url.hostname || url.search || url.hash) return null;
+      localPath = decodeURIComponent(url.pathname);
+    } catch {
+      return null;
+    }
+  }
+  // Never fetch remote URLs or resolve relative links against the UI origin.
+  if (!localPath.startsWith("/") || localPath.startsWith("//") || localPath.includes("\0")) {
+    return null;
+  }
+  const mimeByExtension: Record<string, string> = {
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
+  };
+  const mimeType = typeof content.mimeType === "string"
+    ? content.mimeType.toLowerCase()
+    : mimeByExtension[localPath.split(".").pop()?.toLowerCase() ?? ""];
+  if (!mimeType || !Object.values(mimeByExtension).includes(mimeType)) {
+    return null;
+  }
+  return { ...content, uri: localPath, mimeType };
+}
+
 /**
  * The inline base64 image payload on this entry's raw notification, or null
  * when the entry does not carry one.

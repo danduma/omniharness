@@ -129,8 +129,13 @@ the JSONL. Raw ACP strings are intentionally compacted, so a large base64 image
 body is not a durable render source. The frontend resolves the binary through
 the authenticated worker-entry content reader using `(workerId, entryId)` and
 owns the resulting object URL through `WorkerEntryContentUrlManager`. The
-server validates any Codex `uri` against that worker's canonical
-`.omniharness/cli-home/codex/home/generated_images` root before reading it.
+server validates generated-image Codex `uri` values against that worker's canonical
+`.omniharness/cli-home/codex/home/generated_images` root before reading them.
+Codex image reads instead emit local `resource_link` entries, often pointing to
+screenshots in `/tmp`. Those entries use the same gallery and content reader:
+the persisted entry supplies the exact local path, the reader checks the
+regular file and size limit, and its bytes must match a supported raster image
+signature. Remote URLs and non-image resources remain ordinary protocol content.
 Missing or unsafe content emits `error.surfaced` with
 `worker.output_content_unavailable`; the UI renders the real failure instead
 of a broken image or the literal text `image`.

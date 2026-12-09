@@ -184,3 +184,28 @@ test("generated images after a new user input form a separate carousel", () => {
   expect(html.match(/<section/g)).toHaveLength(2);
   expect(html.match(/Image 1 of 1/g)).toHaveLength(2);
 });
+
+
+test.each([false, true])("Codex image resource links render in the image gallery (summary: %s)", (summarizeWorkBlocks) => {
+  Object.assign(globalThis, { React });
+  const entries: WorkerEntry[] = [{
+    id: "codex-read-image",
+    seq: 1,
+    type: "agent_content",
+    text: "resource_link",
+    timestamp: "2026-12-06T06:30:20.610Z",
+    raw: { content: { type: "resource_link", name: "/tmp/model-picker.png", uri: "/tmp/model-picker.png" } },
+  }];
+
+  const html = renderToStaticMarkup(React.createElement(Terminal, {
+    entries,
+    workerId: "codex-worker",
+    showTextSizeControl: false,
+    summarizeWorkBlocks,
+  }));
+
+  expect(html).toContain('src="blob:codex-read-image"');
+  expect(html).toContain("model-picker.png");
+  expect(html).not.toContain("Agent content");
+  expect(html).not.toContain("Generated images");
+});

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { workers } from "@/server/db/schema";
 import { readFromRuntimeOutputArchive, readWorkerOutputEntries } from "@/server/workers/output-store";
-import { inlineImageContentData } from "@/shared/worker-entries";
+import { inlineImageContentData, workerImageContent } from "@/shared/worker-entries";
 
 const MAX_WORKER_CONTENT_BYTES = 25 * 1024 * 1024;
 const SUPPORTED_IMAGE_MIME_TYPES = new Set([
@@ -22,12 +22,6 @@ export class WorkerEntryContentError extends Error {
     super(message);
     this.name = "WorkerEntryContentError";
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
 }
 
 function findLatestEntryById<T extends { id?: string }>(entries: T[], entryId: string): T | null {
@@ -85,7 +79,11 @@ async function readCodexGeneratedImage(cwd: string, uri: string): Promise<Buffer
   if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
     throw new WorkerEntryContentError("Generated image path is outside the worker content root.", 403);
   }
-  const handle = await fs.open(canonicalTarget, constants.O_RDONLY | constants.O_NOFOLLOW);
+  return readLocalImage(canonicalTarget, canonicalRoot);
+}
+
+async function readLocalImage(canonicalTarget: string, canonicalRoot?: string): Promise<Buffer> {
+  const handle = await fs.open(canonicalTarget, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await handle.stat();
     if (!info.isFile()) {
@@ -99,22 +97,36 @@ async function readCodexGeneratedImage(cwd: string, uri: string): Promise<Buffer
     // the exact inode held by the descriptor. This closes the check/read race:
     // later path replacement cannot redirect reads from the already-open fd.
     const canonicalAfterOpen = await fs.realpath(canonicalTarget);
-    const relativeAfterOpen = path.relative(canonicalRoot, canonicalAfterOpen);
-    if (
+    const relativeAfterOpen = canonicalRoot ? path.relative(canonicalRoot, canonicalAfterOpen) : null;
+    if (relativeAfterOpen !== null && (
       !relativeAfterOpen
       || relativeAfterOpen === ".."
       || relativeAfterOpen.startsWith(`..${path.sep}`)
       || path.isAbsolute(relativeAfterOpen)
-    ) {
+    )) {
       throw new WorkerEntryContentError("Generated image path changed outside the worker content root.", 403);
     }
     const pathInfo = await fs.stat(canonicalAfterOpen);
     if (pathInfo.dev !== info.dev || pathInfo.ino !== info.ino) {
       throw new WorkerEntryContentError("Generated image changed while it was being opened.", 409);
     }
-    return handle.readFile();
+    const body = await handle.readFile();
+    if (body.length > MAX_WORKER_CONTENT_BYTES) {
+      throw new WorkerEntryContentError("Image exceeds the supported size limit.", 413);
+    }
+    return body;
   } finally {
     await handle.close();
+  }
+}
+
+function matchesImageSignature(body: Buffer, mimeType: string) {
+  switch (mimeType) {
+    case "image/png": return body.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    case "image/jpeg": return body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff;
+    case "image/gif": return ["GIF87a", "GIF89a"].includes(body.subarray(0, 6).toString("ascii"));
+    case "image/webp": return body.subarray(0, 4).toString("ascii") === "RIFF" && body.subarray(8, 12).toString("ascii") === "WEBP";
+    default: return false;
   }
 }
 
@@ -131,22 +143,22 @@ export async function readWorkerEntryContent(workerId: string, entryId: string) 
 
   const entries = await readWorkerOutputEntries(worker.runId, worker.id);
   const entry = findLatestEntryById(entries, entryId);
-  const content = asRecord(asRecord(entry?.raw)?.content);
-  if (!entry || content?.type !== "image") {
+  const content = workerImageContent(entry?.raw);
+  if (!entry || !content) {
     throw new WorkerEntryContentError("Generated image entry not found.", 404);
   }
 
-  const mimeType = typeof content.mimeType === "string" ? content.mimeType.toLowerCase() : "image/png";
+  const mimeType = content.mimeType;
   if (!SUPPORTED_IMAGE_MIME_TYPES.has(mimeType)) {
     throw new WorkerEntryContentError("Generated image type is not supported.", 415);
   }
 
-  const inlineBody = decodeInlineImage(entry.type, entry.raw)
+  const inlineBody = content.type === "image" ? (decodeInlineImage(entry.type, entry.raw)
     // Streams written before image payloads were exempted from raw-string
     // compaction hold only a truncated prefix of the base64. The runtime
     // archive bounds the same record far more loosely, so it can still answer
     // for those older transcripts.
-    ?? await decodeArchivedImage(workerId, entryId);
+    ?? await decodeArchivedImage(workerId, entryId)) : null;
   if (inlineBody) {
     if (inlineBody.length > MAX_WORKER_CONTENT_BYTES) {
       throw new WorkerEntryContentError("Generated image exceeds the supported size limit.", 413);
@@ -159,6 +171,16 @@ export async function readWorkerEntryContent(workerId: string, entryId: string) 
   }
 
   try {
+    if (content.type === "resource_link") {
+      // The persisted entry authorizes this exact local resource; callers can
+      // only select an entry id, never supply a filesystem path. Screenshots
+      // commonly live in /tmp, outside Codex's generated_images directory.
+      const body = await readLocalImage(await fs.realpath(content.uri));
+      if (!matchesImageSignature(body, mimeType)) {
+        throw new WorkerEntryContentError("Linked content is not a supported image.", 415);
+      }
+      return { body, mimeType };
+    }
     return {
       body: await readCodexGeneratedImage(worker.cwd, content.uri),
       mimeType,

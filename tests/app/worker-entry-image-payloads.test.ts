@@ -3,6 +3,7 @@ import {
   IMAGE_CONTENT_DATA_CHARS,
   elideInlineImageContentData,
   inlineImageContentData,
+  workerImageContent,
   preserveInlineImageContentData,
 } from "@/shared/worker-entries";
 import { buildGeneratedImagesActivity } from "@/components/terminal/generated-image-activity";
@@ -101,5 +102,25 @@ describe("buildGeneratedImagesActivity", () => {
     expect(gallery.images).toHaveLength(1);
     expect(gallery.images[0].data).toBeUndefined();
     expect(gallery.images[0].reference).toEqual({ workerId: "worker-7", entryId: "image-1" });
+  });
+});
+
+
+describe("workerImageContent", () => {
+  it.each([
+    ["/tmp/screenshot.PNG", undefined, "image/png"],
+    ["file:///tmp/screen%20shot.jpeg", undefined, "image/jpeg"],
+    ["/tmp/screenshot", "image/webp", "image/webp"],
+    ["/tmp/screenshot.gif", undefined, "image/gif"],
+  ])("recognizes local image resource %s", (uri, mimeType, expected) => {
+    expect(workerImageContent({ content: { type: "resource_link", uri, mimeType } }))
+      .toMatchObject({ type: "resource_link", mimeType: expected });
+  });
+
+  it.each([
+    "https://example.com/image.png", "file://remote/tmp/image.png", "relative/image.png",
+    "/tmp/document.txt", "/tmp/image.svg", "file:///tmp/invalid%xx.png",
+  ])("leaves unsupported resource %s as protocol content", (uri) => {
+    expect(workerImageContent({ content: { type: "resource_link", uri } })).toBeNull();
   });
 });

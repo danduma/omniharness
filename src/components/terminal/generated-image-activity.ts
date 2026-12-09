@@ -1,4 +1,5 @@
 import type { WorkerEntry } from "@/shared/worker-entries";
+import { workerImageContent } from "@/shared/worker-entries";
 import type { WorkerEntryContentReference } from "@/interface/home/WorkerEntryContentUrlManager";
 
 export type GeneratedImageItem = {
@@ -54,7 +55,8 @@ function asNonEmptyString(value: unknown) {
 
 /** The file path a read-style tool call names, in either place ACP puts it. */
 function toolCallPath(raw: Record<string, unknown> | null) {
-  const fromInput = asNonEmptyString(asRecord(raw?.rawInput)?.file_path);
+  const input = asRecord(raw?.rawInput);
+  const fromInput = asNonEmptyString(input?.file_path) ?? asNonEmptyString(input?.path);
   if (fromInput) {
     return fromInput;
   }
@@ -150,9 +152,8 @@ export function buildGeneratedImagesActivity(
       continue;
     }
 
-    const raw = asRecord(entry.raw);
-    const content = asRecord(raw?.content);
-    if (content?.type !== "image") {
+    const content = workerImageContent(entry.raw);
+    if (!content) {
       continue;
     }
 
@@ -168,10 +169,12 @@ export function buildGeneratedImagesActivity(
       : undefined;
     const image: GeneratedImageItem = {
       id: entry.id,
-      mimeType: typeof content.mimeType === "string" ? content.mimeType : "image/png",
+      mimeType: content.mimeType,
       data: typeof content.data === "string" ? content.data : undefined,
       generated: isGeneratedByToolCall(tool),
-      name: fileName(tool?.path),
+      name: fileName(tool?.path ?? (content.type === "resource_link"
+        ? asNonEmptyString(content.name) ?? asNonEmptyString(content.uri)
+        : undefined)),
       reference: typeof pointer?.workerId === "string" && typeof pointer.entryId === "string"
         ? { workerId: pointer.workerId, entryId: pointer.entryId }
         : owner === "unowned"
@@ -207,6 +210,5 @@ export function isGeneratedImageEntry(entry: WorkerEntry) {
   if (entry.type !== "agent_content") {
     return false;
   }
-  const raw = asRecord(entry.raw);
-  return asRecord(raw?.content)?.type === "image";
+  return workerImageContent(entry.raw) !== null;
 }

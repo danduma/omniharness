@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db";
@@ -24,7 +25,7 @@ function archivePathFor(workerId: string) {
   return path.join(process.cwd(), ".omniharness", "agent-runtime-output", `${workerId}.jsonl`);
 }
 
-async function seedWorker(runId: string, planId: string, workerId: string, projectPath: string) {
+async function seedWorker(runId: string, planId: string, workerId: string, projectPath: string, type: "claude" | "codex" = "claude") {
   const now = new Date();
   await db.insert(plans).values({
     id: planId,
@@ -44,7 +45,7 @@ async function seedWorker(runId: string, planId: string, workerId: string, proje
   await db.insert(workers).values({
     id: workerId,
     runId,
-    type: "claude",
+    type,
     status: "idle",
     cwd: projectPath,
     outputLog: "",
@@ -228,4 +229,60 @@ describe("worker entry image content", () => {
       await cleanup(runId, planId, projectPath, workerId);
     }
   });
+
+  it.each(["path", "file-url"])("serves a persisted Codex image resource link (%s)", async (format) => {
+    const planId = randomUUID();
+    const runId = randomUUID();
+    const workerId = `${runId}-worker-1`;
+    const projectPath = await fs.mkdtemp(path.join(os.tmpdir(), "omniharness-linked-image-"));
+    const imagePath = path.join(projectPath, "screen shot.png");
+    const imageBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+    try {
+      const now = await seedWorker(runId, planId, workerId, projectPath, "codex");
+      await fs.writeFile(imagePath, imageBytes);
+      await appendWorkerEntry(runId, workerId, {
+        id: "linked-image",
+        type: "agent_content",
+        text: "resource_link",
+        timestamp: now.toISOString(),
+        raw: { content: { type: "resource_link", name: imagePath, uri: format === "path" ? imagePath : pathToFileURL(imagePath).href } },
+      });
+      const response = await GET(
+        new Request(`http://localhost/api/workers/${workerId}/entries?contentEntryId=linked-image`),
+        { params: Promise.resolve({ workerId }) },
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("image/png");
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(imageBytes);
+    } finally {
+      await cleanup(runId, planId, projectPath, workerId);
+    }
+  });
+
+  it("refuses non-image bytes behind an image resource link", async () => {
+    const planId = randomUUID();
+    const runId = randomUUID();
+    const workerId = `${runId}-worker-1`;
+    const projectPath = await fs.mkdtemp(path.join(os.tmpdir(), "omniharness-linked-nonimage-"));
+    const imagePath = path.join(projectPath, "text.png");
+    try {
+      const now = await seedWorker(runId, planId, workerId, projectPath, "codex");
+      await fs.writeFile(imagePath, "this is a text file");
+      await appendWorkerEntry(runId, workerId, {
+        id: "not-an-image",
+        type: "agent_content",
+        text: "resource_link",
+        timestamp: now.toISOString(),
+        raw: { content: { type: "resource_link", uri: imagePath } },
+      });
+      const response = await GET(
+        new Request(`http://localhost/api/workers/${workerId}/entries?contentEntryId=not-an-image`),
+        { params: Promise.resolve({ workerId }) },
+      );
+      expect(response.status).toBe(415);
+    } finally {
+      await cleanup(runId, planId, projectPath, workerId);
+    }
+  });
+
 });
