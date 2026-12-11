@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { AgentRuntimeManager } from "@/server/agent-runtime/manager";
-import { findAntigravityModelOption, parseAntigravityModels } from "@/server/agent-runtime/antigravity";
+import { findAntigravityModelOption, parseAntigravityModels, readAntigravityModel } from "@/server/agent-runtime/antigravity";
 import { getEventCursor, getNamedEventsSince } from "@/server/events/named-events";
 import { isPermissionModeForWorker, resolveNativeSessionMode } from "@/shared/worker-permission-modes";
 import { normalizeWorkerType } from "@/shared/worker-types";
@@ -13,18 +13,29 @@ const defaultModel = "gemini-4-neon-xhigh";
 const directories: string[] = [];
 
 // Stands in for `agy acp`: logs argv and every JSON-RPC frame, exposes the
-// model picker under a non-"model" id (the docs do not name it), and asks for
-// one tool permission during the prompt.
+// model picker under a non-"model" id (the docs do not name it), splits a
+// listed id like `gemini-4-neon-xhigh` into base model plus thought_level
+// the way agy 1.5 does, and asks for one tool permission during the prompt.
 const fixture = `#!/usr/bin/env node
 import fs from 'node:fs';
 fs.appendFileSync(process.env.PROVIDER_LOG, JSON.stringify({argv: process.argv.slice(2)})+'\\n');
 let buffer = '';
-let current = process.env.PROVIDER_CURRENT_MODEL;
+const levels = ['low', 'medium', 'high', 'xhigh'];
+let current, level;
+function select(value) {
+  const match = value.match(/^(.*)-(low|medium|high|xhigh)$/);
+  current = match ? match[1] : value;
+  if (match) level = match[2];
+}
+select(process.env.PROVIDER_CURRENT_MODEL);
 let pendingPrompt = null;
 function configOptions() {
   return [{
     id: 'agy_model', name: 'Model', category: 'model', type: 'select', currentValue: current,
-    options: ['${defaultModel}', '${requestedModel}'].map(value => ({value, name: value})),
+    options: ['gemini-4-neon', 'gemini-4-hydrogen'].map(value => ({value, name: value})),
+  }, {
+    id: 'thought_level', name: 'Thinking', category: 'thought_level', type: 'select', currentValue: level,
+    options: levels.map(value => ({value, name: value})),
   }];
 }
 function send(message) { process.stdout.write(JSON.stringify({jsonrpc:'2.0', ...message})+'\\n'); }
@@ -43,7 +54,7 @@ process.stdin.on('data', chunk => {
     if (message.method === 'initialize') send({id: message.id, result: {protocolVersion: 1, agentCapabilities: {loadSession: true}}});
     if (message.method === 'session/new') send({id: message.id, result: {sessionId: 'agy-session', configOptions: configOptions()}});
     if (message.method === 'session/set_config_option') {
-      current = message.params.value;
+      if (message.params.configId === 'agy_model') select(message.params.value);
       send({id: message.id, result: {configOptions: configOptions()}});
     }
     if (message.method === 'session/set_mode') send({id: message.id, error: {code: -32601, message: 'Method not found'}});
@@ -116,6 +127,18 @@ describe("Antigravity worker type", () => {
     expect(findAntigravityModelOption([{ id: "model", currentValue: "a" }])?.currentValue).toBe("a");
     expect(findAntigravityModelOption([{ id: "thinking" }, { id: "x", category: "model", currentValue: "b" }])?.currentValue).toBe("b");
     expect(findAntigravityModelOption([{ id: "thinking", category: "thought_level" }])).toBeNull();
+  });
+
+  it("reads a split model and thought_level back as the listed id", () => {
+    const options = [
+      { id: "model", category: "model", currentValue: "gemini-4-neon" },
+      { id: "thought_level", category: "thought_level", currentValue: "xhigh" },
+    ];
+    expect(readAntigravityModel(options)).toBe("gemini-4-neon-xhigh");
+    expect(readAntigravityModel(options, "gemini-4-neon-xhigh")).toBe("gemini-4-neon-xhigh");
+    expect(readAntigravityModel(options, "gemini-4-neon")).toBe("gemini-4-neon");
+    expect(readAntigravityModel(options, "gemini-4-neon-high")).toBe("gemini-4-neon-xhigh");
+    expect(readAntigravityModel([{ id: "model", currentValue: "gemini-pro-orchestrator" }])).toBe("gemini-pro-orchestrator");
   });
 
   it("parses `agy models` output as JSON or one identifier per line", () => {

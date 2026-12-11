@@ -95,7 +95,7 @@ import {
 import type { ResolvedAccountCredentials } from "@/server/accounts/account-resolver";
 import { t } from "@/lib/i18n-core";
 import { selectOpenCodeModel } from "./opencode-model";
-import { ANTIGRAVITY_COMMAND, buildAntigravityArgs, findAntigravityModelOption, selectAntigravityModel } from "./antigravity";
+import { ANTIGRAVITY_COMMAND, buildAntigravityArgs, readAntigravityModel, selectAntigravityModel } from "./antigravity";
 import { bridgeOpenCodeCredentials } from "./opencode-credentials";
 
 const MAX_STDERR_LINES = 50;
@@ -1846,7 +1846,7 @@ export class AgentRuntimeManager {
     // Antigravity's picker may not use the `model` id, so read back the value
     // its own option reports instead of the generic lookup below.
     let pinnedModel: string | null = type === "antigravity"
-      ? asNonEmptyString(findAntigravityModelOption(sessionConfigOptions)?.currentValue)
+      ? readAntigravityModel(sessionConfigOptions, requestedModel)
       : null;
     const modelConfig = findSessionConfigOption(sessionConfigOptions, "model");
     const modelConfigId = asNonEmptyString(modelConfig?.id);

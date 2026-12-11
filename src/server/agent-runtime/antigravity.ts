@@ -35,6 +35,21 @@ export function findAntigravityModelOption(options: unknown[]): Record<string, u
     ?? null;
 }
 
+/**
+ * `agy models` lists ids that fold the thinking level into the name
+ * (`gemini-4-neon-xhigh`), but `agy acp` splits a selection into a base `model`
+ * value and a separate `thought_level` option. Read both back as the listed id.
+ */
+export function readAntigravityModel(options: unknown[], requestedModel?: string | null): string | null {
+  const model = findAntigravityModelOption(options)?.currentValue;
+  if (typeof model !== "string" || !model) return null;
+  const records = options.map(asRecord).filter((option): option is Record<string, unknown> => option !== null);
+  const level = records.find((option) => option.id === "thought_level" || option.category === "thought_level")?.currentValue;
+  const combined = typeof level === "string" && level ? `${model}-${level}` : model;
+  if (requestedModel && (model === requestedModel || combined === requestedModel)) return requestedModel;
+  return combined;
+}
+
 /** An explicit Antigravity selection must be confirmed before any prompt is sent. */
 export async function selectAntigravityModel(input: {
   connection: ClientSideConnection;
@@ -50,7 +65,7 @@ export async function selectAntigravityModel(input: {
     if (!option || !configId) {
       throw new RuntimeHttpError(409, t("runtime.antigravity.modelUnconfirmed", { model: requestedModel }));
     }
-    if (option.currentValue === requestedModel) {
+    if (readAntigravityModel(input.configOptions, requestedModel) === requestedModel) {
       emitNamedEvent({ kind: "worker.model_kept", workerId, requestedModel, selectedModel: requestedModel, reason: "requested" });
       return input.configOptions;
     }
@@ -58,11 +73,11 @@ export async function selectAntigravityModel(input: {
     if (!Array.isArray(result.configOptions)) {
       throw new RuntimeHttpError(409, t("runtime.antigravity.modelUnconfirmed", { model: requestedModel }));
     }
-    const reported = findAntigravityModelOption(result.configOptions)?.currentValue;
+    const reported = readAntigravityModel(result.configOptions, requestedModel);
     if (reported !== requestedModel) {
       throw new RuntimeHttpError(409, t("runtime.antigravity.modelMismatch", {
         requested: requestedModel,
-        reported: typeof reported === "string" ? reported : t("runtime.model.noneReported"),
+        reported: reported ?? t("runtime.model.noneReported"),
       }));
     }
     emitNamedEvent({ kind: "worker.model_pinned", workerId, requestedModel, selectedModel: requestedModel, reason: "requested" });
