@@ -1,6 +1,6 @@
-import { memo, useLayoutEffect, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type React from "react";
-import { ArrowUp, FileText, LoaderCircle, Plus, Square, X } from "lucide-react";
+import { ArrowUp, FileText, ListPlus, LoaderCircle, Navigation, Plus, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WorkerLaunchControls } from "@/components/composer/WorkerLaunchControls";
 import { MobileComposerSettings } from "@/components/composer/MobileComposerSettings";
@@ -18,6 +18,7 @@ import { normalizeWorkerType } from "@/shared/worker-types";
 import { StateManager } from "@/lib/state-manager";
 import { useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import { cn } from "@/lib/utils";
+import { LongPressGesture } from "@/lib/long-press";
 import { AcpPlanWidget } from "./AcpPlanWidget";
 import type { PlanSurfaceOwner } from "@/shared/acp-plan";
 import type { GoalSnapshot } from "@/shared/goal-plan";
@@ -81,15 +82,16 @@ interface ConversationComposerProps {
   onOpenGoalPlanArtifact: (uri: string) => void;
 }
 
-class ComposerUiManager extends StateManager<{ fileDragDepth: number; mobileSettingsOpen: boolean }> {
+class ComposerUiManager extends StateManager<{ fileDragDepth: number; mobileSettingsOpen: boolean; busyActionMenuOpen: boolean }> {
   constructor() {
-    super({ fileDragDepth: 0, mobileSettingsOpen: false });
+    super({ fileDragDepth: 0, mobileSettingsOpen: false, busyActionMenuOpen: false });
   }
 
   beginFileDrag = () => this.setKey("fileDragDepth", (current) => current + 1);
   endFileDrag = () => this.setKey("fileDragDepth", (current) => Math.max(current - 1, 0));
   clearFileDrag = () => this.setKey("fileDragDepth", 0);
   setMobileSettingsOpen = (mobileSettingsOpen: boolean) => this.setKey("mobileSettingsOpen", mobileSettingsOpen);
+  setBusyActionMenuOpen = (busyActionMenuOpen: boolean) => this.setKey("busyActionMenuOpen", busyActionMenuOpen);
 }
 
 const composerUiManager = new ComposerUiManager();
@@ -183,7 +185,7 @@ function ConversationComposerInner({
   const trimmedCommand = command.trim();
   const hasAttachments = attachments.length > 0;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const { fileDragDepth, mobileSettingsOpen } = useManagerSnapshot(composerUiManager);
+  const { fileDragDepth, mobileSettingsOpen, busyActionMenuOpen } = useManagerSnapshot(composerUiManager);
   const isFileDragActive = fileDragDepth > 0;
   const isStopButtonVisible = composerBehavior.buttonKind === "stop";
   const showSeparateStopButton = isConversationStoppable && !isStopButtonVisible;
@@ -206,6 +208,21 @@ function ConversationComposerInner({
       : composerBehavior.submitAction === "send_steer"
         ? sendButtonAriaLabel
         : t(`${composerBehavior.ariaLabelKey}Title`);
+  // Holding the send button (or right-clicking it) while a turn is running
+  // offers Steer / Queue explicitly; touch has no Cmd/Ctrl+Enter alternate.
+  const canChooseBusyAction = composerBehavior.allowAlternateBusyAction && !isSubmitButtonDisabled;
+  const isBusyActionMenuVisible = busyActionMenuOpen && canChooseBusyAction;
+  const sendLongPress = useMemo(() => new LongPressGesture(() => composerUiManager.setBusyActionMenuOpen(true)), []);
+  const sendWithBusyAction = (busyAction: BusyMessageAction) => {
+    composerUiManager.setBusyActionMenuOpen(false);
+    if (!canChooseBusyAction) return;
+    if (!hasAttachments && isManualStopCommand(command)) {
+      setComposerDraft({ command: "", commandCursor: 0 });
+      onStopConversation();
+      return;
+    }
+    onSendConversationMessage(command, busyAction);
+  };
   const composerPlaceholder = selectedRunId
     ? t("conversation.composer.placeholder.direct")
     : t("conversation.composer.placeholder.default");
@@ -227,6 +244,7 @@ function ConversationComposerInner({
       data-selected-worker-model={selectedModel}
       data-selected-worker-effort={selectedEffort}
       onSubmit={(event) => {
+        composerUiManager.setBusyActionMenuOpen(false);
         if (isStopButtonVisible) {
           event.preventDefault();
           if (isStopConversationPending) {
@@ -637,14 +655,34 @@ function ConversationComposerInner({
             </Button>
           )}
 
+          <div className="relative shrink-0">
           <Button
             type="submit"
             size="icon"
             disabled={isSubmitButtonDisabled}
             aria-label={sendButtonAriaLabel}
+            aria-haspopup={canChooseBusyAction ? "menu" : undefined}
+            aria-expanded={canChooseBusyAction ? isBusyActionMenuVisible : undefined}
             title={sendButtonTitle}
+            onPointerDown={(event) => {
+              if (canChooseBusyAction && event.button === 0) sendLongPress.start(event.clientX, event.clientY);
+              else sendLongPress.reset();
+            }}
+            onPointerMove={(event) => sendLongPress.move(event.clientX, event.clientY)}
+            onPointerUp={() => sendLongPress.cancel()}
+            onPointerCancel={() => sendLongPress.cancel()}
+            onPointerLeave={() => sendLongPress.cancel()}
+            onContextMenu={(event) => {
+              if (!canChooseBusyAction) return;
+              event.preventDefault();
+              sendLongPress.cancel();
+              composerUiManager.setBusyActionMenuOpen(true);
+            }}
+            onClick={(event) => {
+              if (sendLongPress.consumeClick()) event.preventDefault();
+            }}
             className={cn(
-              "h-8 w-8 shrink-0 rounded-full transition-all",
+              "h-8 w-8 shrink-0 touch-manipulation select-none rounded-full transition-all [-webkit-touch-callout:none]",
               themeMode === "night"
                 ? "bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-primary/[0.45]"
                 : "bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-primary/[0.45]",
@@ -658,6 +696,42 @@ function ConversationComposerInner({
               <ArrowUp className="h-[17px] w-[17px]" />
             )}
           </Button>
+          {isBusyActionMenuVisible ? (
+            <>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-hidden="true"
+                className="fixed inset-0 z-40 cursor-default"
+                onClick={() => composerUiManager.setBusyActionMenuOpen(false)}
+              />
+              <div
+                role="menu"
+                aria-label={t("conversation.composer.sendButton.busyActionMenu")}
+                className="absolute bottom-full right-0 z-50 mb-2 flex min-w-[11rem] flex-col rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => sendWithBusyAction("steer")}
+                  className="flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm hover:bg-accent focus:bg-accent focus:outline-none"
+                >
+                  <Navigation className="h-4 w-4 shrink-0" />
+                  {t("conversation.composer.sendButton.steer")}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => sendWithBusyAction("queue")}
+                  className="flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm hover:bg-accent focus:bg-accent focus:outline-none"
+                >
+                  <ListPlus className="h-4 w-4 shrink-0" />
+                  {t("conversation.composer.sendButton.queue")}
+                </button>
+              </div>
+            </>
+          ) : null}
+          </div>
         </div>
         </div>
       </div>

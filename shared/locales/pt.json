@@ -214,6 +214,7 @@
   "conversation.composer.sendButton.stopTitle": "Parar conversa",
   "conversation.composer.sendButton.queueTitle": "Enfileirar mensagem. {shortcut} direciona o trabalho ativo.",
   "conversation.composer.sendButton.steerTitle": "Direcionar trabalho ativo. {shortcut} enfileira a mensagem.",
+  "conversation.composer.sendButton.busyActionMenu": "Opções de envio",
   "conversation.plan.title": "Plano",
   "conversation.plan.progress": "{completed} de {total} concluídos",
   "conversation.plan.active": "Ativo",

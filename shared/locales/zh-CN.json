@@ -214,6 +214,7 @@
   "conversation.composer.sendButton.stopTitle": "停止对话",
   "conversation.composer.sendButton.queueTitle": "将消息排队。{shortcut} 引导活动工作。",
   "conversation.composer.sendButton.steerTitle": "引导活动工作。{shortcut} 将消息排队。",
+  "conversation.composer.sendButton.busyActionMenu": "发送选项",
   "conversation.plan.title": "计划",
   "conversation.plan.progress": "已完成 {completed}/{total}",
   "conversation.plan.active": "进行中",

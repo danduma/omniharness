@@ -214,6 +214,7 @@
   "conversation.composer.sendButton.stopTitle": "Konversation stoppen",
   "conversation.composer.sendButton.queueTitle": "Nachricht einreihen. {shortcut} steuert die aktive Arbeit.",
   "conversation.composer.sendButton.steerTitle": "Aktive Arbeit steuern. {shortcut} reiht die Nachricht ein.",
+  "conversation.composer.sendButton.busyActionMenu": "Sendeoptionen",
   "conversation.plan.title": "Plan",
   "conversation.plan.progress": "{completed} von {total} abgeschlossen",
   "conversation.plan.active": "Aktiv",

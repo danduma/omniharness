@@ -242,6 +242,7 @@
   "conversation.composer.sendButton.stopTitle": "Stop conversation",
   "conversation.composer.sendButton.queueTitle": "Queue message. {shortcut} steers active work.",
   "conversation.composer.sendButton.steerTitle": "Steer active work. {shortcut} queues the message.",
+  "conversation.composer.sendButton.busyActionMenu": "Send options",
   "conversation.plan.title": "Plan",
   "conversation.plan.progress": "{completed} of {total} complete",
   "conversation.plan.active": "Active",

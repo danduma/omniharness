@@ -214,6 +214,7 @@
   "conversation.composer.sendButton.stopTitle": "대화 중지",
   "conversation.composer.sendButton.queueTitle": "메시지를 대기열에 추가합니다. {shortcut}은 진행 중인 작업을 조향합니다.",
   "conversation.composer.sendButton.steerTitle": "진행 중인 작업을 조향합니다. {shortcut}은 메시지를 대기열에 추가합니다.",
+  "conversation.composer.sendButton.busyActionMenu": "전송 옵션",
   "conversation.plan.title": "계획",
   "conversation.plan.progress": "{total}개 중 {completed}개 완료",
   "conversation.plan.active": "진행 중",

@@ -214,6 +214,7 @@
   "conversation.composer.sendButton.stopTitle": "Arrêter la conversation",
   "conversation.composer.sendButton.queueTitle": "Mettre le message en file. {shortcut} dirige le travail actif.",
   "conversation.composer.sendButton.steerTitle": "Diriger le travail actif. {shortcut} met le message en file.",
+  "conversation.composer.sendButton.busyActionMenu": "Options d'envoi",
   "conversation.plan.title": "Plan",
   "conversation.plan.progress": "{completed} sur {total} terminées",
   "conversation.plan.active": "En cours",

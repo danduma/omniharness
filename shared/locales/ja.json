@@ -214,6 +214,7 @@
   "conversation.composer.sendButton.stopTitle": "会話を停止",
   "conversation.composer.sendButton.queueTitle": "メッセージをキューに追加します。{shortcut} で進行中の作業を誘導します。",
   "conversation.composer.sendButton.steerTitle": "進行中の作業を誘導します。{shortcut} でメッセージをキューに追加します。",
+  "conversation.composer.sendButton.busyActionMenu": "送信オプション",
   "conversation.plan.title": "計画",
   "conversation.plan.progress": "{total} 件中 {completed} 件完了",
   "conversation.plan.active": "進行中",
