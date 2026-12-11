@@ -228,7 +228,11 @@ including on machines without preinstalled agent CLIs. Codex uses the maintained
 package. The Codex package selects its published macOS binary for the current
 CPU; the user does not compile an ACP adapter. Claude's adapter is installed from
 npm and includes the Claude Agent SDK; a standalone Claude CLI is not required.
-Gemini and OpenCode expose native ACP commands and need no separate adapter.
+Gemini, OpenCode and Google Antigravity expose native ACP commands and need no
+separate adapter. The launcher does not install Antigravity; install its CLI with
+`curl -fsSL https://antigravity.google/cli/install.sh | bash`, which puts `agy` in
+`~/.local/bin`, then sign in once with `agy login` or set `GEMINI_API_KEY`
+as described in the Antigravity install guide.
 The setup script also checks common agent tools.
 
 ### Codex ACP Updates
@@ -423,3 +427,5 @@ The command must print JSON:
 - **Port already in use:** stop the previous OmniHarness process, or set `OMNIHARNESS_RUNNER_PORT` and `OMNIHARNESS_BRIDGE_URL` to unused addresses before starting.
 - **The private Tailscale URL times out:** run `tailscale status` and `tailscale serve status`, confirm the client device is in the same tailnet and permitted by its access rules, then restart `./omniharness` after setup.
 - **Phone pairing asks for auth:** set `OMNIHARNESS_AUTH_PASSWORD` or `OMNIHARNESS_AUTH_PASSWORD_HASH` in `.env` and restart.
+
+Gemini CLI is no longer a supported worker. Use Antigravity (`agy`) for Google agent sessions. Existing Gemini conversation transcripts remain available; use the cross-CLI handoff to continue them with a supported worker.

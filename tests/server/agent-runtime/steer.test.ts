@@ -45,7 +45,7 @@ async function startAgent(options: FakeSteeringAcpOptions = {}, env: Record<stri
     } as Record<string, string>,
   });
   managers.push(manager);
-  await manager.startAgent({ type: "gemini", name: "worker", cwd: fake.dir, command: fake.command, args: [] });
+  await manager.startAgent({ type: "opencode", name: "worker", cwd: fake.dir, command: fake.command, args: [] });
   return { manager, fake };
 }
 

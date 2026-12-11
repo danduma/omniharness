@@ -1,4 +1,4 @@
-import { SquareTerminal } from "lucide-react";
+import { Orbit, SquareTerminal } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type CliBrandIconProps = {
@@ -71,6 +71,8 @@ export function CliBrandIcon({ workerType, className }: CliBrandIconProps) {
       return <SimpleIconsGlyph path={GEMINI_ICON_PATH} className={className} />;
     case "opencode":
       return <OpenCodeGlyph className={className} />;
+    case "antigravity":
+      return <Orbit className={className} aria-hidden="true" />;
     default:
       return <SquareTerminal className={className} aria-hidden="true" />;
   }

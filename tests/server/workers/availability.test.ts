@@ -16,17 +16,17 @@ describe("selectSpawnableWorkerType", () => {
 
   it("uses the requested worker type when it is spawnable", async () => {
     mockExecFileSync.mockImplementation((command: string, args: string[]) => {
-      if (args[0] === "gemini") {
-        return Buffer.from("/usr/local/bin/gemini\n");
+      if (args[0] === "opencode") {
+        return Buffer.from("/usr/local/bin/opencode\n");
       }
       throw new Error("not found");
     });
 
     const { selectSpawnableWorkerType } = await import("@/server/workers/availability");
 
-    expect(selectSpawnableWorkerType("gemini", { GEMINI_API_KEY: "key" })).toEqual({
-      type: "gemini",
-      requestedType: "gemini",
+    expect(selectSpawnableWorkerType("opencode", {}, ["opencode"])).toEqual({
+      type: "opencode",
+      requestedType: "opencode",
       fallbackReason: null,
     });
   });
@@ -48,6 +48,17 @@ describe("selectSpawnableWorkerType", () => {
     });
   });
 
+  it("uses Antigravity rather than legacy Gemini in the default fallback order", async () => {
+    mockExecFileSync.mockImplementation((_command: string, args: string[]) => {
+      if (args[0] === "gemini" || args[0] === "agy") return Buffer.from(`/bin/${args[0]}\n`);
+      throw new Error("not found");
+    });
+    const { selectSpawnableWorkerType } = await import("@/server/workers/availability");
+    expect(selectSpawnableWorkerType("gemini", {})).toMatchObject({
+      type: "antigravity", fallbackReason: 'requested worker "gemini" is not allowed for this run.',
+    });
+  });
+
   it("uses the configured allowed-worker order when choosing a fallback", async () => {
     mockExecFileSync.mockImplementation((command: string, args: string[]) => {
       if (args[0] === "opencode" || args[0] === "gemini") {
@@ -58,7 +69,7 @@ describe("selectSpawnableWorkerType", () => {
 
     const { selectSpawnableWorkerType } = await import("@/server/workers/availability");
 
-    expect(selectSpawnableWorkerType("codex", {}, ["opencode", "gemini", "codex"])).toEqual({
+    expect(selectSpawnableWorkerType("codex", {}, ["opencode", "antigravity", "codex"])).toEqual({
       type: "opencode",
       requestedType: "codex",
       fallbackReason: "codex ACP adapter is not installed.",
@@ -341,21 +352,11 @@ describe("selectSpawnableWorkerType", () => {
     });
   });
 
-  it("accepts gemini when the CLI is available even without GEMINI_API_KEY", async () => {
-    mockExecFileSync.mockImplementation((command: string, args: string[]) => {
-      if (args[0] === "gemini") {
-        return Buffer.from("/usr/local/bin/gemini\n");
-      }
-      throw new Error("not found");
-    });
-
-    const { selectSpawnableWorkerType } = await import("@/server/workers/availability");
-
-    expect(selectSpawnableWorkerType("gemini", {})).toEqual({
-      type: "gemini",
-      requestedType: "gemini",
-      fallbackReason: null,
-    });
+  it("refuses the removed Gemini CLI even when its binary is installed", async () => {
+    const { isSpawnableWorkerType, getWorkerAuthenticationInfo } = await import("@/server/workers/availability");
+    expect(isSpawnableWorkerType("gemini", { commandResolver: () => "/bin/gemini" })).toMatchObject({ ok: false });
+    expect(getWorkerAuthenticationInfo("gemini", { env: { GEMINI_API_KEY: "key" } })).toMatchObject({ status: "not_applicable" });
+    expect(mockExecFileSync).not.toHaveBeenCalled();
   });
 
   it("detects installed workers from the managed runtime PATH", async () => {
@@ -409,30 +410,57 @@ describe("selectSpawnableWorkerType", () => {
     });
   });
 
-  it("detects gemini login from local oauth state without reading credentials", async () => {
-    const { getWorkerAuthenticationInfo } = await import("@/server/workers/availability");
 
-    expect(getWorkerAuthenticationInfo("gemini", {
+
+  it("checks the agy binary for Antigravity and accepts its documented API credentials", async () => {
+    const { getWorkerAuthenticationInfo, isSpawnableWorkerType } = await import("@/server/workers/availability");
+
+    expect(isSpawnableWorkerType("agy", {
       env: {},
-      homeDir: "/Users/tester",
-      fileExists: (filePath) => filePath === "/Users/tester/.gemini/oauth_creds.json",
-    })).toMatchObject({
-      status: "authenticated",
-      method: "session_file",
-    });
+      commandResolver: (command) => command === "agy" ? "/Users/tester/.local/bin/agy" : null,
+    })).toMatchObject({ ok: true, type: "antigravity" });
+    expect(isSpawnableWorkerType("antigravity", { env: {}, commandResolver: () => null })).toMatchObject({ ok: false });
+
+    expect(getWorkerAuthenticationInfo("antigravity", { env: { GEMINI_API_KEY: "key" }, fileExists: () => false }))
+      .toMatchObject({ status: "authenticated", method: "api_key" });
+    expect(getWorkerAuthenticationInfo("antigravity", { env: { AGY_ADC_AUTH: "true" }, fileExists: () => false }))
+      .toMatchObject({ status: "authenticated", method: "api_key" });
+    // agy ignores GOOGLE_API_KEY, and its OAuth token lives in the keyring.
+    expect(getWorkerAuthenticationInfo("antigravity", { env: { GOOGLE_API_KEY: "key" }, fileExists: () => false }))
+      .toMatchObject({ status: "unknown", setupCommand: "agy login" });
   });
 
-  it("detects gemini login from current Gemini credentials storage", async () => {
-    const { getWorkerAuthenticationInfo } = await import("@/server/workers/availability");
-
-    expect(getWorkerAuthenticationInfo("gemini", {
-      env: {},
-      homeDir: "/Users/tester",
-      fileExists: (filePath) => filePath === "/Users/tester/.gemini/gemini-credentials.json",
-    })).toMatchObject({
-      status: "authenticated",
-      method: "session_file",
+  it("detects Antigravity's shared Keychain login even when CLI status probes are disabled", async () => {
+    mockExecFileSync.mockImplementation((command: string, args: string[]) => {
+      if (command === "security" && args.join(" ") === "find-generic-password -s gemini -a antigravity /Users/tester/Library/Keychains/login.keychain-db") {
+        return Buffer.from('"acct"<blob>="antigravity"\n"svce"<blob>="gemini"\n');
+      }
+      throw new Error("not found");
     });
+    const { getWorkerAuthenticationInfo } = await import("@/server/workers/availability");
+    const commandRunner = vi.fn(() => { throw new Error("CLI probes disabled"); });
+    expect(getWorkerAuthenticationInfo("antigravity", {
+      env: { HOME: "/Users/tester" }, platform: "darwin", fileExists: () => false, commandRunner,
+    })).toMatchObject({ status: "authenticated", method: "keyring", setupCommand: "agy login" });
+    expect(commandRunner).not.toHaveBeenCalled();
+    expect(mockExecFileSync.mock.calls.every(([, args]) => !args.includes("-w") && !args.includes("-g"))).toBe(true);
+  });
+
+  it("does not turn an inaccessible Antigravity Keychain into a sign-out or trust a settings file as login", async () => {
+    mockExecFileSync.mockImplementation(() => { throw new Error("Keychain unavailable"); });
+    const { getWorkerAuthenticationInfo } = await import("@/server/workers/availability");
+    expect(getWorkerAuthenticationInfo("antigravity", {
+      env: {}, platform: "darwin", homeDir: "/Users/tester",
+      fileExists: (path) => path === "/Users/tester/.gemini/antigravity-cli/settings.json",
+    })).toMatchObject({ status: "unknown", method: "keyring", setupCommand: "agy login" });
+  });
+
+  it("does not use macOS Keychain probes for Antigravity on other platforms", async () => {
+    const { getWorkerAuthenticationInfo } = await import("@/server/workers/availability");
+    expect(getWorkerAuthenticationInfo("antigravity", {
+      env: {}, platform: "linux", fileExists: () => false,
+    })).toMatchObject({ status: "unknown", method: "keyring" });
+    expect(mockExecFileSync).not.toHaveBeenCalled();
   });
 
   it("parses reported monthly token quota text when a CLI exposes it", async () => {

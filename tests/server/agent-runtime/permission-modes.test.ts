@@ -81,7 +81,8 @@ describe("worker permission modes", () => {
   it("maps full-access to each CLI's bypass mode", () => {
     expect(resolveNativeSessionMode("claude", "full-access")).toBe("bypassPermissions");
     expect(resolveNativeSessionMode("codex", "full-access")).toBe("agent-full-access");
-    expect(resolveNativeSessionMode("gemini", "full-access")).toBe("yolo");
+    expect(isPermissionModeForWorker("gemini", "full-access")).toBe(false);
+    expect(resolveNativeSessionMode("antigravity", "full-access")).toBeNull();
     expect(resolveNativeSessionMode("opencode", "full-access")).toBeNull();
     expect(resolveNativeSessionMode("claude", "acceptEdits")).toBe("acceptEdits");
   });

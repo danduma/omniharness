@@ -62,7 +62,7 @@ export function PresetCommandsSettings({ settings, setSetting, workerModels, acc
   const save = (next: PresetCommand[]) => setSetting(PRESET_COMMANDS_SETTING, serializePresetCommands(next));
   const update = (id: string, patch: Partial<Omit<PresetCommand, "id">>) => save(updatePresetCommand(presets, id, patch));
 
-  const handleWorkerTypeChange = (preset: PresetCommand, workerType: WorkerType) => {
+  const handleWorkerTypeChange = (preset: PresetCommand, workerType: PresetCommand["workerType"]) => {
     const model = getWorkerModelOptions(workerModels, workerType)[0]?.value ?? preset.model;
     // Accounts belong to one CLI, so a CLI change falls back to Auto.
     update(preset.id, { workerType, model, accountId: null });
@@ -148,7 +148,7 @@ export function PresetCommandsSettings({ settings, setSetting, workerModels, acc
                 worker={{
                   value: preset.workerType,
                   options: WORKER_OPTIONS,
-                  onChange: (value) => handleWorkerTypeChange(preset, value as WorkerType),
+                  onChange: (value) => handleWorkerTypeChange(preset, value as PresetCommand["workerType"]),
                 }}
                 account={{
                   value: isGatewayPreset(preset) ? AUTO_ACCOUNT : preset.accountId ?? AUTO_ACCOUNT,

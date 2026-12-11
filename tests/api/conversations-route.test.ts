@@ -403,7 +403,7 @@ describe("POST /api/conversations", () => {
     });
     mockGetAgent.mockResolvedValueOnce({
       name: "worker-1",
-      type: "gemini",
+      type: "opencode",
       state: "idle",
       cwd: "/workspace/app",
       lastText: "",
@@ -420,7 +420,7 @@ describe("POST /api/conversations", () => {
         mode: "direct",
         command,
         projectPath: "/workspace/app",
-        preferredWorkerType: "gemini",
+        preferredWorkerType: "opencode",
       }),
     }));
 
@@ -800,54 +800,18 @@ describe("POST /api/conversations", () => {
     }));
   });
 
-  it("resumes an external Gemini session as a direct Gemini worker when the picker specifies preferredWorkerType as gemini", async () => {
-    const externalGeminiSessionId = "abcdef12-1234-4234-9234-123456789abc";
-    mockSpawnAgent.mockResolvedValueOnce({
-      name: "worker-1",
-      type: "gemini",
-      state: "idle",
-      cwd: "/workspace/app",
-      sessionId: "resumed-external-gemini-session",
-      sessionMode: "full-access",
-      lastText: "",
-      currentText: "",
-      stderrBuffer: [],
-      stopReason: null,
-    });
-
+  it("refuses an external Gemini session instead of resuming it on another CLI", async () => {
     const response = await POST(new Request("http://localhost/api/conversations", {
       method: "POST",
-      body: JSON.stringify({
-        externalClaudeSessionId: externalGeminiSessionId,
-        projectPath: "/workspace/app",
-        command: "",
-        preferredWorkerType: "gemini",
-      }),
+      body: JSON.stringify({ externalClaudeSessionId: "abcdef12-1234-4234-9234-123456789abc",
+        projectPath: "/workspace/app", command: "", preferredWorkerType: "gemini" }),
     }));
-
-    expect(response.status).toBe(200);
-    const payload = await response.json();
-
-    expect(payload.run.mode).toBe("direct");
-    expect(mockEnsureRuntimeWatchdogStarted).not.toHaveBeenCalled();
-    await waitFor(() => mockSpawnAgent.mock.calls.length, (count) => count > 0);
-    expect(mockSpawnAgent).toHaveBeenCalledWith(expect.objectContaining({
-      type: "gemini",
-      cwd: "/workspace/app",
-      resumeSessionId: externalGeminiSessionId,
-    }));
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("Antigravity");
+    expect(mockSpawnAgent).not.toHaveBeenCalled();
     expect(mockAskAgent).not.toHaveBeenCalled();
-
-    const createdWorker = await waitFor(
-      () => db.select().from(workers).where(eq(workers.runId, payload.runId)).get(),
-      (worker) => worker?.status === "awaiting_user",
-    );
-    const storedMessages = await db.select().from(messages).where(eq(messages.runId, payload.runId));
-    expect(createdWorker).toEqual(expect.objectContaining({
-      type: "gemini",
-      bridgeSessionId: "resumed-external-gemini-session",
-    }));
-    expect(storedMessages).toHaveLength(0);
+    expect(await db.select().from(runs)).toEqual([]);
+    expect(await db.select().from(workers)).toEqual([]);
   });
 
   it("seeds a direct Claude conversation with the first prompt line as its title", async () => {

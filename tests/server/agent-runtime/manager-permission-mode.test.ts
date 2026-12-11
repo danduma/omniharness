@@ -99,7 +99,7 @@ process.stdin.on('end', () => process.exit(0));
 async function startAgent(manager: AgentRuntimeManager, dir: string, name: string) {
   const command = join(dir, `acp-${name}.js`);
   writeFileSync(command, acpScript, { mode: 0o755 });
-  return manager.startAgent({ type: "gemini", name, cwd: dir, command, args: [] });
+  return manager.startAgent({ type: "opencode", name, cwd: dir, command, args: [] });
 }
 
 function fakePendingPermission(requestId: number, resolve: (value: unknown) => void) {

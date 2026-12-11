@@ -150,7 +150,7 @@ describe("isWorkerTypeQuotaBlocked", () => {
   });
 
   it("returns false for a type that has no workers at all", async () => {
-    expect(await isWorkerTypeQuotaBlocked("gemini", { now })).toBe(false);
+    expect(await isWorkerTypeQuotaBlocked("antigravity", { now })).toBe(false);
   });
 
   it("does not block a worker type while another account for that type is usable", async () => {

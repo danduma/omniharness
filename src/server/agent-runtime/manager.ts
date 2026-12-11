@@ -29,8 +29,9 @@ import { redactGoalErrorMessage } from "@/server/runs/goal-errors";
 import { sanitizeAcpStream } from "./acp-stream-sanitizer";
 import { applyCodexBridgeEnv, buildCodexAcpConfig, buildCodexConfigArgs, resolveCodexSessionMode, shouldSetRequestedMode } from "./codex";
 import { normalizeReasoningEffort } from "@/shared/reasoning-effort";
-import { buildGeminiArgs, isFullAccessAgentMode, resolveFullGeminiUuid } from "./gemini";
-import { resolveNativeSessionMode } from "@/shared/worker-permission-modes";
+import { isFullAccessPermissionMode, resolveNativeSessionMode } from "@/shared/worker-permission-modes";
+import { SUPPORTED_WORKER_TYPES } from "@/shared/worker-types";
+import { refuseRetiredWorker } from "@/server/workers/provider-support";
 import { isRecoverableBridgeConnectionError, retryBridgeRequest } from "@/server/bridge-client/retry";
 import { codexModelCatalogConfigArgs, commandAvailable, createToolDiagnostics, refreshCachedLoginShellPath, stripAmbientCodexSessionEnv, stripRunnerControlEnv, withCodexStandardTooling, withManagedPath } from "./tool-env";
 import {
@@ -94,17 +95,13 @@ import {
 import type { ResolvedAccountCredentials } from "@/server/accounts/account-resolver";
 import { t } from "@/lib/i18n-core";
 import { selectOpenCodeModel } from "./opencode-model";
+import { ANTIGRAVITY_COMMAND, buildAntigravityArgs, findAntigravityModelOption, selectAntigravityModel } from "./antigravity";
 import { bridgeOpenCodeCredentials } from "./opencode-credentials";
 
 const MAX_STDERR_LINES = 50;
 const ENDPOINT_TIMEOUT_MS = 750;
 const WORKER_CONNECTION_RESET_MAX_BACKOFF_MS = 15 * 60_000;
-// Bumped from 30s to 90s. Gemini's `--experimental-acp` startup
-// occasionally needs >30s on a cold first run (TLS cert install,
-// model fetch, etc.). The previous default caused recovery attempts
-// to abort with "Agent ACP initialize timed out after 30000ms" and
-// surface as needs_user incidents — even though the SDK would have
-// come up given a few more seconds.
+// Allow cold ACP startup to complete before declaring a launch failed.
 const DEFAULT_AGENT_STARTUP_TIMEOUT_MS = 90_000;
 const CLAUDE_THINKING_DISPLAY_ARGS = {
   "thinking-display": "summarized",
@@ -129,14 +126,14 @@ const endpointCheckCache = new Map<string, { result: EndpointCheckResult | null;
 
 function defaultCommandFor(type: string, model: string | null, mode?: string | null, extraCodexArgs: string[] = []): { command: string; args: string[] } | null {
   switch (type) {
-    case "gemini":
-      return { command: "gemini", args: buildGeminiArgs({ model, mode }) };
     case "claude":
       return { command: "claude-agent-acp", args: [] };
     case "codex":
       return { command: "codex-acp", args: [...buildCodexConfigArgs({ model }), ...extraCodexArgs] };
     case "opencode":
       return { command: "opencode", args: ["acp"] };
+    case "antigravity":
+      return { command: ANTIGRAVITY_COMMAND, args: buildAntigravityArgs() };
     default:
       return null;
   }
@@ -173,78 +170,7 @@ function bridgeDirectoryIfMissing(source: string, target: string) {
   }
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function mergeJsonOverlay(base: unknown, overlay: Record<string, unknown>): Record<string, unknown> {
-  const result: Record<string, unknown> = isPlainObject(base) ? { ...base } : {};
-  for (const [key, overlayValue] of Object.entries(overlay)) {
-    const baseValue = result[key];
-    if (isPlainObject(baseValue) && isPlainObject(overlayValue)) {
-      result[key] = mergeJsonOverlay(baseValue, overlayValue);
-    } else {
-      result[key] = overlayValue;
-    }
-  }
-  return result;
-}
-
-function writeGeminiMemorySafetySettings(scopedHome: string) {
-  const settingsPatch = {
-    advanced: {
-      autoConfigureMemory: false,
-    },
-    experimental: {
-      autoMemory: false,
-    },
-  };
-
-  // Gemini's early bootstrap path and its normal settings loader do not read
-  // the same user-settings location when GEMINI_CLI_HOME is set, so we write
-  // the override to both the home root and the nested .gemini settings file.
-  for (const filePath of [
-    join(scopedHome, "settings.json"),
-    join(scopedHome, ".gemini", "settings.json"),
-  ]) {
-    let current: unknown = {};
-    try {
-      current = JSON.parse(readFileSync(filePath, "utf8"));
-    } catch {
-      current = {};
-    }
-    mkdirSync(dirname(filePath), { recursive: true });
-    writeFileSync(filePath, `${JSON.stringify(mergeJsonOverlay(current, settingsPatch), null, 2)}\n`);
-  }
-}
-
 function bridgeProjectScopedCliCredentials(type: string, env: EnvLike) {
-  if (type === "gemini") {
-    const scopedHome = env.GEMINI_CLI_HOME?.trim();
-    if (!scopedHome) return;
-    const globalHome = join(userHomeFromEnv(env), ".gemini");
-    const scopedConfigDir = join(scopedHome, ".gemini");
-    for (const fileName of [
-      "gemini-credentials.json",
-      "google_accounts.json",
-      "google_account_id",
-      "oauth_creds.json",
-      "mcp-oauth-tokens-v2.json",
-      "settings.json",
-    ]) {
-      bridgeCredentialFileIfMissing(join(globalHome, fileName), join(scopedConfigDir, fileName));
-    }
-    if (
-      !env.GEMINI_API_KEY?.trim()
-      && !env.GEMINI_FORCE_FILE_STORAGE?.trim()
-      && existsSync(join(globalHome, "gemini-credentials.json"))
-    ) {
-      env.GEMINI_FORCE_FILE_STORAGE = "true";
-    }
-    writeGeminiMemorySafetySettings(scopedHome);
-    return;
-  }
-
   if (type === "codex") {
     const scopedHome = env.CODEX_HOME?.trim();
     if (!scopedHome) return;
@@ -365,15 +291,6 @@ function readClaudeCredentialsFileAccessToken(env: EnvLike) {
 function applyProjectScopedCliStorage(type: string, cwd: string, env: EnvLike, options: { bridgeCredentials?: boolean } = {}) {
   const cliHome = join(cwd, ".omniharness", "cli-home");
   let shouldBridgeCredentials = false;
-  if (type === "gemini") {
-    if (!env.GEMINI_CLI_HOME?.trim()) {
-      env.GEMINI_CLI_HOME = join(cliHome, "gemini");
-      shouldBridgeCredentials = true;
-    }
-    // Trust workspace folder to bypass interactive trust dialog and avoid:
-    // "Cannot enable privileged approval modes in an untrusted folder"
-    env.GEMINI_CLI_TRUST_WORKSPACE = "true";
-  }
   if (type === "codex") {
     const codexHome = join(cliHome, "codex", "home");
     if (!env.CODEX_HOME?.trim()) {
@@ -941,14 +858,12 @@ function normalizeAgentStartupError(input: { type: string; command: string; erro
 function getTypeBaseUrl(type: string, env: EnvLike) {
   if (type === "codex") return env.OPENAI_BASE_URL || "https://api.openai.com/v1";
   if (type === "claude") return env.ANTHROPIC_BASE_URL || "https://api.anthropic.com";
-  if (type === "gemini") return env.GOOGLE_GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
   return null;
 }
 
 function getApiKeyValue(type: string, env: EnvLike) {
   if (type === "codex") return env.OPENAI_API_KEY?.trim() || null;
   if (type === "claude") return env.ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_AUTH_TOKEN?.trim() || null;
-  if (type === "gemini") return env.GEMINI_API_KEY?.trim() || null;
   return null;
 }
 
@@ -1557,6 +1472,7 @@ export class AgentRuntimeManager {
   }
 
   async startAgent(input: StartAgentInput) {
+    refuseRetiredWorker(input.type ?? "", "start", { workerId: input.name?.trim() || "pending-agent" });
     const accountId = input.accountId?.trim() || null;
     if (this.workerPool.isAccountFenced(accountId)) {
       throw new RuntimeHttpError(409, `Account ${accountId} is quiesced for a lifecycle operation.`);
@@ -1640,9 +1556,6 @@ export class AgentRuntimeManager {
       throw new RuntimeHttpError(400, "additionalDirectories must contain absolute paths.");
     }
     let resumeSessionId = input.resumeSessionId?.trim() || null;
-    if (type === "gemini" && resumeSessionId) {
-      resumeSessionId = await resolveFullGeminiUuid(resumeSessionId, cwd);
-    }
 
     const existing = this.agents.get(name);
     if (existing) {
@@ -1673,6 +1586,8 @@ export class AgentRuntimeManager {
     let defaultArgs: string[] = [];
     if (type === "opencode") {
       defaultArgs = ["acp"];
+    } else if (type === "antigravity") {
+      defaultArgs = buildAntigravityArgs();
     } else if (type === "codex") {
       defaultArgs = buildCodexConfigArgs({
         model: requestedModel,
@@ -1737,11 +1652,11 @@ export class AgentRuntimeManager {
     const defaultCommand = input.command || configuredAgent?.command || type;
     const defaultArgsList = requestedArgs || configuredArgs || defaultArgs;
     const useClaudeDefault = type === "claude" && !input.command && !configuredAgent?.command && !requestedArgs && !configuredArgs;
-    const useGeminiDefault = type === "gemini" && !input.command && !configuredAgent?.command && !requestedArgs && !configuredArgs;
     const useOpencodeDefault = type === "opencode" && !input.command && !configuredAgent?.command && !requestedArgs && !configuredArgs;
+    const useAntigravityDefault = type === "antigravity" && !input.command && !configuredAgent?.command && !requestedArgs && !configuredArgs;
 
     const eligibleForPool =
-      (useGeminiDefault || useClaudeDefault || useCodexFallback || useOpencodeDefault)
+      (useClaudeDefault || useCodexFallback || useOpencodeDefault || useAntigravityDefault)
       && !resumeSessionId
       && skillRoots.length === 0
       && additionalDirectories.length === 0;
@@ -1809,9 +1724,9 @@ export class AgentRuntimeManager {
         ? [{ command: "codex-acp", args: defaultArgsList }]
         : useClaudeDefault
           ? [{ command: "claude-agent-acp", args: [] as string[] }]
-          : useGeminiDefault
-            ? [{ command: "gemini", args: buildGeminiArgs({ model: requestedModel, mode: requestedMode }) }]
-            : [{ command: defaultCommand, args: defaultArgsList }])
+          : useAntigravityDefault
+              ? [{ command: ANTIGRAVITY_COMMAND, args: defaultArgsList }]
+              : [{ command: defaultCommand, args: defaultArgsList }])
         .filter((candidate) => commandExists(candidate.command, finalEnv));
 
       if (candidates.length === 0) {
@@ -1913,12 +1828,26 @@ export class AgentRuntimeManager {
       });
     }
 
+    if (connection && type === "antigravity" && requestedModel) {
+      sessionConfigOptions = await selectAntigravityModel({
+        connection,
+        sessionId,
+        workerId: name,
+        requestedModel,
+        configOptions: sessionConfigOptions,
+      });
+    }
+
     // Explicit selections were already passed to the process through
     // ANTHROPIC_MODEL. Verify the provider's reported value against the model
     // menu before applying effort. A provider alias is acceptable only when
     // its family and version are unambiguous; explicit requests never trigger
     // a post-start menu translation.
-    let pinnedModel: string | null = null;
+    // Antigravity's picker may not use the `model` id, so read back the value
+    // its own option reports instead of the generic lookup below.
+    let pinnedModel: string | null = type === "antigravity"
+      ? asNonEmptyString(findAntigravityModelOption(sessionConfigOptions)?.currentValue)
+      : null;
     const modelConfig = findSessionConfigOption(sessionConfigOptions, "model");
     const modelConfigId = asNonEmptyString(modelConfig?.id);
     if (connection && type === "claude" && !gatewayOverlay && !modelConfigId && requestedModel) {
@@ -2776,7 +2705,7 @@ export class AgentRuntimeManager {
     // promise no one will resolve, and the UI keeps showing the permission
     // warning even though the mode now grants everything automatically. Drain
     // them with the same auto-approve decision a live request would have gotten.
-    const autoApprovedPending = isFullAccessAgentMode(mode)
+    const autoApprovedPending = isFullAccessPermissionMode(mode)
       ? this.autoApproveAllPendingPermissions(record)
       : 0;
     return { ok: true, name: record.name, mode, autoApprovedPending };
@@ -2809,7 +2738,7 @@ export class AgentRuntimeManager {
   }
 
   async doctor(options: { refresh?: boolean } = {}) {
-    const types = ["codex", "claude", "gemini", "opencode"];
+    const types = SUPPORTED_WORKER_TYPES;
     const baseEnv = this.options.env || process.env;
     if (options.refresh) {
       await refreshCachedLoginShellPath(baseEnv);
@@ -2831,6 +2760,7 @@ export class AgentRuntimeManager {
     credentialSource?: "gateway";
     mcpServers?: acp.McpServer[];
   }): Promise<{ ok: true; key: string; size: number; warmed: boolean }> {
+    refuseRetiredWorker(input.type, "prewarm", { workerId: `prewarm:${input.type}` });
     const gatewayOverlay = validateClaudeGatewayRuntimeRequest(input);
     if (!gatewayOverlay) this.applyRuntimeSettings(input.env ?? {}, { emit: false });
     const type = input.type;
@@ -3349,9 +3279,9 @@ export class AgentRuntimeManager {
         ? "codex-acp"
         : type === "claude"
           ? "claude-agent-acp"
-          : type === "gemini"
-            ? "gemini"
-            : "opencode";
+          : type === "antigravity"
+              ? ANTIGRAVITY_COMMAND
+              : "opencode";
     const binary = commandExists(commandHint, env);
     let endpoint: boolean | null = null;
     let message = binary ? undefined : `${commandHint} binary not found on PATH`;

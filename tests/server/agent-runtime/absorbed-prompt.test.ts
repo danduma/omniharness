@@ -110,7 +110,7 @@ async function startFakeAgent(script: string, quietMs: number) {
     } as Record<string, string>,
   });
   managers.push(manager);
-  await manager.startAgent({ type: "gemini", name: "worker", cwd: dir, command, args: [] });
+  await manager.startAgent({ type: "opencode", name: "worker", cwd: dir, command, args: [] });
   return manager;
 }
 

@@ -7,7 +7,7 @@ import { recordExecutionEvent } from "@/server/events/execution-event-store";
 import { createAdHocPlan } from "@/server/runs/ad-hoc-plan";
 import { askAgent, cancelAgent, getAgent, spawnAgent, type AgentRecord } from "@/server/bridge-client";
 import { normalizeConversationMode, type ConversationMode } from "./modes";
-import { normalizeWorkerType, parseAllowedWorkerTypes } from "@/shared/worker-types";
+import { isRetiredWorkerType, normalizeWorkerType, parseAllowedWorkerTypes } from "@/shared/worker-types";
 import { formatErrorMessage, persistRunFailure } from "@/server/runs/failures";
 import { userFacingProviderSessionErrorMessage } from "@/server/workers/session-recovery";
 import { createRunId, RUN_ID_PATTERN } from "@/server/runs/ids";
@@ -46,11 +46,9 @@ import { updateDirectRunStatusFromWorkerOutput } from "./direct-run-status";
 import { isResourceAdmissionError } from "@/server/agent-runtime/resource-admission";
 import {
   globalClaudeConfigDir,
-  isGlobalGeminiSession,
   loadExternalClaudeSession,
   type LoadedExternalClaudeSession,
 } from "@/server/external-sessions/discovery";
-import { homedir } from "os";
 import { join } from "path";
 import { buildDirectWorkerPrompt } from "./direct-worker-prompt";
 import { readInitialGoalObjective, startInitialGoal } from "./initial-goal";
@@ -63,6 +61,7 @@ import { assertWorkspaceNotHandoffFenced } from "@/server/handoff/fence";
 import { hasVerifiedDeadCredentialMarker } from "@/lib/provider-account-failures";
 import { resolveCredentialAuthFailureMessage } from "./credential-auth-failure";
 import { normalizeReasoningEffort } from "@/shared/reasoning-effort";
+import { refuseRetiredWorker } from "@/server/workers/provider-support";
 
 
 function buildInitialWorkerPrompt(command: string) {
@@ -662,13 +661,7 @@ async function startDirectWorkerConversation(args: {
     if (args.externalClaudeSessionId) {
       if (args.workerType === "claude") {
         externalEnv = { ...envParams, CLAUDE_CONFIG_DIR: globalClaudeConfigDir() };
-      } else if (args.workerType === "gemini") {
-        const isGlobal = await isGlobalGeminiSession(args.externalClaudeSessionId);
-        if (isGlobal) {
-          externalEnv = { ...envParams, GEMINI_CLI_HOME: homedir() };
-        } else {
-          externalEnv = { ...envParams, GEMINI_CLI_HOME: join(args.cwd, ".omniharness", "cli-home", "gemini") };
-        }
+
       }
     }
     agent = await spawnAgent({
@@ -830,6 +823,9 @@ export async function createConversation(args: {
     : null;
   const mode: ConversationMode = isExternalClaudeResume ? "direct" : requestedMode;
   const effectivePreferredWorkerType = presetCommand?.workerType ?? args.preferredWorkerType;
+  if (effectivePreferredWorkerType && isRetiredWorkerType(effectivePreferredWorkerType)) {
+    refuseRetiredWorker(effectivePreferredWorkerType, "create", { runId: args.requestedRunId ?? createRunId() });
+  }
   const effectivePreferredWorkerModel = presetCommand?.model ?? args.preferredWorkerModel;
   const effectivePreferredWorkerEffort = presetCommand?.effort ?? args.preferredWorkerEffort;
   const effectivePreferredWorkerAccountId = presetCommand ? presetCommand.accountId : args.preferredWorkerAccountId;

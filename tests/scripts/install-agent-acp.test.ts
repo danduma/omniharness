@@ -162,6 +162,7 @@ exit ${installExit === 18 ? 0 : installExit}
     createFakeBin("claude", binDir);
     createFakeBin("gemini", binDir);
     createFakeBin("opencode", binDir);
+    createFakeBin("agy", binDir);
     createFakeBin("npm", binDir);
     createFakeBin("cargo", binDir);
     createFakeBin("rustup", binDir, `#!/bin/sh
@@ -210,10 +211,12 @@ fi
     expect(result.stdout).toContain("would install the latest official `@agentclientprotocol/codex-acp` and `@openai/codex`");
     expect(result.stdout).toContain("claude: detected");
     expect(result.stdout).toContain("would install `@agentclientprotocol/claude-agent-acp`");
-    expect(result.stdout).toContain("gemini: detected");
-    expect(result.stdout).toContain("native ACP support via `gemini --experimental-acp`");
+    expect(result.stdout).not.toContain("gemini: detected");
+    expect(result.stdout).not.toContain("gemini --experimental-acp");
     expect(result.stdout).toContain("opencode: detected");
     expect(result.stdout).toContain("native ACP support via `opencode acp`");
+    expect(result.stdout).toContain("antigravity: detected");
+    expect(result.stdout).toContain("native ACP support via `agy acp`");
     expect(result.stdout).toContain("Checking agent tool environment");
     expect(result.stdout).toContain("Structured ACP filesystem tools are provided by the runtime");
     expect(result.stdout).toContain("Codex workers also get native Codex argv0 shims");

@@ -1,6 +1,6 @@
 import { errorResponse } from "@/server/api-errors";
 import { requireApiSession } from "@/server/auth/guards";
-import { discoverExternalClaudeSessions, discoverExternalGeminiSessions } from "@/server/external-sessions/discovery";
+import { discoverExternalClaudeSessions } from "@/server/external-sessions/discovery";
 import type { OmniHttpHandler } from "@/runtime/http/registry";
 
 export const handleExternalSessionsRequest: OmniHttpHandler = async (request) => {
@@ -20,10 +20,7 @@ export const handleExternalSessionsRequest: OmniHttpHandler = async (request) =>
       return auth.response;
     }
 
-    const [claudeSessions, geminiSessions] = await Promise.all([
-      discoverExternalClaudeSessions(),
-      discoverExternalGeminiSessions(),
-    ]);
+    const claudeSessions = await discoverExternalClaudeSessions();
 
     return Response.json({
       sessions: claudeSessions.map((s) => ({
@@ -34,10 +31,7 @@ export const handleExternalSessionsRequest: OmniHttpHandler = async (request) =>
         ...s,
         lastModified: s.lastModified.toISOString(),
       })),
-      gemini: geminiSessions.map((s) => ({
-        ...s,
-        lastModified: s.lastModified.toISOString(),
-      })),
+      gemini: [], // Compatibility for older clients; this CLI is retired.
     });
   } catch (error: unknown) {
     return errorResponse(error, {

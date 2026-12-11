@@ -3,8 +3,9 @@ import { existsSync } from "fs";
 import { homedir } from "os";
 import { dirname, join } from "path";
 import { withManagedPath } from "@/server/agent-runtime/tool-env";
+import { t } from "@/lib/i18n-core";
 import { isCredentialProfileConfigured } from "@/server/agent-runtime/external-credentials";
-import { SUPPORTED_WORKER_TYPES, type SupportedWorkerType, normalizeWorkerType } from "@/shared/worker-types";
+import { DEFAULT_WORKER_TYPES, SUPPORTED_WORKER_TYPES, type SupportedWorkerType, normalizeWorkerType } from "@/shared/worker-types";
 
 type EnvLike = Record<string, string | undefined>;
 export type WorkerCommandRunner = typeof execFileSync;
@@ -13,12 +14,12 @@ export type WorkerCommandResolver = (command: string, env: EnvLike) => string | 
 const WORKER_BINARY_COMMANDS: Record<SupportedWorkerType, string> = {
   codex: "codex-acp",
   claude: "claude-agent-acp",
-  gemini: "gemini",
   opencode: "opencode",
+  antigravity: "agy",
 };
 
 export type WorkerAuthenticationStatus = "authenticated" | "not_authenticated" | "unknown" | "not_applicable";
-export type WorkerAuthenticationMethod = "api_key" | "session_file" | "status_command" | "credential_profile" | "missing" | "unknown" | "not_applicable";
+export type WorkerAuthenticationMethod = "api_key" | "session_file" | "status_command" | "credential_profile" | "keyring" | "missing" | "unknown" | "not_applicable";
 export type WorkerAuthenticationInfo = {
   status: WorkerAuthenticationStatus;
   method: WorkerAuthenticationMethod;
@@ -59,6 +60,23 @@ function claudeKeychainCredentialsExist(env: EnvLike) {
     });
     return true;
   } catch {
+    return false;
+  }
+}
+
+function antigravityKeychainCredentialsExist(homeDir: string) {
+  try {
+    // agy shares this item with the desktop app. Explicitly name the login
+    // Keychain: headless runners can have a different Keychain search list.
+    // No -w/-g: inspect metadata only, never retrieve the credential itself.
+    // Like Claude's native lookup, this bypasses the catalog's CLI-probe runner.
+    const metadata = String(execFileSync("security", [
+      "find-generic-password", "-s", "gemini", "-a", "antigravity",
+      join(homeDir, "Library", "Keychains", "login.keychain-db"),
+    ], { encoding: "utf8", timeout: 1_500, maxBuffer: 16 * 1024, stdio: ["ignore", "pipe", "pipe"] }));
+    return /"acct"<blob>="antigravity"/.test(metadata) && /"svce"<blob>="gemini"/.test(metadata);
+  } catch {
+    // Missing or inaccessible metadata cannot prove that the user is signed out.
     return false;
   }
 }
@@ -106,11 +124,10 @@ function workerHasApiKey(type: SupportedWorkerType) {
       // Claude Code may already be authenticated locally, so avoid
       // blocking worker startup on duplicated env vars.
       return true;
-    case "gemini":
-      // Gemini CLI may already be authenticated locally, so avoid
-      // blocking worker startup on duplicated env vars.
-      return true;
     case "opencode":
+      return true;
+    case "antigravity":
+      // Antigravity keeps its Google sign-in in the OS keyring.
       return true;
   }
 }
@@ -420,38 +437,6 @@ export function getWorkerAuthenticationInfo(type: string, options: WorkerAuthent
     };
   }
 
-  if (supportedType === "gemini") {
-    if (hasEnvValue(env, ["GEMINI_API_KEY", "GOOGLE_API_KEY"])) {
-      return {
-        status: "authenticated",
-        method: "api_key",
-        message: "Gemini can use API credentials from the OmniHarness runtime environment.",
-        setupCommand: "gemini",
-      };
-    }
-
-    if (anyFileExists([
-      join(homeDir, ".gemini", "gemini-credentials.json"),
-      join(homeDir, ".gemini", "oauth_creds.json"),
-      join(homeDir, ".gemini", "google_account_id"),
-      join(homeDir, ".gemini", "google_accounts.json"),
-    ], fileExists)) {
-      return {
-        status: "authenticated",
-        method: "session_file",
-        message: "Gemini login state was detected.",
-        setupCommand: "gemini",
-      };
-    }
-
-    return {
-      status: "not_authenticated",
-      method: "missing",
-      message: "Gemini CLI is not logged in. Run `gemini` and complete sign-in.",
-      setupCommand: "gemini",
-    };
-  }
-
   if (supportedType === "opencode") {
     if (hasEnvValue(env, ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"])) {
       return {
@@ -479,6 +464,38 @@ export function getWorkerAuthenticationInfo(type: string, options: WorkerAuthent
       method: "unknown",
       message: "OpenCode authentication could not be verified automatically. Check providers with `opencode providers list`.",
       setupCommand: "opencode providers login",
+    };
+  }
+
+  if (supportedType === "antigravity") {
+    if (platform === "darwin" && antigravityKeychainCredentialsExist(homeDir)) {
+      return {
+        status: "authenticated",
+        method: "keyring",
+        message: t("settings.agents.auth.antigravitySavedLogin"),
+        setupCommand: "agy login",
+      };
+    }
+    // https://antigravity.google/docs/cli/install: GEMINI_API_KEY (with
+    // `"modelProvider": "gemini"` in settings) or ADC via AGY_ADC_AUTH=true.
+    // GOOGLE_API_KEY is ignored by agy.
+    if (hasEnvValue(env, ["GEMINI_API_KEY"]) || env.AGY_ADC_AUTH?.trim().toLowerCase() === "true") {
+      return {
+        status: "authenticated",
+        method: "api_key",
+        message: t("settings.agents.auth.antigravityEnvironment"),
+        setupCommand: "agy login",
+      };
+    }
+
+    // `agy login --status` can miss the shared Keychain login even while the
+    // interactive CLI successfully authenticates. Neither that false negative
+    // nor a settings file proves sign-out. Let the provider check at startup.
+    return {
+      status: "unknown",
+      method: "keyring",
+      message: t("settings.agents.auth.antigravityDeferred"),
+      setupCommand: "agy login",
     };
   }
 
@@ -559,7 +576,7 @@ export function getWorkerInstallationInfo(type: string, options: WorkerDetection
 export function selectSpawnableWorkerType(
   requestedType: string,
   env: EnvLike,
-  allowedTypes: SupportedWorkerType[] = [...SUPPORTED_WORKER_TYPES],
+  allowedTypes: SupportedWorkerType[] = [...DEFAULT_WORKER_TYPES],
   options: Omit<WorkerDetectionOptions, "env"> & { quotaBlocked?: ReadonlySet<SupportedWorkerType> } = {},
 ) {
   const normalizedRequestedType = normalizeWorkerType(requestedType);
@@ -591,6 +608,9 @@ export function selectSpawnableWorkerType(
       fallbackReason: null,
     };
   }
+  const fallbackReason = normalizedAllowedTypes.includes(normalizedRequestedType as SupportedWorkerType)
+    ? requested.reason
+    : `requested worker "${normalizedRequestedType}" is not allowed for this run.`;
 
   for (const candidate of normalizedAllowedTypes) {
     if (candidate === normalizedRequestedType || !normalizedAllowedTypes.includes(candidate)) {
@@ -601,13 +621,13 @@ export function selectSpawnableWorkerType(
       return {
         type: availability.type,
         requestedType: normalizedRequestedType,
-        fallbackReason: requested.reason,
+        fallbackReason,
       };
     }
   }
 
   throw new Error(
-    `No spawnable worker is available. Requested "${requestedType}" failed because ${requested.reason} ` +
+    `No spawnable worker is available. Requested "${requestedType}" failed because ${fallbackReason} ` +
     `Checked allowed workers: ${normalizedAllowedTypes.join(", ")}.`,
   );
 }
@@ -621,7 +641,7 @@ export function selectSpawnableWorkerType(
 export async function selectSpawnableWorkerTypeAsync(
   requestedType: string,
   env: EnvLike,
-  allowedTypes: SupportedWorkerType[] = [...SUPPORTED_WORKER_TYPES],
+  allowedTypes: SupportedWorkerType[] = [...DEFAULT_WORKER_TYPES],
   options: { now?: Date } = {},
 ) {
   const { quotaBlockedTypes } = await import("@/server/quota/type-blocking");

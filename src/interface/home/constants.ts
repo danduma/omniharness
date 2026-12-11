@@ -1,4 +1,5 @@
 import type { ComposerWorkerOption, WorkerModelCatalog, WorkerType } from "./types";
+import { DEFAULT_WORKER_TYPES, WORKER_TYPE_LABELS } from "@/shared/worker-types";
 import {
   GIT_AUTO_COMMIT_MILESTONES_SETTING,
   GIT_PUSH_ON_COMMIT_SETTING,
@@ -91,10 +92,10 @@ export const DEFAULT_SERVER_SETTINGS: Record<string, string> = {
   OMNIHARNESS_CREDENTIAL_COMMAND_ARGS_CODEX: "",
   OMNIHARNESS_CREDENTIAL_COMMAND_CLAUDE: "",
   OMNIHARNESS_CREDENTIAL_COMMAND_ARGS_CLAUDE: "",
-  OMNIHARNESS_CREDENTIAL_COMMAND_GEMINI: "",
-  OMNIHARNESS_CREDENTIAL_COMMAND_ARGS_GEMINI: "",
   OMNIHARNESS_CREDENTIAL_COMMAND_OPENCODE: "",
   OMNIHARNESS_CREDENTIAL_COMMAND_ARGS_OPENCODE: "",
+  OMNIHARNESS_CREDENTIAL_COMMAND_ANTIGRAVITY: "",
+  OMNIHARNESS_CREDENTIAL_COMMAND_ARGS_ANTIGRAVITY: "",
   BUSY_MESSAGE_ACTION: "queue",
   [GIT_AUTO_COMMIT_MILESTONES_SETTING]: "false",
   [GIT_PUSH_ON_COMMIT_SETTING]: "false",
@@ -109,12 +110,9 @@ export const DEFAULT_SERVER_SETTINGS: Record<string, string> = {
   PROJECTS: "[]",
   ...runtimeResourceSettingsToEnv(DEFAULT_RUNTIME_RESOURCE_SETTINGS),
 };
-export const WORKER_OPTIONS: Array<{ value: WorkerType; label: string }> = [
-  { value: "codex", label: "Codex" },
-  { value: "claude", label: "Claude Code" },
-  { value: "gemini", label: "Gemini" },
-  { value: "opencode", label: "OpenCode" },
-] as const;
+export const WORKER_OPTIONS: Array<{ value: WorkerType; label: string }> = DEFAULT_WORKER_TYPES.map((value) => ({
+  value, label: WORKER_TYPE_LABELS[value],
+}));
 export const COMPOSER_WORKER_OPTIONS: Array<{ value: ComposerWorkerOption; label: string }> = [
   { value: "auto", label: "Auto" },
   ...WORKER_OPTIONS,
@@ -144,10 +142,7 @@ export const FALLBACK_WORKER_MODEL_OPTIONS: WorkerModelCatalog = {
     { value: "claude-sonnet-5", label: "Sonnet 5" },
     { value: "claude-haiku-5-5", label: "Haiku 5.5" },
   ],
-  gemini: [
-    { value: "gemini-3", label: "Gemini 3" },
-    { value: "gemini-3.5-flash", label: "Gemini 3.5 Flash" },
-  ],
+  gemini: [], // Preserve the historical record shape without offering models.
   opencode: [
     { value: "openai/gpt-6.2-sol", label: "GPT-6.2 Sol" },
     { value: "openai/gpt-6.1-sol", label: "GPT-6.1 Sol" },
@@ -163,6 +158,11 @@ export const FALLBACK_WORKER_MODEL_OPTIONS: WorkerModelCatalog = {
     { value: "openai/gpt-5.3-codex", label: "GPT-5.3 Codex" },
     { value: "anthropic/claude-sonnet-5-5", label: "Sonnet 5.5" },
     { value: "anthropic/claude-sonnet-5", label: "Sonnet 5" },
+  ],
+  antigravity: [
+    { value: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (xhigh)" },
+    { value: "gemini-4-hydrogen-medium", label: "Gemini 4 Hydrogen (medium)" },
+    { value: "gemini-pro-orchestrator", label: "Gemini Pro Orchestrator" },
   ],
 };
 export const EFFORT_OPTIONS = ["Low", "Medium", "High", "Extra High", "Max"];

@@ -12,7 +12,7 @@ import { getWorkerModelOptions } from "@/interface/home/utils";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import type { AccountRecord, WorkerModelCatalog } from "@/shared/home-types";
-import { SUPPORTED_WORKER_TYPES, WORKER_TYPE_LABELS, type SupportedWorkerType } from "@/shared/worker-types";
+import { DEFAULT_WORKER_TYPES, WORKER_TYPE_LABELS, type SupportedWorkerType } from "@/shared/worker-types";
 
 type CrossCliHandoffDialogProps = {
   onCompleted(runId: string): void;
@@ -29,7 +29,7 @@ export function CrossCliHandoffDialog({ onCompleted, workerModels, accounts, the
   const busy = state.preparing || state.launching || state.revising;
   const controlsDisabled = busy || Boolean(packet);
   const modelOptions = getWorkerModelOptions(workerModels, state.targetWorkerType);
-  const effortOptions = (state.targetWorkerType === "gemini" ? EFFORT_OPTIONS.filter((effort) => effort === "Medium" || effort === "High") : EFFORT_OPTIONS)
+  const effortOptions = (state.targetWorkerType === "antigravity" ? EFFORT_OPTIONS.filter((effort) => effort === "Medium" || effort === "High") : EFFORT_OPTIONS)
     .map((effort) => ({ value: effort, label: effort }));
   const accountOptions = [
     { value: "", label: t("conversation.composer.account.auto") },
@@ -53,7 +53,7 @@ export function CrossCliHandoffDialog({ onCompleted, workerModels, accounts, the
                 value={state.targetWorkerType}
                 onChange={(value) => handoffManager.setTargetWorkerType(value as SupportedWorkerType)}
                 disabled={controlsDisabled}
-                options={SUPPORTED_WORKER_TYPES.filter((type) => type !== sourceType).map((type) => ({ value: type, label: WORKER_TYPE_LABELS[type] }))}
+                options={DEFAULT_WORKER_TYPES.filter((type) => type !== sourceType).map((type) => ({ value: type, label: WORKER_TYPE_LABELS[type] }))}
                 ariaLabel={t("handoff.dialog.targetCli")}
                 themeMode={themeMode}
                 fullWidth

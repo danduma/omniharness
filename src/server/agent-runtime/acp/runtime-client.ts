@@ -1,7 +1,7 @@
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
-import { isFullAccessAgentMode } from "../gemini";
+import { isFullAccessPermissionMode } from "@/shared/worker-permission-modes";
 import {
   appendBoundedText,
   appendMessageChunk,
@@ -413,7 +413,7 @@ export class RuntimeClient implements acp.Client {
       raw: { ...params, requestId },
     });
     emitNamedEvent({ kind: "acp.interaction_requested", workerId: record.name, interaction: "permission", requestId });
-    if (isFullAccessAgentMode(record.sessionMode) && !isModeSwitchPermission(params)) {
+    if (isFullAccessPermissionMode(record.sessionMode) && !isModeSwitchPermission(params)) {
       const optionId = findAutoApprovePermissionOptionId(params);
       appendPermissionOutcomeEntry(record, requestId, params, "approve", optionId);
       record.updatedAt = nowIso();

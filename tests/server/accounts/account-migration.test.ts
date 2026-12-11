@@ -364,16 +364,14 @@ describe("account inventory migration", () => {
     // profile there must show up as an account rather than silently applying.
     const defaultDir = join(process.env.OMNIHARNESS_ROOT!, ".omniharness", "credential-profiles");
     mkdirSync(join(defaultDir, "gemini"), { recursive: true });
+    mkdirSync(join(defaultDir, "antigravity"), { recursive: true });
     await setting("OMNIHARNESS_CREDENTIAL_PROFILES_DIR", "");
 
     try {
       await runAccountInventoryMigration({ now });
 
-      expect(await db.select().from(accounts).where(eq(accounts.id, "credential-profile-gemini")).get()).toMatchObject({
-        cliType: "gemini",
-        authMode: "credential_profile",
-        authRef: "profile:gemini",
-      });
+      expect(await db.select().from(accounts).where(eq(accounts.id, "credential-profile-gemini")).get()).toBeUndefined();
+      expect(await db.select().from(accounts).where(eq(accounts.id, "credential-profile-antigravity")).get()).toMatchObject({ cliType: "antigravity", authMode: "credential_profile" });
     } finally {
       rmSync(defaultDir, { recursive: true, force: true });
     }

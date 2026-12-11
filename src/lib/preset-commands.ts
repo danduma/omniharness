@@ -24,8 +24,8 @@ export const DEFAULT_PRESET_EFFORT: PresetCommandEffort = "medium";
 export const DEFAULT_PRESET_WORKER_MODELS: Record<SupportedWorkerType, string> = {
   codex: "gpt-5.6-sol",
   claude: "claude-sonnet-5",
-  gemini: "gemini-3.5-flash",
   opencode: "openai/gpt-5.6-sol",
+  antigravity: "gemini-4-neon-xhigh",
 };
 
 export type PresetCommand = {

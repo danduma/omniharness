@@ -47,8 +47,10 @@ function targetHash(target: HandoffTargetSelection): string {
 const HANDOFF_EFFORTS: Record<HandoffTargetSelection["workerType"], ReadonlySet<string>> = {
   codex: new Set(["none", "minimal", "low", "medium", "high", "extra high", "extra-high", "xhigh", "max", "ultra"]),
   claude: new Set(["low", "medium", "high", "extra high", "extra-high", "xhigh", "max"]),
-  gemini: new Set(["medium", "high"]),
   opencode: new Set(["low", "medium", "high", "extra high", "extra-high", "xhigh", "max", "ultra"]),
+  // Antigravity puts the thinking level in the model slug (e.g.
+  // `gemini-4-neon-xhigh`), so effort is not a separate launch setting.
+  antigravity: new Set(["medium", "high"]),
 };
 const CLAUDE_MODEL_ALIASES = new Set(["default", "opus", "sonnet", "haiku", "fable"]);
 

@@ -4,6 +4,7 @@ import { formatHumanDuration } from "@/lib/conversation-workers";
 import { isTerminalRunStatus } from "@/lib/run-status";
 import { getLatestUnresolvedWorkerStuckEvent } from "@/lib/worker-stuck-events";
 import { normalizeReasoningEffort } from "@/shared/reasoning-effort";
+import { SUPPORTED_WORKER_TYPES, type SupportedWorkerType } from "@/shared/worker-types";
 import { DEFAULT_COMPOSER_EFFORT, EFFORT_OPTIONS, RUN_PATH_PATTERN, WORKER_OPTIONS, FALLBACK_WORKER_MODEL_OPTIONS } from "./constants";
 import type { AgentSnapshot, EventStreamState, ExecutionEventRecord, MessageRecord, PlanRecord, QueuedConversationMessageRecord, RunRecord, WorkerModelCatalog, WorkerType } from "./types";
 
@@ -871,7 +872,9 @@ export function parseWorkerType(value: string | null | undefined): WorkerType | 
   }
 
   const normalized = value.trim().toLowerCase();
-  return WORKER_OPTIONS.some((option) => option.value === normalized) ? normalized as WorkerType : null;
+  // Decode historical records without making the retired CLI selectable.
+  if (normalized === "gemini") return "gemini";
+  return SUPPORTED_WORKER_TYPES.includes(normalized as SupportedWorkerType) ? normalized as WorkerType : null;
 }
 
 export function parseBooleanSetting(value: string | null | undefined, defaultValue: boolean) {

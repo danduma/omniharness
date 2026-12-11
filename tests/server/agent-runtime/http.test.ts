@@ -2181,204 +2181,23 @@ process.stdout.write(JSON.stringify({
     await fetch(`${baseUrl}/agents/codex-credential-worker`, { method: "DELETE" });
   }, 15_000);
 
-  it("pins Gemini CLI session storage under the project root", async () => {
-    const projectDir = createTempDir("omni-runtime-gemini-home-project-");
-    const binDir = createTempDir("omni-runtime-gemini-home-bin-");
-    const requestLog = join(projectDir, "requests.jsonl");
-    createExecutable(binDir, "gemini", fakeAcpAgentScript);
-    const server = createAgentRuntimeServer({
-      env: {
-        ...process.env,
-        OMNIHARNESS_RUNTIME_DISABLE_LOGIN_PATH: "1",
-        PATH: `${binDir}:${dirname(process.execPath)}:/usr/bin:/bin`,
-      },
-    });
+  it("rejects the retired Gemini CLI without spawning a process or creating CLI storage", async () => {
+    const server = createAgentRuntimeServer();
     const port = await listen(server);
     const baseUrl = `http://127.0.0.1:${port}`;
-
-    const spawnResponse = await fetch(`${baseUrl}/agents`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "gemini",
-        cwd: projectDir,
-        name: "gemini-worker",
-        model: "gemini-3.5-flash",
-        env: { FAKE_ACP_REQUEST_LOG: requestLog },
-      }),
-    });
-
-    expect(spawnResponse.status).toBe(201);
-    const events = readFileSync(requestLog, "utf8").trim().split(/\r?\n/g).map((line) => JSON.parse(line));
-    const initialize = events.find((event) => event.method === "initialize");
-    expect(initialize.argv).toEqual([
-      "--experimental-acp",
-      "--model",
-      "gemini-3.5-flash",
-      "--include-directories",
-      getAppDataPath("attachments"),
-    ]);
-    expect(initialize.selectedCliStorageEnv.GEMINI_CLI_HOME).toBe(join(projectDir, ".omniharness", "cli-home", "gemini"));
-    expect(initialize.selectedCliStorageEnv.GEMINI_CLI_TRUST_WORKSPACE).toBe("true");
-
-    await fetch(`${baseUrl}/agents/gemini-worker`, { method: "DELETE" });
-  }, 15_000);
-
-  it("launches default Gemini full-access workers with Gemini YOLO approval mode", async () => {
-    const projectDir = createTempDir("omni-runtime-gemini-yolo-project-");
-    const binDir = createTempDir("omni-runtime-gemini-yolo-bin-");
+    const projectDir = createTempDir("omni-runtime-retired-gemini-");
     const requestLog = join(projectDir, "requests.jsonl");
-    writeFileSync(join(projectDir, "SKILL.md"), "---\nname: test-skill\n---\n");
-    createExecutable(binDir, "gemini", fakeAcpAgentScript);
-    const server = createAgentRuntimeServer({
-      env: {
-        ...process.env,
-        OMNIHARNESS_RUNTIME_DISABLE_LOGIN_PATH: "1",
-        OMNIHARNESS_RESOURCE_GUARD: "0",
-        PATH: `${binDir}:${dirname(process.execPath)}:/usr/bin:/bin`,
-      },
-    });
-    const port = await listen(server);
-    const baseUrl = `http://127.0.0.1:${port}`;
-
-    const spawnResponse = await fetch(`${baseUrl}/agents`, {
+    const response = await fetch(`${baseUrl}/agents`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "gemini",
-        cwd: projectDir,
-        name: "gemini-yolo-worker",
-        model: "gemini-3.5-flash",
-        mode: "full-access",
-        skillRoots: [projectDir],
-        env: { FAKE_ACP_REQUEST_LOG: requestLog },
-      }),
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "gemini", name: "retired-gemini", cwd: projectDir,
+        command: process.execPath, args: [], env: { FAKE_ACP_REQUEST_LOG: requestLog } }),
     });
-
-    expect(spawnResponse.status).toBe(201);
-    const events = readFileSync(requestLog, "utf8").trim().split(/\r?\n/g).map((line) => JSON.parse(line));
-    const initialize = events.find((event) => event.method === "initialize");
-    expect(initialize.argv).toEqual([
-      "--experimental-acp",
-      "--approval-mode",
-      "yolo",
-      "--model",
-      "gemini-3.5-flash",
-      "--include-directories",
-      getAppDataPath("attachments"),
-    ]);
-
-    await fetch(`${baseUrl}/agents/gemini-yolo-worker`, { method: "DELETE" });
-  }, 15_000);
-
-  it("bridges Gemini credentials into project-scoped CLI storage", async () => {
-    const projectDir = createTempDir("omni-runtime-gemini-credentials-project-");
-    const binDir = createTempDir("omni-runtime-gemini-credentials-bin-");
-    const fakeHome = createTempDir("omni-runtime-gemini-credentials-home-");
-    const globalGeminiHome = join(fakeHome, ".gemini");
-    mkdirSync(globalGeminiHome, { recursive: true });
-    writeFileSync(join(globalGeminiHome, "gemini-credentials.json"), "{\"access_token\":\"global-token\"}\n");
-    writeFileSync(join(globalGeminiHome, "google_accounts.json"), "{\"accounts\":[\"global-account\"]}\n");
-    writeFileSync(join(globalGeminiHome, "google_account_id"), "global-account\n");
-    writeFileSync(join(globalGeminiHome, "settings.json"), "{\"theme\":\"dark\"}\n");
-    const requestLog = join(projectDir, "requests.jsonl");
-    createExecutable(binDir, "gemini", fakeAcpAgentScript);
-    const server = createAgentRuntimeServer({
-      env: {
-        ...process.env,
-        HOME: fakeHome,
-        OMNIHARNESS_RUNTIME_DISABLE_LOGIN_PATH: "1",
-        OMNIHARNESS_RESOURCE_GUARD: "0",
-        PATH: `${binDir}:${dirname(process.execPath)}:/usr/bin:/bin`,
-      },
-    });
-    const port = await listen(server);
-    const baseUrl = `http://127.0.0.1:${port}`;
-
-    const spawnResponse = await fetch(`${baseUrl}/agents`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "gemini",
-        cwd: projectDir,
-        name: "gemini-credential-worker",
-        env: { FAKE_ACP_REQUEST_LOG: requestLog },
-      }),
-    });
-
-    expect(spawnResponse.status).toBe(201);
-    const scopedGeminiConfigDir = join(projectDir, ".omniharness", "cli-home", "gemini", ".gemini");
-    expect(readFileSync(join(scopedGeminiConfigDir, "gemini-credentials.json"), "utf8")).toContain("global-token");
-    expect(readFileSync(join(scopedGeminiConfigDir, "google_accounts.json"), "utf8")).toContain("global-account");
-    expect(readFileSync(join(scopedGeminiConfigDir, "google_account_id"), "utf8")).toContain("global-account");
-    expect(existsSync(join(scopedGeminiConfigDir, "settings.json"))).toBe(true);
-    expect(readFileSync(join(projectDir, ".omniharness", "cli-home", "gemini", "settings.json"), "utf8")).toContain('"autoConfigureMemory": false');
-    expect(readFileSync(join(scopedGeminiConfigDir, "settings.json"), "utf8")).toContain('"autoConfigureMemory": false');
-    const events = readFileSync(requestLog, "utf8").trim().split(/\r?\n/g).map((line) => JSON.parse(line));
-    const initialize = events.find((event) => event.method === "initialize");
-    expect(initialize.selectedCliStorageEnv.GEMINI_FORCE_FILE_STORAGE).toBe("true");
-
-    await fetch(`${baseUrl}/agents/gemini-credential-worker`, { method: "DELETE" });
-  }, 15_000);
-
-  it.each([
-    {
-      type: "claude",
-      binary: "claude-agent-acp",
-      name: "claude-storage-worker",
-      storage: {
-        CLAUDE_CONFIG_DIR: ["claude"],
-      },
-      argv: [],
-    },
-    {
-      type: "opencode",
-      binary: "opencode",
-      name: "opencode-storage-worker",
-      storage: {
-        OPENCODE_CONFIG_DIR: ["opencode", "config"],
-        XDG_CACHE_HOME: ["opencode", "cache"],
-        XDG_DATA_HOME: ["opencode", "data"],
-        XDG_STATE_HOME: ["opencode", "state"],
-      },
-      argv: ["acp"],
-    },
-  ])("pins $type CLI session storage under the project root", async ({ type, binary, name, storage, argv }) => {
-    const projectDir = createTempDir(`omni-runtime-${type}-home-project-`);
-    const binDir = createTempDir(`omni-runtime-${type}-home-bin-`);
-    const requestLog = join(projectDir, "requests.jsonl");
-    createExecutable(binDir, binary, fakeAcpAgentScript);
-    const server = createAgentRuntimeServer({
-      env: {
-        ...process.env,
-        OMNIHARNESS_RUNTIME_DISABLE_LOGIN_PATH: "1",
-        PATH: `${binDir}:${dirname(process.execPath)}:/usr/bin:/bin`,
-      },
-    });
-    const port = await listen(server);
-    const baseUrl = `http://127.0.0.1:${port}`;
-
-    const spawnResponse = await fetch(`${baseUrl}/agents`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type,
-        cwd: projectDir,
-        name,
-        env: { FAKE_ACP_REQUEST_LOG: requestLog },
-      }),
-    });
-
-    expect(spawnResponse.status).toBe(201);
-    const events = readFileSync(requestLog, "utf8").trim().split(/\r?\n/g).map((line) => JSON.parse(line));
-    const initialize = events.find((event) => event.method === "initialize");
-    expect(initialize.argv).toEqual(argv);
-    for (const [key, suffix] of Object.entries(storage)) {
-      expect(initialize.selectedCliStorageEnv[key]).toBe(join(projectDir, ".omniharness", "cli-home", ...suffix));
-    }
-
-    await fetch(`${baseUrl}/agents/${name}`, { method: "DELETE" });
-  }, 15_000);
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("Antigravity");
+    expect(existsSync(requestLog)).toBe(false);
+    expect(existsSync(join(projectDir, ".omniharness", "cli-home", "gemini"))).toBe(false);
+  });
 
   it("bridges OpenCode auth into project-scoped CLI storage", async () => {
     const projectDir = createTempDir("omni-runtime-opencode-credentials-project-");

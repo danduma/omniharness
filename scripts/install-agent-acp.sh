@@ -780,18 +780,21 @@ else
   try_install install_claude_acp "@agentclientprotocol/claude-agent-acp"
 fi
 
-if have_command gemini; then
-  echo "gemini: detected"
-  echo "  -> native ACP support via \`gemini --experimental-acp\`; no separate adapter needed"
-else
-  echo "gemini: not detected"
-fi
+
 
 if have_command opencode; then
   echo "opencode: detected"
   echo "  -> native ACP support via \`opencode acp\`; no separate adapter needed"
 else
   echo "opencode: not detected"
+fi
+
+if have_command agy; then
+  echo "antigravity: detected"
+  echo "  -> native ACP support via \`agy acp\`; no separate adapter needed"
+else
+  echo "antigravity: not detected"
+  echo "  -> install the Antigravity CLI with: curl -fsSL https://antigravity.google/cli/install.sh | bash"
 fi
 
 echo ""

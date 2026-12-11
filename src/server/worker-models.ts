@@ -11,6 +11,7 @@ import {
   withManagedPath,
   type EnvLike,
 } from "@/server/agent-runtime/tool-env";
+import { ANTIGRAVITY_COMMAND, parseAntigravityModels } from "@/server/agent-runtime/antigravity";
 
 const execFileAsync = promisify(execFile);
 
@@ -20,7 +21,7 @@ export type WorkerModelOption = {
   source?: "gateway";
 };
 
-export type WorkerModelCatalog = Record<SupportedWorkerType, WorkerModelOption[]>;
+export type WorkerModelCatalog = Record<SupportedWorkerType | "gemini", WorkerModelOption[]>;
 
 type RunCommand = (command: string, args: string[]) => Promise<string>;
 type LoadCachedCatalog = () => Promise<Partial<WorkerModelCatalog> | null>;
@@ -61,10 +62,7 @@ const HARDCODED_WORKER_MODELS: WorkerModelCatalog = {
     { value: "claude-sonnet-5", label: "Sonnet 5" },
     { value: "claude-haiku-5-5", label: "Haiku 5.5" },
   ],
-  gemini: [
-    { value: "gemini-3", label: "Gemini 3" },
-    { value: "gemini-3.5-flash", label: "Gemini 3.5 Flash" },
-  ],
+  gemini: [], // Historical catalog key; the CLI is no longer supported.
   opencode: [
     { value: "openai/gpt-6.2-sol", label: "GPT-6.2 Sol" },
     { value: "openai/gpt-6.1-sol", label: "GPT-6.1 Sol" },
@@ -81,10 +79,16 @@ const HARDCODED_WORKER_MODELS: WorkerModelCatalog = {
     { value: "anthropic/claude-sonnet-5-5", label: "Sonnet 5.5" },
     { value: "anthropic/claude-sonnet-5", label: "Sonnet 5" },
   ],
+  // Slugs documented at https://antigravity.google/docs/models. The account's
+  // real list comes from `agy models` once the CLI is installed.
+  antigravity: [
+    { value: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (xhigh)" },
+    { value: "gemini-4-hydrogen-medium", label: "Gemini 4 Hydrogen (medium)" },
+    { value: "gemini-pro-orchestrator", label: "Gemini Pro Orchestrator" },
+  ],
 };
 
 const DEPRECATED_WORKER_MODELS: Partial<Record<SupportedWorkerType, Set<string>>> = {
-  gemini: new Set(["gemini-3.5-flash"]),
   codex: new Set(["gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"]),
   // Claude models are not discovered from a CLI, so a catalog cache written
   // before these were retired is the only way they can come back.
@@ -142,6 +146,7 @@ function buildHardcodedCatalog(): WorkerModelCatalog {
     claude: [...HARDCODED_WORKER_MODELS.claude],
     gemini: [...HARDCODED_WORKER_MODELS.gemini],
     opencode: [...HARDCODED_WORKER_MODELS.opencode],
+    antigravity: [...HARDCODED_WORKER_MODELS.antigravity],
   };
 }
 
@@ -158,12 +163,15 @@ export function mergeClaudeGatewayModelsIntoCatalog(
     label: model.label,
     source: "gateway" as const,
   }));
+  // A catalog from an older runner may predate a worker type, so copy each
+  // list defensively instead of assuming every key is present.
   return {
     ...catalog,
-    codex: [...catalog.codex],
-    claude: mergeModelOptions(catalog.claude, gatewayModels),
-    gemini: [...catalog.gemini],
-    opencode: [...catalog.opencode],
+    codex: [...(catalog.codex ?? [])],
+    claude: mergeModelOptions(catalog.claude ?? [], gatewayModels),
+    gemini: [],
+    opencode: [...(catalog.opencode ?? [])],
+    antigravity: [...(catalog.antigravity ?? [])],
   };
 }
 
@@ -173,7 +181,7 @@ function normalizeCachedCatalog(catalog: Partial<WorkerModelCatalog> | null | un
   }
 
   const normalized: Partial<WorkerModelCatalog> = {};
-  for (const type of Object.keys(HARDCODED_WORKER_MODELS) as SupportedWorkerType[]) {
+  for (const type of Object.keys(HARDCODED_WORKER_MODELS).filter((type) => type !== "gemini") as SupportedWorkerType[]) {
     const models = catalog[type];
     if (!Array.isArray(models)) {
       continue;
@@ -214,7 +222,7 @@ function mergeCatalogWithCache(cachedCatalog: Partial<WorkerModelCatalog> | null
     return catalog;
   }
 
-  for (const type of Object.keys(HARDCODED_WORKER_MODELS) as SupportedWorkerType[]) {
+  for (const type of Object.keys(HARDCODED_WORKER_MODELS).filter((type) => type !== "gemini") as SupportedWorkerType[]) {
     catalog[type] = mergeModelOptions(catalog[type], normalizedCache[type] ?? []);
   }
 
@@ -329,9 +337,10 @@ export class WorkerModelCatalogManager {
 
   private async buildFreshCatalog() {
     const baseCatalog = mergeCatalogWithCache(await this.loadCacheOnce());
-    const [codexResult, openCodeResult] = await Promise.allSettled([
+    const [codexResult, openCodeResult, antigravityResult] = await Promise.allSettled([
       this.runCommand("codex", ["debug", "models"]).then(parseCodexModels),
       this.discoverOpenCodeModels(),
+      this.runCommand(ANTIGRAVITY_COMMAND, ["models"]).then(parseAntigravityModels),
     ]);
 
     if (codexResult.status === "fulfilled") {
@@ -353,6 +362,16 @@ export class WorkerModelCatalogManager {
         workerType: "opencode",
         message: t("settings.agents.openCodeModelDiscoveryFailed"),
       });
+    }
+
+    if (antigravityResult.status === "fulfilled" && antigravityResult.value.length > 0) {
+      // The CLI's list is authoritative for the signed-in account, so it leads.
+      baseCatalog.antigravity = mergeModelOptions(antigravityResult.value, HARDCODED_WORKER_MODELS.antigravity);
+      emitNamedEvent({ kind: "worker.models_discovered", workerType: "antigravity", count: antigravityResult.value.length });
+    } else {
+      // Not surfaced as a toast: most installs do not have `agy`, and the
+      // documented fallback list stays usable.
+      emitNamedEvent({ kind: "worker.models_discovery_failed", workerType: "antigravity" });
     }
 
     return baseCatalog;

@@ -5,6 +5,7 @@ import type { WorkerAvailability } from "@/interface/home/types";
 import { cn } from "@/lib/utils";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { getWorkerAvailabilityMessage, getWorkerSetupCommand } from "@/components/settings/worker-availability-copy";
+export { hasPendingCliSetup } from "@/components/settings/worker-availability-copy";
 
 function getTone(worker: WorkerAvailability) {
   if (worker.availability.status === "ok" && worker.authentication?.status !== "not_authenticated") {
@@ -27,14 +28,6 @@ function getLabelKey(worker: WorkerAvailability) {
   return "settings.agents.onboarding.check";
 }
 
-export function hasPendingCliSetup(workers: WorkerAvailability[]): boolean {
-  return workers.some((worker) => (
-    worker.availability.status !== "ok"
-    || worker.authentication?.status === "not_authenticated"
-    || worker.authentication?.status === "unknown"
-  ));
-}
-
 interface OnboardingSetupDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -53,6 +46,7 @@ export function OnboardingSetupDialog({
   onOpenAgentSettings,
 }: OnboardingSetupDialogProps) {
   useI18nSnapshot();
+  const activeWorkers = workers.filter((worker) => worker.type !== "gemini");
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -63,11 +57,11 @@ export function OnboardingSetupDialog({
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-          {workers.length === 0 ? (
+          {activeWorkers.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("settings.agents.onboarding.statusUnknown")}</p>
           ) : (
             <div className="grid gap-2 sm:grid-cols-2">
-              {workers.map((worker) => {
+              {activeWorkers.map((worker) => {
                 const tone = getTone(worker);
                 const isReady = tone === "ready";
                 const command = getWorkerSetupCommand(worker);

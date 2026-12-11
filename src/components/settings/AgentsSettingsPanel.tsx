@@ -80,7 +80,7 @@ export function AgentsSettingsPanel({
     .map((option) => ({ value: option.value, label: option.label }));
   const orderedWorkers = [
     ...configuredAllowedWorkerTypes.flatMap((type) => settingsWorkers.find((worker) => worker.type === type) ?? []),
-    ...settingsWorkers.filter((worker) => !configuredAllowedWorkerSet.has(worker.type)),
+    ...settingsWorkers.filter((worker) => worker.type !== "gemini" && !configuredAllowedWorkerSet.has(worker.type)),
   ];
   const accountsByWorkerType = new Map<string, AccountRecord[]>();
   for (const account of accounts) {
@@ -132,7 +132,7 @@ export function AgentsSettingsPanel({
 
   const workerProvider = (workerType: WorkerType) => {
     if (workerType === "claude") return "anthropic";
-    if (workerType === "gemini") return "google";
+    if (workerType === "antigravity") return "google";
     if (workerType === "opencode") return "opencode";
     return "openai";
   };
@@ -278,7 +278,7 @@ export function AgentsSettingsPanel({
                   const modelOptions = workerModels?.[worker.type] ?? [];
                   const workerAccounts = accountsByWorkerType.get(worker.type) ?? [];
           const hasLocalAccount = workerAccounts.some((account) => account.authMode === "local_session");
-          const availabilityMessage = isAvailable ? null : getWorkerAvailabilityMessage(worker);
+          const availabilityMessage = getWorkerAvailabilityMessage(worker);
           const availabilityTone =
             worker.availability.status === "ok"
               ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
@@ -311,7 +311,7 @@ export function AgentsSettingsPanel({
                       </span>
                     ) : null}
                     <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em]", availabilityTone)}>
-                      {worker.availability.status}
+                      {t(`settings.agents.availability.${worker.availability.status}`)}
                     </span>
                   </div>
                   {availabilityMessage ? (

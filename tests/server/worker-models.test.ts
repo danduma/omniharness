@@ -118,9 +118,24 @@ describe("worker model catalog", () => {
       "openai/gpt-5.5",
       "anthropic/claude-sonnet-4",
     ]));
-    expect(catalog.gemini).toEqual([
-      { value: "gemini-3", label: "Gemini 3" },
-      { value: "gemini-3.5-flash", label: "Gemini 3.5 Flash" },
+    expect(catalog.gemini).toEqual([]);
+  });
+
+  it("lists the signed-in account's Antigravity models first and keeps the documented fallbacks", async () => {
+    const catalog = await buildWorkerModelCatalog({
+      runCommand: async (command, args) => {
+        if (command === "agy" && args.join(" ") === "models") {
+          return "gemini-3.1-pro\ngemini-4-neon-xhigh\n";
+        }
+        throw new Error(`unexpected ${command}`);
+      },
+    });
+
+    expect(catalog.antigravity.map((model) => model.value)).toEqual([
+      "gemini-3.1-pro",
+      "gemini-4-neon-xhigh",
+      "gemini-4-hydrogen-medium",
+      "gemini-pro-orchestrator",
     ]);
   });
 
@@ -376,9 +391,6 @@ describe("worker model catalog", () => {
 
     const snapshot = await manager.getCatalogSnapshot();
 
-    expect(snapshot.catalog.gemini).toEqual([
-      { value: "gemini-3", label: "Gemini 3" },
-      { value: "gemini-3.5-flash", label: "Gemini 3.5 Flash" },
-    ]);
+    expect(snapshot.catalog.gemini).toEqual([]);
   });
 });

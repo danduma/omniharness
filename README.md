@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>All your coding agents in one window.</strong><br />
-  Claude Code, Codex, Gemini and OpenCode, on every machine you work on, with files, a terminal and previews next to each conversation.
+  Claude Code, Codex, Gemini, OpenCode and Antigravity, on every machine you work on, with files, a terminal and previews next to each conversation.
 </p>
 
 <p align="center">
@@ -52,7 +52,7 @@ It uses the CLI logins and subscriptions you already have. No API keys needed.
 
 ### One place for every agent and machine
 
-- Claude Code, Codex, Gemini CLI and OpenCode, all driven over the
+- Claude Code, Codex, Gemini CLI, OpenCode and Google Antigravity, all driven over the
   [Agent Client Protocol](https://agentclientprotocol.com/).
 - Any number of machines. Each runs its own runner; the app stays connected to
   all of them, tags every session with its machine, and switches without
@@ -148,6 +148,7 @@ automation separately checks new Codex/model metadata against OmniHarness.
   - Claude (`claude-agent-acp` and its bundled SDK installed by the launcher)
   - Gemini CLI with native ACP mode
   - OpenCode with native ACP mode
+  - Google Antigravity CLI (`agy`) with native ACP mode (`agy acp`)
 
 Start the runner directly with `pnpm runner`. Use `--no-static` for a supported
 API-only deployment, or `--static-dir <path>` for an explicit interface
@@ -178,7 +179,7 @@ remote one:
 ```bash
 ./omni -w codex "inspect the current repo state"
 ./omni -w claude --cwd ~/code/app "fix the flaky auth test"
-./omni --runner https://my-mac.tailnet.ts.net -w gemini "summarise open TODOs"
+./omni --runner https://my-mac.tailnet.ts.net -w antigravity "summarise open TODOs"
 ```
 
 The CLI watches the created conversation and prints messages, events and worker

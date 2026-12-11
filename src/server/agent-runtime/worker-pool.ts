@@ -1,5 +1,5 @@
 /**
- * Pre-warmed ACP worker connections (gemini, codex, claude, opencode). The
+ * Pre-warmed ACP worker connections (codex, claude, opencode, antigravity). The
  * pool keeps a small number of child processes per (type, cwd, model, mode,
  * mcp, skills, env-fingerprint) tuple that have already completed `initialize`
  * and `newSession`, so a worker spawn for a matching tuple can hand off in a
@@ -58,6 +58,7 @@ export function computeEnvFingerprint(env: NodeJS.ProcessEnv): string {
       k.startsWith("CLAUDE_") ||
       k.startsWith("CODEX_") ||
       k.startsWith("OPENCODE_") ||
+      k.startsWith("AGY_") ||
       k.startsWith("XDG_") ||
       k.includes("API_KEY") ||
       k === "PATH" ||

@@ -8,11 +8,11 @@
 import { AgentRuntimeManager } from "@/server/agent-runtime/manager";
 import { execFileSync } from "child_process";
 
-type WorkerType = "codex" | "claude" | "gemini" | "opencode";
+type WorkerType = "codex" | "claude" | "antigravity" | "opencode";
 const DEFAULT_COMMANDS: Record<WorkerType, string> = {
   codex: "codex-acp",
   claude: "claude-agent-acp",
-  gemini: "gemini",
+  antigravity: "agy",
   opencode: "opencode",
 };
 

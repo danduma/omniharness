@@ -235,11 +235,11 @@ export type ProjectDirectoryResponse = {
   directory: string;
   entries: Array<{ name: string; path: string; kind: "directory" | "file" | "unavailable" }>;
 };
-export type WorkerType = "codex" | "claude" | "gemini" | "opencode";
+export type WorkerType = "codex" | "claude" | "gemini" | "opencode" | "antigravity";
 export type ComposerWorkerOption = WorkerType | "auto";
 export type WorkerAuthentication = {
   status: "authenticated" | "not_authenticated" | "unknown" | "not_applicable";
-  method: "api_key" | "session_file" | "status_command" | "missing" | "unknown" | "not_applicable";
+  method: "api_key" | "session_file" | "status_command" | "credential_profile" | "keyring" | "missing" | "unknown" | "not_applicable";
   message: string;
   setupCommand: string | null;
 };

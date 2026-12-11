@@ -40,8 +40,6 @@ function isolatedHomeEnv(account: AccountRow): Record<string, string> {
       };
     case "claude":
       return { CLAUDE_CONFIG_DIR: resolveClaudeConfigDir(account.id) };
-    case "gemini":
-      return { GEMINI_CLI_HOME: join(root, "home") };
     case "opencode":
       return {
         OPENCODE_CONFIG_DIR: join(root, "config"),

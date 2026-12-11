@@ -81,7 +81,7 @@ describe("provider-started turns", () => {
       } as Record<string, string>,
     });
     try {
-      await manager.startAgent({ type: "gemini", name: "goal-worker", cwd: dir, command, args: [] });
+      await manager.startAgent({ type: "opencode", name: "goal-worker", cwd: dir, command, args: [] });
 
       const result = await manager.askAgent("goal-worker", "Continue the goal");
 

@@ -82,7 +82,7 @@ async function sleep(ms: number) {
 async function startAgent(manager: AgentRuntimeManager, dir: string, name: string) {
   const command = createExecutable(dir, `acp-${name}.js`, minimalAcpScript);
   return manager.startAgent({
-    type: "gemini",
+    type: "opencode",
     name,
     cwd: dir,
     command,
@@ -265,7 +265,7 @@ describe("AgentRuntimeManager idle-agent sweep", () => {
       },
     });
     try {
-      await manager.startAgent({ type: "gemini", name: "armed-wake", cwd: dir, command, args: [] });
+      await manager.startAgent({ type: "opencode", name: "armed-wake", cwd: dir, command, args: [] });
       const record = manager.agents.get("armed-wake")!;
       await vi.waitFor(() => expect(record.armedWakeAt).toBeGreaterThan(Date.now() + 25 * 60_000));
       record.state = "idle";
@@ -379,7 +379,7 @@ describe("MemoryTracer", () => {
       expect(kinds.has("exit")).toBe(true);
 
       const spawn = lines.find((line) => line.kind === "spawn");
-      expect(spawn.type).toBe("gemini");
+      expect(spawn.type).toBe("opencode");
       expect(spawn.purpose).toBe("run");
       expect(typeof spawn.pid).toBe("number");
 
@@ -396,7 +396,7 @@ describe("AgentRuntimeManager resource admission", () => {
   it("refuses to spawn a worker when memory headroom is below the stability margin", async () => {
     const dir = createTempDir("omni-resource-guard-");
     const requestLog = join(dir, "requests.jsonl");
-    createExecutable(dir, "gemini", minimalAcpScript);
+    createExecutable(dir, "opencode", minimalAcpScript);
     const manager = new AgentRuntimeManager({
       env: {
         ...process.env,
@@ -459,7 +459,7 @@ describe("AgentRuntimeManager resource admission", () => {
 
   it("allows a spawn when memory is above the configured stability margin", async () => {
     const dir = createTempDir("omni-resource-allow-margin-");
-    createExecutable(dir, "gemini", minimalAcpScript);
+    createExecutable(dir, "opencode", minimalAcpScript);
     const manager = new AgentRuntimeManager({
       env: {
         ...process.env,
@@ -527,7 +527,7 @@ describe("AgentRuntimeManager resource admission", () => {
 
   it("reserves estimated memory while parallel worker spawns are in flight", async () => {
     const dir = createTempDir("omni-resource-reserve-");
-    createExecutable(dir, "gemini", minimalAcpScript);
+    createExecutable(dir, "opencode", minimalAcpScript);
     const manager = new AgentRuntimeManager({
       env: {
         ...process.env,
@@ -568,7 +568,7 @@ describe("AgentRuntimeManager resource admission", () => {
 
   it("evicts prewarm workers under critical pressure without killing active workers", async () => {
     const dir = createTempDir("omni-resource-watch-");
-    createExecutable(dir, "gemini", minimalAcpScript);
+    createExecutable(dir, "opencode", minimalAcpScript);
     let pressure = false;
     const manager = new AgentRuntimeManager({
       env: {
@@ -587,7 +587,7 @@ describe("AgentRuntimeManager resource admission", () => {
     try {
       await startAgent(manager, dir, "active-under-pressure");
       manager.agents.get("active-under-pressure")!.state = "working";
-      await manager.prewarmWorker({ type: "gemini", cwd: dir });
+      await manager.prewarmWorker({ type: "opencode", cwd: dir });
       expect((manager as any).workerPool.countAll()).toBe(1);
 
       pressure = true;
@@ -613,7 +613,7 @@ describe("AgentRuntimeManager resource admission", () => {
 
   it("cleans prewarmed workers after a quiet period with no active agents", async () => {
     const dir = createTempDir("omni-resource-idle-cleanup-");
-    createExecutable(dir, "gemini", minimalAcpScript);
+    createExecutable(dir, "opencode", minimalAcpScript);
     const manager = new AgentRuntimeManager({
       env: {
         ...process.env,
@@ -627,7 +627,7 @@ describe("AgentRuntimeManager resource admission", () => {
     } as ConstructorParameters<typeof AgentRuntimeManager>[0]);
 
     try {
-      await manager.prewarmWorker({ type: "gemini", cwd: dir });
+      await manager.prewarmWorker({ type: "opencode", cwd: dir });
       expect((manager as any).workerPool.countAll()).toBe(1);
 
       await sleep(120);

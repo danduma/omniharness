@@ -84,6 +84,7 @@ import { useRuntimeAPIs } from "@/runtime-api/provider";
 import { gitWorkspaceManager } from "./GitWorkspaceManager";
 import { handoffManager } from "./HandoffManager";
 import { normalizeWorkerType, SUPPORTED_WORKER_TYPES, type SupportedWorkerType } from "@/shared/worker-types";
+import { hasPendingCliSetup } from "@/components/settings/worker-availability-copy";
 import { CrossCliHandoffDialog } from "@/components/home/CrossCliHandoffDialog";
 import {
   autoResumeExhaustionManager,
@@ -657,11 +658,7 @@ export function HomeApp({
     } catch {
       return;
     }
-    const needsSetup = catalogWorkers.some((worker) => (
-      worker.availability.status !== "ok"
-      || worker.authentication?.status === "not_authenticated"
-      || worker.authentication?.status === "unknown"
-    ));
+    const needsSetup = hasPendingCliSetup(catalogWorkers);
     if (needsSetup) {
       setShowOnboarding(true);
     }

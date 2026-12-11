@@ -12,20 +12,29 @@ export const FULL_ACCESS_PERMISSION_MODE = "full-access";
  * CLI's own ACP session mode ids, except `full-access`, which maps to the
  * CLI's bypass mode (or, for OpenCode, to OmniHarness auto-approving every
  * permission request because OpenCode has no bypass mode of its own).
+ * Antigravity documents no ACP session modes, so both of its modes are
+ * enforced by OmniHarness (see `RUNTIME_ENFORCED_MODE_WORKERS`).
  */
 export const WORKER_PERMISSION_MODES: Record<SupportedWorkerType, readonly string[]> = {
   claude: [FULL_ACCESS_PERMISSION_MODE, "auto", "acceptEdits", "default", "plan"],
   codex: [FULL_ACCESS_PERMISSION_MODE, "agent", "workspace-write", "read-only"],
-  gemini: [FULL_ACCESS_PERMISSION_MODE, "autoEdit", "default", "plan"],
   opencode: [FULL_ACCESS_PERMISSION_MODE, "build", "plan"],
+  antigravity: [FULL_ACCESS_PERMISSION_MODE, "default"],
 };
 
 const NATIVE_FULL_ACCESS_MODE: Record<SupportedWorkerType, string | null> = {
   claude: "bypassPermissions",
   codex: "agent-full-access",
-  gemini: "yolo",
   opencode: null,
+  antigravity: null,
 };
+
+/**
+ * CLIs whose ACP server documents no session modes (Antigravity). Every mode is
+ * enforced by OmniHarness: `full-access` auto-approves permission requests and
+ * `default` forwards them to the user, so `session/set_mode` is never sent.
+ */
+const RUNTIME_ENFORCED_MODE_WORKERS: ReadonlySet<SupportedWorkerType> = new Set(["antigravity"]);
 
 const FULL_ACCESS_ALIASES = new Set([
   FULL_ACCESS_PERMISSION_MODE,
@@ -72,6 +81,7 @@ export function resolveNativeSessionMode(type: string | null | undefined, mode: 
   const trimmed = mode?.trim();
   if (!trimmed) return null;
   const supported = asSupportedWorkerType(type);
+  if (supported && RUNTIME_ENFORCED_MODE_WORKERS.has(supported)) return null;
   if (!supported || !isFullAccessPermissionMode(trimmed)) return trimmed;
   return NATIVE_FULL_ACCESS_MODE[supported];
 }

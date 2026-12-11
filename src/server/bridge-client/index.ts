@@ -310,9 +310,7 @@ function normalizeModelForWorkerType(type: string, model?: string) {
     if (normalizedModel === "claude-sonnet-5") return "anthropic/claude-sonnet-5";
   }
 
-  if (normalizedType === "gemini" && normalizedModel === "gemini-3") {
-    return undefined;
-  }
+
 
   return trimmedModel;
 }

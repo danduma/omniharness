@@ -117,7 +117,7 @@ export function useHomeViewModel({
 
   const availableWorkerTypes = useMemo(
     () => catalogWorkers
-      .filter((worker) => worker.availability.status === "ok")
+      .filter((worker) => worker.type !== "gemini" && worker.availability.status === "ok")
       .map((worker) => worker.type),
     [catalogWorkers],
   );
@@ -151,7 +151,8 @@ export function useHomeViewModel({
 
   const composerWorkerOptions = useMemo(() => {
     const allowedSet = new Set(activeAllowedWorkerTypes);
-    return WORKER_OPTIONS.filter((option) => allowedSet.has(option.value));
+    const options = WORKER_OPTIONS.filter((option) => allowedSet.has(option.value));
+    return options;
   }, [activeAllowedWorkerTypes]);
 
   const activeWorkerModelType = selectedCliAgent === "auto"

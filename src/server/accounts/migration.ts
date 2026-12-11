@@ -31,7 +31,7 @@ type LegacyAccountConfig = {
   reset_schedule?: unknown;
 };
 
-const WORKER_TYPES = ["codex", "claude", "gemini", "opencode"] as const;
+const WORKER_TYPES = ["codex", "claude", "gemini", "opencode", "antigravity"] as const;
 type WorkerType = (typeof WORKER_TYPES)[number];
 
 const PROVIDER_TO_WORKER: Record<string, WorkerType> = {
@@ -40,9 +40,11 @@ const PROVIDER_TO_WORKER: Record<string, WorkerType> = {
   "claude-code": "claude",
   openai: "codex",
   codex: "codex",
-  google: "gemini",
+  google: "antigravity",
   gemini: "gemini",
   opencode: "opencode",
+  antigravity: "antigravity",
+  agy: "antigravity",
 };
 
 const WORKER_TO_PROVIDER: Record<WorkerType, string> = {
@@ -50,14 +52,14 @@ const WORKER_TO_PROVIDER: Record<WorkerType, string> = {
   codex: "openai",
   gemini: "google",
   opencode: "opencode",
+  antigravity: "google",
 };
 
 const API_KEY_ACCOUNTS: Array<{ key: string; workerType: WorkerType; provider: string }> = [
   { key: "OPENAI_API_KEY", workerType: "codex", provider: "openai" },
   { key: "ANTHROPIC_API_KEY", workerType: "claude", provider: "anthropic" },
   { key: "ANTHROPIC_AUTH_TOKEN", workerType: "claude", provider: "anthropic" },
-  { key: "GEMINI_API_KEY", workerType: "gemini", provider: "google" },
-  { key: "GOOGLE_API_KEY", workerType: "gemini", provider: "google" },
+  { key: "GEMINI_API_KEY", workerType: "antigravity", provider: "google" },
 ];
 
 const CLAUDE_IDENTITY_REFRESH_MS = 6 * 60 * 60 * 1000;
@@ -89,6 +91,7 @@ function inferWorkerType(provider: string | null | undefined, authRef: string | 
   const ref = authRef?.trim().toUpperCase() ?? "";
   if (ref.includes("ANTHROPIC") || ref.includes("CLAUDE")) return "claude";
   if (ref.includes("OPENAI") || ref.includes("CODEX")) return "codex";
+  if (ref.includes("ANTIGRAVITY") || ref.includes("AGY")) return "antigravity";
   if (ref.includes("GEMINI") || ref.includes("GOOGLE")) return "gemini";
   if (ref.includes("OPENCODE")) return "opencode";
   return null;
@@ -378,6 +381,7 @@ async function importConfigAccounts(configPath: string, now: Date, deletedAccoun
       continue;
     }
     const cliType = inferWorkerType(provider, authRef);
+    if (cliType === "gemini") { skippedInvalidConfigRows += 1; continue; }
     const type = normalizeAccountType(typeof row.type === "string" ? row.type : null);
     const auth = authForImportedAccount({ cliType, provider, type, authRef });
     const result = await upsertAccount({
@@ -417,7 +421,7 @@ async function importSettingsAccounts(
 ) {
   let imported = 0;
 
-  for (const workerType of WORKER_TYPES) {
+  for (const workerType of WORKER_TYPES.filter((type) => type !== "gemini")) {
     const commandKey = settingCommandKey(workerType);
     if (getSettingValue(rows, commandKey)) {
       const accountId = `credential-command-${workerType}`;
@@ -443,7 +447,7 @@ async function importSettingsAccounts(
   }, process.cwd());
   for (const profileName of profileDirectories(profilesDir)) {
     const workerType = normalizeWorkerType(profileName);
-    if (!workerType) continue;
+    if (!workerType || workerType === "gemini") continue;
     const accountId = `credential-profile-${workerType}`;
     if (deletedAccountIds.has(accountId)) continue;
     const result = await upsertAccount({

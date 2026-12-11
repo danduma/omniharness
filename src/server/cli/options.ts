@@ -166,7 +166,7 @@ export function omniCliUsage() {
     "Options:",
     "  -m, --mode <direct|commit>    Conversation mode (default: direct)",
     "      --cwd <path>              Project directory for spawned workers",
-    "  -w, --worker, --agent <type>  Preferred worker type, e.g. codex, claude, gemini, opencode",
+    "  -w, --worker, --agent <type>  Preferred worker type, e.g. codex, claude, opencode, antigravity",
     "      --model <model>           Preferred worker model",
     "      --effort <effort>         Preferred worker reasoning effort",
     "      --allowed-worker <type>   Allowed worker type; repeatable",

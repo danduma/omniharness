@@ -60,11 +60,12 @@ function createExecutionEvent(overrides: Partial<ExecutionEventRecord> = {}): Ex
 function useRenderViewModel(
   state: EventStreamState,
   workerCatalogData: Parameters<typeof useHomeViewModel>[0]["workerCatalogData"] = undefined,
+  selectedCliAgent: Parameters<typeof useHomeViewModel>[0]["selectedCliAgent"] = "codex",
 ) {
   return useHomeViewModel({
     state,
     selectedRunId: "run-1",
-    selectedCliAgent: "codex",
+    selectedCliAgent,
     selectedModel: "gpt-5",
     selectedEffort: "medium",
     draftProjectPath: null,
@@ -75,6 +76,22 @@ function useRenderViewModel(
 }
 
 describe("useHomeViewModel", () => {
+  it("keeps historical Gemini conversations readable without offering the retired CLI", () => {
+    const existing = useRenderViewModel(createState({ runs: [createRun({ preferredWorkerType: "gemini" })] }), undefined, "gemini");
+    expect(existing.composerWorkerOptions.map((option) => option.value)).not.toContain("gemini");
+    const fresh = useRenderViewModel(createState(), undefined, "auto");
+    expect(fresh.composerWorkerOptions.map((option) => option.value)).not.toContain("gemini");
+    expect(fresh.activeAllowedWorkerTypes).not.toContain("gemini");
+  });
+
+  it("does not fall back to Gemini when it is the only installed legacy CLI", () => {
+    const viewModel = useRenderViewModel(createState(), { workers: [{
+      type: "gemini", label: "Gemini", availability: { status: "ok", binary: true, apiKey: true, endpoint: null },
+    }] }, "auto");
+    expect(viewModel.availableWorkerTypes).not.toContain("gemini");
+    expect(viewModel.autoSelectedWorkerType).not.toBe("gemini");
+  });
+
   it("offers Claude Opus 5.5 as the frontend fallback default", () => {
     expect(getWorkerModelOptions(undefined, "claude")[0]).toEqual(
       { value: "claude-opus-5-5", label: "Opus 5.5" },
