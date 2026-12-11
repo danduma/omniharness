@@ -601,7 +601,7 @@ export function useHomeLifecycle({
     if (effortPairRef.current !== key) {
       effortPairRef.current = key;
       const saved = window.localStorage.getItem(key);
-      const nextEffort = resolveComposerEffortForPair(saved);
+      const nextEffort = resolveComposerEffortForPair(saved, selectedCliAgent);
       if (nextEffort !== selectedEffort) {
         pendingEffortHydrationRef.current = { key, value: nextEffort };
         homeUiStateManager.setComposerSelectionField("effort", nextEffort, { userEdited: false });

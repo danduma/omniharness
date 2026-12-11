@@ -38,8 +38,8 @@ const globalsSource = fs.readFileSync(path.resolve(process.cwd(), "src/interface
 
 test("composer uses a filled textarea shell with inline cli agent, model, and effort controls", () => {
   expect(pageSource).toContain('selectedCliAgent: "auto"');
-  expect(pageSource).toContain('selectedModel: "gpt-5.6-sol"');
-  expect(pageSource).toContain('selectedEffort: "High"');
+  expect(pageSource).toContain('selectedModel: DEFAULT_COMPOSER_MODEL');
+  expect(pageSource).toContain('selectedEffort: INITIAL_COMPOSER_EFFORT');
   expect(pageSource).toContain('themeMode === "night"');
   expect(pageSource).toContain("relative z-20 w-full shrink-0 bg-background px-1.5 py-3 sm:p-4");
   expect(pageSource).toContain('rounded-[2rem] border border-[#dededd] bg-[#fdfdfc]');
@@ -124,7 +124,7 @@ test("composer supports auto agent selection while pinning explicit agent choice
   expect(pageSource).toContain('safeSetBrowserStorageItem(storage, COMPOSER_WORKER_STORAGE_KEY, launched.worker)');
   expect(pageSource).toContain('safeSetBrowserStorageItem(storage, COMPOSER_MODEL_STORAGE_KEY, launched.model)');
   expect(pageSource).toContain('const key = getEffortStorageKey(selectedCliAgent, selectedModel);');
-  expect(pageSource).toContain('const nextEffort = resolveComposerEffortForPair(saved);');
+  expect(pageSource).toContain('const nextEffort = resolveComposerEffortForPair(saved, selectedCliAgent);');
   expect(pageSource).toContain('safeSetBrowserStorageItem(window.localStorage, key, selectedEffort)');
   expect(pageSource).toContain("const activeWorkerModelOptions = useMemo(");
   expect(pageSource).toContain("options: activeWorkerModelOptions,");

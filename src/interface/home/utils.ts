@@ -6,7 +6,7 @@ import { getLatestUnresolvedWorkerStuckEvent } from "@/lib/worker-stuck-events";
 import { normalizeReasoningEffort } from "@/shared/reasoning-effort";
 import { SUPPORTED_WORKER_TYPES, type SupportedWorkerType } from "@/shared/worker-types";
 import { DEFAULT_COMPOSER_EFFORT, EFFORT_OPTIONS, RUN_PATH_PATTERN, WORKER_OPTIONS, FALLBACK_WORKER_MODEL_OPTIONS } from "./constants";
-import type { AgentSnapshot, EventStreamState, ExecutionEventRecord, MessageRecord, PlanRecord, QueuedConversationMessageRecord, RunRecord, WorkerModelCatalog, WorkerType } from "./types";
+import type { AgentSnapshot, EventStreamState, ExecutionEventRecord, MessageRecord, PlanRecord, QueuedConversationMessageRecord, RunRecord, WorkerModelCatalog, WorkerModelOption, WorkerType } from "./types";
 
 export { getLatestUnresolvedWorkerStuckEvent };
 
@@ -1004,7 +1004,7 @@ function isClaudeDisplayLabel(normalizedLower: string, bareLabel: string) {
 
 // Named-variant OpenAI models are spelled the same on both sides; only the
 // `openai/` prefix differs between the Codex and OpenCode catalogs.
-const OPENAI_NAMED_VARIANT_PATTERN = /^gpt-(?:5\.6-(?:sol|terra|luna)|6-(?:sol|luna)|6\.1-(?:sol|terra)|6\.2-(?:sol|astra))$/;
+const OPENAI_NAMED_VARIANT_PATTERN = /^gpt-(?:5\.6-(?:sol|terra|luna)|6-(?:sol|luna)|6\.1-(?:sol|terra)|6\.2-(?:sol|astra)|6\.3-astra)$/;
 
 export function resolveSelectedWorkerModel(workerType: WorkerType, selectedModel: string) {
   const normalized = selectedModel.trim();
@@ -1023,6 +1023,7 @@ export function resolveSelectedWorkerModel(workerType: WorkerType, selectedModel
     "gpt-6.1 terra": "gpt-6.1-terra",
     "gpt-6.2 sol": "gpt-6.2-sol",
     "gpt-6.2 astra": "gpt-6.2-astra",
+    "gpt-6.3 astra": "gpt-6.3-astra",
   };
   const openAiModel = openAiDisplayAliases[normalizedLower]
     ?? normalizedLower.replace(/^openai\//, "");
@@ -1075,9 +1076,18 @@ export function resolveSavedComposerModel(savedModel: string | null | undefined)
   return savedModel?.trim() || "";
 }
 
-export function resolveComposerEffortForPair(savedEffort: string | null | undefined) {
+const DEFAULT_WORKER_EFFORT: Partial<Record<string, string>> = {
+  codex: "Medium",
+};
+
+/** The effort a worker starts on before the user has picked one for a model. */
+export function getDefaultComposerEffort(worker: string | null | undefined) {
+  return (worker && DEFAULT_WORKER_EFFORT[worker]) || DEFAULT_COMPOSER_EFFORT;
+}
+
+export function resolveComposerEffortForPair(savedEffort: string | null | undefined, worker?: string | null) {
   const normalized = savedEffort?.trim() || "";
-  return EFFORT_OPTIONS.includes(normalized) ? normalized : DEFAULT_COMPOSER_EFFORT;
+  return EFFORT_OPTIONS.includes(normalized) ? normalized : getDefaultComposerEffort(worker);
 }
 
 export function resolveComposerEffortValue(selectedEffort: string) {
@@ -1100,12 +1110,47 @@ export function resolveComposerModelAfterWorkerChange(args: {
   catalog: Partial<WorkerModelCatalog> | undefined;
   workerType: WorkerType;
   selectedModel: string;
+  /** The model this worker last launched a conversation on; preferred when still offered. */
+  lastUsedModel?: string | null;
 }) {
   const options = getWorkerModelOptions(args.catalog, args.workerType);
-  const resolved = resolveSelectedWorkerModel(args.workerType, args.selectedModel);
-  return options.some((option) => option.value === resolved)
-    ? resolved
-    : options[0]?.value ?? "";
+  for (const candidate of [args.lastUsedModel, args.selectedModel]) {
+    if (!candidate?.trim()) continue;
+    const resolved = resolveSelectedWorkerModel(args.workerType, candidate);
+    if (options.some((option) => option.value === resolved)) return resolved;
+  }
+  return resolveDefaultWorkerModel(options, args.workerType);
+}
+
+const SOL_MODEL_PATTERN = /^(?:openai\/)?gpt-(\d+(?:\.\d+)*)-sol$/;
+
+function compareVersions(left: string, right: string) {
+  const a = left.split(".").map(Number);
+  const b = right.split(".").map(Number);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const diff = (a[index] ?? 0) - (b[index] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/**
+ * The model a worker starts on when the user has no usable choice for it.
+ * Codex starts on its newest Sol rather than whatever the CLI ranks first,
+ * which is often a slower flagship.
+ */
+export function resolveDefaultWorkerModel(options: WorkerModelOption[], workerType: WorkerType) {
+  if (workerType === "codex") {
+    let newest: { value: string; version: string } | null = null;
+    for (const option of options) {
+      const version = SOL_MODEL_PATTERN.exec(option.value)?.[1];
+      if (version && (!newest || compareVersions(version, newest.version) > 0)) {
+        newest = { value: option.value, version };
+      }
+    }
+    if (newest) return newest.value;
+  }
+  return options[0]?.value ?? "";
 }
 
 export function resolveComposerEffortLabel(preferredEffort: string | null | undefined) {

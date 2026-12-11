@@ -3,9 +3,8 @@ import type React from "react";
 import { conversationMainManager } from "@/components/component-state-managers";
 import { getRunLatestUnreadTimestamp } from "@/lib/conversation-state";
 import type { AgentSnapshot, ComposerWorkerOption, MessageRecord, RunRecord, WorkerModelCatalog, WorkerType } from "./types";
-import { homeUiStateManager } from "./HomeUiStateManager";
-import { DEFAULT_COMPOSER_EFFORT } from "./constants";
-import { getWorkerModelOptions, parseWorkerType, resolveComposerEffortLabel, resolveComposerModelAfterWorkerChange, resolveComposerModelValue } from "./utils";
+import { homeUiStateManager, readLastUsedWorkerModel } from "./HomeUiStateManager";
+import { getDefaultComposerEffort, getWorkerModelOptions, parseWorkerType, resolveComposerEffortLabel, resolveComposerModelAfterWorkerChange, resolveComposerModelValue, resolveDefaultWorkerModel } from "./utils";
 import { useRuntimeAPIs } from "@/runtime-api/provider";
 
 const CONVERSATION_BOTTOM_THRESHOLD_PX = 8;
@@ -171,9 +170,8 @@ export function resolveRunComposerSelection(args: {
   return {
     worker,
     model: resolveComposerModelValue(args.run.preferredWorkerModel)
-      ?? getWorkerModelOptions(undefined, modelWorker)[0]?.value
-      ?? "",
-    effort: resolveComposerEffortLabel(args.run.preferredWorkerEffort) ?? DEFAULT_COMPOSER_EFFORT,
+      ?? resolveDefaultWorkerModel(getWorkerModelOptions(undefined, modelWorker), modelWorker),
+    effort: resolveComposerEffortLabel(args.run.preferredWorkerEffort) ?? getDefaultComposerEffort(modelWorker),
     accountId: args.run.preferredWorkerAccountId?.trim() || "auto",
     permissionMode: args.run.preferredWorkerPermissionMode?.trim() || "",
   };
@@ -206,6 +204,7 @@ export function resolveNewConversationWorkerSelection(args: {
   activeAllowedWorkerTypes: WorkerType[];
   workerModelCatalog: Partial<WorkerModelCatalog> | undefined;
   workerModelsRefreshing: boolean;
+  readLastUsedModel?: (worker: WorkerType) => string | null;
 }): { worker: ComposerWorkerOption; model: string } | null {
   const fallbackWorker = args.autoSelectedWorkerType ?? args.activeAllowedWorkerTypes[0] ?? "codex";
 
@@ -223,6 +222,9 @@ export function resolveNewConversationWorkerSelection(args: {
     catalog: args.workerModelCatalog,
     workerType,
     selectedModel: args.selectedModel,
+    // Only a worker change hands the picker to that worker's last-used model;
+    // a catalogue refresh must keep the model the user is looking at.
+    lastUsedModel: workerChanged ? args.readLastUsedModel?.(workerType) : null,
   });
   if (!workerChanged && model === args.selectedModel) {
     return null;
@@ -398,6 +400,7 @@ export function useRunSelectionEffects({
         activeAllowedWorkerTypes,
         workerModelCatalog,
         workerModelsRefreshing,
+        readLastUsedModel: readLastUsedWorkerModel,
       });
       if (reconciled) {
         homeUiStateManager.setComposerWorkerSelection(reconciled.worker, reconciled.model, { userEdited: false });

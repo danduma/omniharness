@@ -121,6 +121,7 @@ export const DEFAULT_ALLOWED_WORKER_TYPES = JSON.stringify(WORKER_OPTIONS.map((o
 DEFAULT_SERVER_SETTINGS.WORKER_ALLOWED_TYPES = DEFAULT_ALLOWED_WORKER_TYPES;
 export const FALLBACK_WORKER_MODEL_OPTIONS: WorkerModelCatalog = {
   codex: [
+    { value: "gpt-6.3-astra", label: "GPT-6.3 Astra" },
     { value: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
     { value: "gpt-6.2-astra", label: "GPT-6.2 Astra" },
     { value: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
@@ -165,6 +166,10 @@ export const EFFORT_OPTIONS = ["Low", "Medium", "High", "Extra High", "Max"];
 export const DEFAULT_COMPOSER_EFFORT = "High";
 export const COMPOSER_WORKER_STORAGE_KEY = "omni-composer-worker";
 export const COMPOSER_MODEL_STORAGE_KEY = "omni-composer-model";
+/** The model each worker last launched a conversation on, so switching back to it restores that model. */
+export function getWorkerModelStorageKey(worker: string): string {
+  return `${COMPOSER_MODEL_STORAGE_KEY}:${worker}`;
+}
 const COMPOSER_EFFORT_STORAGE_KEY_PREFIX = "omni-composer-effort";
 export function getEffortStorageKey(worker: string, model: string): string {
   return `${COMPOSER_EFFORT_STORAGE_KEY_PREFIX}:${worker}:${model}`;

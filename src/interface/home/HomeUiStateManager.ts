@@ -3,9 +3,22 @@ import type { AppErrorDescriptor } from "@/lib/app-errors";
 import { getBrowserLocalStorage, safeSetBrowserStorageItem } from "@/lib/browser-storage";
 import { StateManager, type StateUpdate } from "@/lib/state-manager";
 import { goalPlanManager } from "./GoalPlanManager";
-import { COMPOSER_MODEL_STORAGE_KEY, COMPOSER_WORKER_STORAGE_KEY, DEFAULT_CONVERSATION_SIDEBAR_WIDTH, DEFAULT_SERVER_SETTINGS, DEFAULT_TERMINAL_PANEL_WIDTH, DEFAULT_WORKERS_SIDEBAR_WIDTH, PROJECT_SESSION_DISPLAY_BATCH_SIZE } from "./constants";
+import { COMPOSER_MODEL_STORAGE_KEY, COMPOSER_WORKER_STORAGE_KEY, DEFAULT_CONVERSATION_SIDEBAR_WIDTH, DEFAULT_SERVER_SETTINGS, DEFAULT_TERMINAL_PANEL_WIDTH, DEFAULT_WORKERS_SIDEBAR_WIDTH, FALLBACK_WORKER_MODEL_OPTIONS, PROJECT_SESSION_DISPLAY_BATCH_SIZE, getWorkerModelStorageKey } from "./constants";
 import type { ComposerWorkerOption, ConversationSidebarTab, EventStreamState, MessageRecord, SettingsTab, SidebarRun } from "./types";
-import type { CreatedConversationSnapshot } from "./utils";
+import { getDefaultComposerEffort, resolveDefaultWorkerModel, type CreatedConversationSnapshot } from "./utils";
+
+const DEFAULT_COMPOSER_MODEL = resolveDefaultWorkerModel(FALLBACK_WORKER_MODEL_OPTIONS.codex, "codex");
+const INITIAL_COMPOSER_EFFORT = getDefaultComposerEffort("codex");
+
+/** The model `worker` last launched a conversation on in this browser, if any. */
+export function readLastUsedWorkerModel(worker: string): string | null {
+  try {
+    return getBrowserLocalStorage()?.getItem(getWorkerModelStorageKey(worker))?.trim() || null;
+  } catch {
+    // Storage can be blocked (private mode, sandboxed frames); fall back to defaults.
+    return null;
+  }
+}
 
 export type ThemeMode = "day" | "night";
 export type RenameSource = "sidebar" | "topbar";
@@ -56,8 +69,8 @@ const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
   selection: {
     worker: "auto",
     accountId: "auto",
-    model: "gpt-5.6-sol",
-    effort: "High",
+    model: DEFAULT_COMPOSER_MODEL,
+    effort: INITIAL_COMPOSER_EFFORT,
     permissionMode: "",
   },
   dirtySelectionFields: [],
@@ -168,8 +181,8 @@ const initialHomeUiState: HomeUiState = {
   hasReceivedInitialEventStreamPayload: false,
   selectedCliAgent: "auto",
   selectedWorkerAccountId: "auto",
-  selectedModel: "gpt-5.6-sol",
-  selectedEffort: "High",
+  selectedModel: DEFAULT_COMPOSER_MODEL,
+  selectedEffort: INITIAL_COMPOSER_EFFORT,
   selectedPermissionMode: "",
   hydratedRunSelectionId: null,
   attachments: [],
@@ -499,6 +512,9 @@ export class HomeUiStateManager extends StateManager<HomeUiState> {
     const storage = getBrowserLocalStorage();
     safeSetBrowserStorageItem(storage, COMPOSER_WORKER_STORAGE_KEY, launched.worker);
     safeSetBrowserStorageItem(storage, COMPOSER_MODEL_STORAGE_KEY, launched.model);
+    if (launched.worker !== "auto" && launched.model) {
+      safeSetBrowserStorageItem(storage, getWorkerModelStorageKey(launched.worker), launched.model);
+    }
 
     this.update((current) => {
       if (current.composerDraftsByRun[runId]) return current;

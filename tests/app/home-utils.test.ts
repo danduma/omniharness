@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendCreatedConversationSnapshot, appendSentConversationMessageSnapshot, buildOptimisticCreatedConversationSnapshot, buildOptimisticSentConversationMessage, classifyExecutionEvent, compareNewestByCreatedAtThenId, compareOldestByCreatedAtThenId, filterOptimisticallyDeletedRuns, getLatestUnresolvedWorkerStuckEvent, getRunDurationLabel, mergePendingCreatedConversationSnapshots, mergePendingSentConversationMessages, parseBrowserConversationRoute, parseCollapsedProjectPaths, reorderExplicitProjectPaths, resolveComposerEffortForPair, resolveComposerEffortLabel, resolveComposerEffortValue, resolveComposerModelAfterWorkerChange, resolveComposerModelValue, resolveOptimisticSentConversationMessage, resolveSavedComposerModel, resolveSelectedWorkerModel, shouldClearMissingSelectedRunFromAuthoritativeSnapshot, shouldOpenExecutionDetailsForRun, shouldRenderMessageInMainConversation, shouldShowExecutionEventInRunLog, shouldShowLatestRecoveryAction, shouldShowRecoverableRunningState } from "@/interface/home/utils";
+import { appendCreatedConversationSnapshot, appendSentConversationMessageSnapshot, buildOptimisticCreatedConversationSnapshot, buildOptimisticSentConversationMessage, classifyExecutionEvent, compareNewestByCreatedAtThenId, compareOldestByCreatedAtThenId, filterOptimisticallyDeletedRuns, getLatestUnresolvedWorkerStuckEvent, getRunDurationLabel, mergePendingCreatedConversationSnapshots, mergePendingSentConversationMessages, parseBrowserConversationRoute, parseCollapsedProjectPaths, reorderExplicitProjectPaths, resolveComposerEffortForPair, resolveComposerEffortLabel, resolveComposerEffortValue, resolveComposerModelAfterWorkerChange, resolveComposerModelValue, resolveDefaultWorkerModel, resolveOptimisticSentConversationMessage, resolveSavedComposerModel, resolveSelectedWorkerModel, shouldClearMissingSelectedRunFromAuthoritativeSnapshot, shouldOpenExecutionDetailsForRun, shouldRenderMessageInMainConversation, shouldShowExecutionEventInRunLog, shouldShowLatestRecoveryAction, shouldShowRecoverableRunningState } from "@/interface/home/utils";
 import type { EventStreamState, ExecutionEventRecord, MessageRecord, RunRecord } from "@/interface/home/types";
 
 function buildRun(overrides: Partial<RunRecord>): RunRecord {
@@ -1207,6 +1207,24 @@ describe("worker model normalization", () => {
     expect(resolveComposerEffortForPair("Low")).toBe("Low");
   });
 
+  it("starts Codex on Medium effort until the user picks one for that model", () => {
+    expect(resolveComposerEffortForPair(null, "codex")).toBe("Medium");
+    expect(resolveComposerEffortForPair("High", "codex")).toBe("High");
+    expect(resolveComposerEffortForPair(null, "claude")).toBe("High");
+  });
+
+  it("defaults Codex to its newest Sol, not the first-ranked model", () => {
+    const options = [
+      { value: "gpt-6.3-astra", label: "GPT-6.3 Astra" },
+      { value: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+      { value: "gpt-6.10-sol", label: "GPT-6.10 Sol" },
+      { value: "gpt-6-sol", label: "GPT-6 Sol" },
+    ];
+    expect(resolveDefaultWorkerModel(options, "codex")).toBe("gpt-6.10-sol");
+    expect(resolveDefaultWorkerModel([{ value: "gpt-6.3-astra", label: "A" }], "codex")).toBe("gpt-6.3-astra");
+    expect(resolveDefaultWorkerModel([{ value: "claude-opus-5", label: "Opus 5" }], "claude")).toBe("claude-opus-5");
+  });
+
   it("separates the Extra High display label from the xhigh protocol value", () => {
     expect(resolveComposerEffortValue("Extra High")).toBe("xhigh");
     expect(resolveComposerEffortValue("extra high")).toBe("xhigh");
@@ -1235,6 +1253,8 @@ describe("worker model normalization", () => {
     expect(resolveSelectedWorkerModel("opencode", "GPT-6.2 Sol")).toBe("openai/gpt-6.2-sol");
     expect(resolveSelectedWorkerModel("codex", "openai/gpt-6.2-sol")).toBe("gpt-6.2-sol");
     expect(resolveSelectedWorkerModel("codex", "GPT-6.2 Astra")).toBe("gpt-6.2-astra");
+    expect(resolveSelectedWorkerModel("codex", "GPT-6.3 Astra")).toBe("gpt-6.3-astra");
+    expect(resolveSelectedWorkerModel("opencode", "gpt-6.3-astra")).toBe("openai/gpt-6.3-astra");
   });
 
   it("restores GPT-5.6 selections using the provider's id shape", () => {
@@ -1259,6 +1279,29 @@ describe("worker model normalization", () => {
       workerType: "claude",
       selectedModel: "gpt-current",
     })).toBe("claude-current");
+  });
+
+  it("restores the worker's last-used model when switching to it", () => {
+    const catalog = {
+      codex: [
+        { value: "gpt-6.3-astra", label: "GPT-6.3 Astra" },
+        { value: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+      ],
+      claude: [{ value: "claude-current", label: "Claude Current" }],
+    };
+
+    expect(resolveComposerModelAfterWorkerChange({
+      catalog,
+      workerType: "codex",
+      selectedModel: "claude-current",
+      lastUsedModel: "gpt-6.3-astra",
+    })).toBe("gpt-6.3-astra");
+    expect(resolveComposerModelAfterWorkerChange({
+      catalog,
+      workerType: "codex",
+      selectedModel: "claude-current",
+      lastUsedModel: "gpt-retired",
+    })).toBe("gpt-6.2-sol");
   });
 
   it("keeps an equivalent model when the next worker supports its normalized id", () => {

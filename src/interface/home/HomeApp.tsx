@@ -42,6 +42,7 @@ import {
   homeUiSetters,
   homeUiStateManager,
   INITIAL_EVENT_STREAM_STATE,
+  readLastUsedWorkerModel,
 } from "./HomeUiStateManager";
 import { appearancePreferencesManager, getAppearanceTextSizeStyle } from "./AppearancePreferencesManager";
 import { settingsDraftManager } from "./SettingsDraftManager";
@@ -591,6 +592,7 @@ export function HomeApp({
       catalog: workerCatalogQuery.data?.workerModels,
       workerType,
       selectedModel: homeUiStateManager.getSnapshot().selectedModel,
+      lastUsedModel: readLastUsedWorkerModel(workerType),
     });
     homeUiStateManager.setComposerWorkerSelection(worker, model);
   }, [activeAllowedWorkerTypes, autoSelectedWorkerType, workerCatalogQuery.data?.workerModels]);

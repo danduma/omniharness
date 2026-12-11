@@ -14,8 +14,8 @@ const NOW = 1_800_000_000_000;
 const SELECTION = {
   worker: "auto" as const,
   accountId: "auto",
-  model: "gpt-5.6-sol",
-  effort: "High",
+  model: "gpt-6.2-sol",
+  effort: "Medium",
   permissionMode: "",
 };
 
@@ -129,8 +129,8 @@ describe("collectComposerDrafts", () => {
       selectedRunId: null,
       selectedCliAgent: "auto",
       selectedWorkerAccountId: "auto",
-      selectedModel: "gpt-5.6-sol",
-      selectedEffort: "High",
+      selectedModel: SELECTION.model,
+      selectedEffort: SELECTION.effort,
       selectedPermissionMode: "",
       attachments: [],
       composerDraftsByRun: {
@@ -151,8 +151,8 @@ describe("collectComposerDrafts", () => {
       selectedRunId: "run-a",
       selectedCliAgent: "auto",
       selectedWorkerAccountId: "auto",
-      selectedModel: "gpt-5.6-sol",
-      selectedEffort: "High",
+      selectedModel: SELECTION.model,
+      selectedEffort: SELECTION.effort,
       selectedPermissionMode: "",
       attachments: [],
       composerDraftsByRun: {},
@@ -169,8 +169,8 @@ describe("collectComposerDrafts", () => {
       selectedRunId: null,
       selectedCliAgent: "auto",
       selectedWorkerAccountId: "auto",
-      selectedModel: "gpt-5.6-sol",
-      selectedEffort: "High",
+      selectedModel: SELECTION.model,
+      selectedEffort: SELECTION.effort,
       selectedPermissionMode: "",
       attachments: [],
       composerDraftsByRun: {
