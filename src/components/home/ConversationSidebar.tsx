@@ -1,6 +1,6 @@
 import type React from "react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { Archive, Bug, ChevronDown, Folder, FolderInput, FolderOpen, FolderPlus, GitCommitHorizontal, GripVertical, ListChevronsDownUp, LoaderCircle, LogOut, Moon, MoreHorizontal, PanelLeftClose, Pencil, Pin, PinOff, Play, Plus, Search, Settings, Smartphone, SquareTerminal, Sun, Trash2, TriangleAlert, Wand2, X } from "lucide-react";
+import { Archive, Bug, ChevronDown, Copy, Folder, FolderInput, FolderOpen, FolderPlus, GitCommitHorizontal, GripVertical, ListChevronsDownUp, LoaderCircle, LogOut, Moon, MoreHorizontal, PanelLeftClose, Pencil, Pin, PinOff, Play, Plus, Search, Settings, Smartphone, SquareTerminal, Sun, Trash2, TriangleAlert, Wand2, X } from "lucide-react";
 import type { ConversationSidebarTab } from "@/interface/home/types";
 import type { ProjectDropPlacement } from "@/interface/home/utils";
 import { Button } from "@/components/ui/button";
@@ -293,6 +293,7 @@ interface ConversationRunRowProps {
 }
 
 function ConversationRunRow({ run, selected, unread, openRemote, pin, machine, actions }: ConversationRunRowProps) {
+  useI18nSnapshot();
   const {
     pinsInMenu,
     selectRun,
@@ -450,6 +451,17 @@ function ConversationRunRow({ run, selected, unread, openRemote, pin, machine, a
                   {pin && pinsInMenu ? (
                     <PinMenuItem pinned={pin.pinned} label={pinLabel} onToggle={pin.toggle} />
                   ) : null}
+                  <DropdownMenuItem
+                    className="cursor-pointer whitespace-nowrap"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void navigator.clipboard.writeText(run.id).catch((error: unknown) => {
+                        console.error("Copy failed:", error);
+                      });
+                    }}
+                  >
+                    <Copy className="mr-2 h-4 w-4" /> {t("session.menu.copySessionId")}
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     className="cursor-pointer whitespace-nowrap"
                     onClick={(event) => {
