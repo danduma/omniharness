@@ -218,6 +218,27 @@ describe("agent runtime tool environment diagnostics", () => {
     })).toBe(managedCodex);
   });
 
+  it("follows the managed root's active-install pointer to the current Codex release", () => {
+    const npmRoot = createTempDir("omni-tool-env-codex-root-");
+    const staleBin = join(npmRoot, "node_modules", ".bin");
+    const release = join(npmRoot, "installs", "install.current");
+    const releaseBin = join(release, "node_modules", ".bin");
+    mkdirSync(staleBin, { recursive: true });
+    mkdirSync(releaseBin, { recursive: true });
+    createExecutable(staleBin, "codex");
+    createExecutable(releaseBin, "codex");
+    writeFileSync(join(npmRoot, "active-install"), `${release}\n`);
+
+    expect(resolveCodexCommand({
+      env: {
+        HOME: createTempDir("omni-tool-env-home-"),
+        PATH: "",
+        OMNIHARNESS_CODEX_ACP_NPM_ROOT: npmRoot,
+        OMNIHARNESS_RUNTIME_DISABLE_LOGIN_PATH: "1",
+      },
+    })).toBe(join(releaseBin, "codex"));
+  });
+
   it("adds a Codex managed config that enables standard core tools", () => {
     const env: Record<string, string | undefined> = withCodexStandardTooling({
       HOME: createTempDir("omni-tool-env-home-"),

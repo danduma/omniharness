@@ -676,6 +676,16 @@ export function codexModelCatalogConfigArgs(env: EnvLike): string[] {
   return existsSync(catalogPath) ? ["-c", `model_catalog_json=${JSON.stringify(catalogPath)}`] : [];
 }
 
+function readActiveCodexInstall(npmRoot: string): string | null {
+  try {
+    const active = readFileSync(join(npmRoot, "active-install"), "utf8").split(/\r?\n/, 1)[0]?.trim();
+    return active || null;
+  } catch {
+    // No pointer: an older installation that still uses the root directly.
+    return null;
+  }
+}
+
 function codexManagedExecutableCandidates(env: EnvLike): string[] {
   const packageRoot = env.CODEX_MANAGED_PACKAGE_ROOT?.trim();
   const defaultNpmRoot = platform() === "win32"
@@ -685,7 +695,15 @@ function codexManagedExecutableCandidates(env: EnvLike): string[] {
   const npmRoots = [
     env.OMNIHARNESS_CODEX_ACP_NPM_ROOT?.trim(),
     defaultNpmRoot,
-  ].filter((root): root is string => Boolean(root));
+  ].filter((root): root is string => Boolean(root))
+    // The installer publishes each release into its own directory and points
+    // `active-install` at it, leaving the root's node_modules on whatever was
+    // first installed. Follow the pointer first, as the ACP launcher does, or
+    // model discovery keeps reading an old CLI's catalogue.
+    .flatMap((root) => {
+      const active = readActiveCodexInstall(root);
+      return active ? [active, root] : [root];
+    });
   const candidates = [
     env.CODEX_PATH?.trim(),
     packageRoot ? join(packageRoot, "bin", "codex.js") : undefined,
