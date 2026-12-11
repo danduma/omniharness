@@ -6,9 +6,9 @@ import type { SidebarGroup } from "./types";
 // The Recent ("Active") tab lists conversations sorted by latest activity. That
 // membership and sort are recomputed on every event-stream update, so while the
 // user watches the tab rows can disappear, appear, or reshuffle on every turn.
-// This hook freezes the row/group membership and order captured at the moment
-// the tab becomes active, then overlays any still-present live row data so
-// statuses and unread indicators can update without changing the list itself.
+// This hook freezes existing row/group membership and order captured when the
+// tab becomes active. Newly created conversations are admitted immediately;
+// live status and unread changes do not reshuffle the existing rows.
 // Leaving the tab and returning re-snapshots the list.
 
 type SnapshottedRun = SidebarGroup["runs"][number];
@@ -22,9 +22,10 @@ type SnapshottedGroup = {
 type OrderSnapshot = {
   groupOrder: string[];
   groupsByPath: Map<string, SnapshottedGroup>;
+  initialCatalogRunIds: Set<string>;
 };
 
-function captureOrder(groups: SidebarGroup[]): OrderSnapshot {
+function captureOrder(groups: SidebarGroup[], catalogGroups: SidebarGroup[]): OrderSnapshot {
   const groupOrder: string[] = [];
   const groupsByPath = new Map<string, SnapshottedGroup>();
 
@@ -38,7 +39,38 @@ function captureOrder(groups: SidebarGroup[]): OrderSnapshot {
       runsById,
     });
   });
-  return { groupOrder, groupsByPath };
+  return {
+    groupOrder,
+    groupsByPath,
+    initialCatalogRunIds: new Set(catalogGroups.flatMap((group) => group.runs.map((run) => run.id))),
+  };
+}
+
+function admitNewConversations(groups: SidebarGroup[], snapshot: OrderSnapshot) {
+  const capturedRunIds = new Set(
+    [...snapshot.groupsByPath.values()].flatMap((group) => group.runOrder),
+  );
+  const newGroupPaths: string[] = [];
+  for (const group of groups) {
+    const newRuns = group.runs.filter((run) => (
+      !snapshot.initialCatalogRunIds.has(run.id) && !capturedRunIds.has(run.id)
+    ));
+    if (newRuns.length === 0) continue;
+    const captured = snapshot.groupsByPath.get(group.path);
+    if (captured) {
+      captured.runOrder.unshift(...newRuns.map((run) => run.id));
+      for (const run of newRuns) captured.runsById.set(run.id, run);
+    } else {
+      snapshot.groupsByPath.set(group.path, {
+        group: { ...group, runs: newRuns },
+        runOrder: newRuns.map((run) => run.id),
+        runsById: new Map(newRuns.map((run) => [run.id, run])),
+      });
+      newGroupPaths.push(group.path);
+    }
+    for (const run of newRuns) capturedRunIds.add(run.id);
+  }
+  snapshot.groupOrder.unshift(...newGroupPaths);
 }
 
 function applyOrder(groups: SidebarGroup[], snapshot: OrderSnapshot, liveCatalogGroups: SidebarGroup[] = groups): SidebarGroup[] {
@@ -84,10 +116,11 @@ export function useFrozenRecentOrder(
 
   if (!wasActiveRef.current || snapshotRef.current === null) {
     // Just (re)opened the tab — freeze the current latest-activity order.
-    snapshotRef.current = captureOrder(activeProjects);
+    snapshotRef.current = captureOrder(activeProjects, liveCatalogProjects);
     wasActiveRef.current = true;
     return applyOrder(activeProjects, snapshotRef.current, liveCatalogProjects);
   }
 
+  admitNewConversations(activeProjects, snapshotRef.current);
   return applyOrder(activeProjects, snapshotRef.current, liveCatalogProjects);
 }

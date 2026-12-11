@@ -49,6 +49,7 @@ describe("useFrozenRecentOrder", () => {
     const firstRender = useRenderFrozenRecentOrder(
       [group("/project/a", ["old-unread", "working"], { "old-unread": "done", working: "running" })],
       true,
+      [group("/project/a", ["new-unread", "old-unread", "working"])],
     );
 
     expect(firstRender[0].runs.map((run) => run.id)).toEqual(["old-unread", "working"]);
@@ -71,13 +72,45 @@ describe("useFrozenRecentOrder", () => {
     expect(reopened[0].runs.map((run) => run.id)).toEqual(["new-unread"]);
   });
 
-  it("does not add new groups or remove snapshotted groups while Recent stays open", () => {
-    useRenderFrozenRecentOrder([group("/project/a", ["old-unread"])], true);
+  it("does not add existing groups becoming active or remove snapshotted groups while Recent stays open", () => {
+    useRenderFrozenRecentOrder([group("/project/a", ["old-unread"])], true, [
+      group("/project/a", ["old-unread"]),
+      group("/project/b", ["new-unread"]),
+    ]);
 
     const updated = useRenderFrozenRecentOrder([group("/project/b", ["new-unread"])], true);
 
     expect(updated.map((project) => project.path)).toEqual(["/project/a"]);
     expect(updated[0].runs.map((run) => run.id)).toEqual(["old-unread"]);
+  });
+
+  it("shows a newly forked conversation immediately without reordering existing rows", () => {
+    useRenderFrozenRecentOrder([group("/project/a", ["source", "other"])], true);
+
+    const updated = useRenderFrozenRecentOrder([
+      group("/project/a", ["other", "fork", "source"], { fork: "running" }),
+    ], true);
+
+    expect(updated[0].runs.map((run) => run.id)).toEqual(["fork", "source", "other"]);
+    expect(updated[0].runs[0].status).toBe("running");
+
+    const next = useRenderFrozenRecentOrder([
+      group("/project/a", ["other", "source", "fork"], { fork: "done" }),
+    ], true);
+    expect(next[0].runs.map((run) => run.id)).toEqual(["fork", "source", "other"]);
+    expect(next[0].runs[0].status).toBe("done");
+  });
+
+  it("shows new conversations in new projects while Recent stays open", () => {
+    useRenderFrozenRecentOrder([group("/project/a", ["source"])], true);
+
+    const updated = useRenderFrozenRecentOrder([
+      group("/project/b", ["fork"]),
+      group("/project/a", ["source"]),
+    ], true);
+
+    expect(updated.map((project) => project.path)).toEqual(["/project/b", "/project/a"]);
+    expect(updated[0].runs.map((run) => run.id)).toEqual(["fork"]);
   });
 
   it("refreshes snapshotted run status from the full live project list after a run leaves Recent", () => {
