@@ -90,6 +90,7 @@
   "settings.agents.dangerouslySkipPermissions": "YOLO / Dangerously skip permissions",
   "settings.agents.workerAvailability": "Worker 可用性ステータス",
   "settings.agents.openCodeModelDiscoveryFailed": "OpenCodeのモデル検出に失敗しました。キャッシュされたモデル一覧を保持します。",
+  "settings.agents.antigravityModelDiscoveryFailed": "Antigravityのモデル取得に失敗しました。選択できるモデルはありません。",
   "settings.agents.refreshAvailability": "可用性を更新",
   "settings.agents.refreshingAvailability": "更新中...",
   "settings.agents.unavailableNow": "現在利用できません。",

@@ -121,7 +121,7 @@ describe("worker model catalog", () => {
     expect(catalog.gemini).toEqual([]);
   });
 
-  it("lists the signed-in account's Antigravity models first and keeps the documented fallbacks", async () => {
+  it("lists only the signed-in account's reported Antigravity models", async () => {
     const catalog = await buildWorkerModelCatalog({
       runCommand: async (command, args) => {
         if (command === "agy" && args.join(" ") === "models") {
@@ -134,9 +134,40 @@ describe("worker model catalog", () => {
     expect(catalog.antigravity.map((model) => model.value)).toEqual([
       "gemini-3.1-pro",
       "gemini-4-neon-xhigh",
-      "gemini-4-hydrogen-medium",
-      "gemini-pro-orchestrator",
     ]);
+  });
+
+  it("does not offer persisted Antigravity models before CLI discovery confirms them", async () => {
+    const manager = new WorkerModelCatalogManager({
+      loadCachedCatalog: async () => ({ antigravity: [{ value: "gemini-4-neon-xhigh", label: "Cached model" }] }),
+      runCommand: async () => "",
+    });
+
+    expect((await manager.getCatalogSnapshot()).catalog.antigravity).toEqual([]);
+  });
+
+  it.each(["failure", "empty"])("clears previously discovered Antigravity models after a %s result", async (result) => {
+    const cursor = getEventCursor();
+    let output = "gemini-4-neon-high";
+    const saveCachedCatalog = vi.fn();
+    const manager = new WorkerModelCatalogManager({
+      saveCachedCatalog,
+      runCommand: async (command) => {
+        if (command !== "agy") return "";
+        if (!output && result === "failure") throw new Error("Please sign in to view available models.");
+        return output;
+      },
+    });
+    expect((await manager.refreshCatalog()).antigravity.map((model) => model.value)).toEqual(["gemini-4-neon-high"]);
+    expect((await manager.getCatalogSnapshot()).catalog.antigravity).toHaveLength(1);
+
+    output = "";
+    expect((await manager.refreshCatalog()).antigravity).toEqual([]);
+    expect((await manager.getCatalogSnapshot()).catalog.antigravity).toEqual([]);
+    expect(saveCachedCatalog).toHaveBeenLastCalledWith(expect.objectContaining({ antigravity: [] }));
+    const events = getNamedEventsSince(cursor).events.map((entry) => entry.event);
+    expect(events).toContainEqual({ kind: "worker.models_discovery_failed", workerType: "antigravity" });
+    expect(events).toContainEqual(expect.objectContaining({ kind: "error.surfaced", code: "worker.models.discovery_failed", workerType: "antigravity" }));
   });
 
   it("orders Codex models by capability priority with GPT-5.6 Sol first", async () => {

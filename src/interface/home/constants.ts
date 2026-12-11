@@ -159,11 +159,7 @@ export const FALLBACK_WORKER_MODEL_OPTIONS: WorkerModelCatalog = {
     { value: "anthropic/claude-sonnet-5-5", label: "Sonnet 5.5" },
     { value: "anthropic/claude-sonnet-5", label: "Sonnet 5" },
   ],
-  antigravity: [
-    { value: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (xhigh)" },
-    { value: "gemini-4-hydrogen-medium", label: "Gemini 4 Hydrogen (medium)" },
-    { value: "gemini-pro-orchestrator", label: "Gemini Pro Orchestrator" },
-  ],
+  antigravity: [],
 };
 export const EFFORT_OPTIONS = ["Low", "Medium", "High", "Extra High", "Max"];
 export const DEFAULT_COMPOSER_EFFORT = "High";

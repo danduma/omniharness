@@ -79,13 +79,8 @@ const HARDCODED_WORKER_MODELS: WorkerModelCatalog = {
     { value: "anthropic/claude-sonnet-5-5", label: "Sonnet 5.5" },
     { value: "anthropic/claude-sonnet-5", label: "Sonnet 5" },
   ],
-  // Slugs documented at https://antigravity.google/docs/models. The account's
-  // real list comes from `agy models` once the CLI is installed.
-  antigravity: [
-    { value: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (xhigh)" },
-    { value: "gemini-4-hydrogen-medium", label: "Gemini 4 Hydrogen (medium)" },
-    { value: "gemini-pro-orchestrator", label: "Gemini Pro Orchestrator" },
-  ],
+  // Only `agy models` can confirm the signed-in account's available models.
+  antigravity: [],
 };
 
 const DEPRECATED_WORKER_MODELS: Partial<Record<SupportedWorkerType, Set<string>>> = {
@@ -328,6 +323,9 @@ export class WorkerModelCatalogManager {
 
     try {
       this.cachedCatalog = normalizeCachedCatalog(await this.loadCachedCatalog?.() ?? null);
+      // Older caches include unverified fallbacks. Confirm availability again
+      // after startup rather than presenting persisted options as CLI results.
+      if (this.cachedCatalog) this.cachedCatalog.antigravity = [];
     } catch {
       this.cachedCatalog = null;
     }
@@ -365,13 +363,18 @@ export class WorkerModelCatalogManager {
     }
 
     if (antigravityResult.status === "fulfilled" && antigravityResult.value.length > 0) {
-      // The CLI's list is authoritative for the signed-in account, so it leads.
-      baseCatalog.antigravity = mergeModelOptions(antigravityResult.value, HARDCODED_WORKER_MODELS.antigravity);
+      baseCatalog.antigravity = mergeModelOptions(antigravityResult.value, []);
       emitNamedEvent({ kind: "worker.models_discovered", workerType: "antigravity", count: antigravityResult.value.length });
     } else {
-      // Not surfaced as a toast: most installs do not have `agy`, and the
-      // documented fallback list stays usable.
+      baseCatalog.antigravity = [];
       emitNamedEvent({ kind: "worker.models_discovery_failed", workerType: "antigravity" });
+      emitNamedEvent({
+        kind: "error.surfaced",
+        code: "worker.models.discovery_failed",
+        surface: "toast",
+        workerType: "antigravity",
+        message: t("settings.agents.antigravityModelDiscoveryFailed"),
+      });
     }
 
     return baseCatalog;

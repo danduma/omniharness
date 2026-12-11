@@ -35,7 +35,9 @@ export function ComposerModelPicker({
   className,
 }: ComposerModelPickerProps) {
   useI18nSnapshot();
-  const selectedLabel = options.find((option) => option.value === value)?.label ?? value;
+  const selectedLabel = options.length === 0
+    ? t("settings.agents.noModelsReported")
+    : options.find((option) => option.value === value)?.label ?? value;
   const hasSelectedOption = options.some((option) => option.value === value);
   const controlClassName = cn(
     "h-7 min-w-0 appearance-none rounded-md border-0 bg-transparent py-0 pl-1.5 pr-5 text-xs font-normal shadow-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/45 sm:h-8 sm:pl-2 sm:text-sm",
@@ -93,15 +95,15 @@ export function ComposerModelPicker({
       fullWidth ? "w-full min-w-0" : "w-auto max-w-none shrink-0",
     )}>
       <select
-        value={value}
+        value={options.length === 0 ? "" : value}
         aria-label={t("conversation.composer.workerModelAria")}
         title={selectedLabel}
-        disabled={disabled}
+        disabled={disabled || options.length === 0}
         onChange={(event) => onChange(event.target.value)}
         className={cn(controlClassName, !fullWidth && "[field-sizing:content]")}
       >
         {!hasSelectedOption ? (
-          <option value={value}>{selectedLabel}</option>
+          <option value={options.length === 0 ? "" : value}>{selectedLabel}</option>
         ) : null}
         {options.map((option) => (
           <option key={option.value} value={option.value}>

@@ -90,6 +90,7 @@
   "settings.agents.dangerouslySkipPermissions": "YOLO / Dangerously skip permissions",
   "settings.agents.workerAvailability": "État de disponibilité des workers",
   "settings.agents.openCodeModelDiscoveryFailed": "La détection des modèles OpenCode a échoué. La liste en cache est conservée.",
+  "settings.agents.antigravityModelDiscoveryFailed": "La découverte des modèles Antigravity a échoué. Aucun modèle ne peut être sélectionné.",
   "settings.agents.refreshAvailability": "Actualiser la disponibilité",
   "settings.agents.refreshingAvailability": "Actualisation...",
   "settings.agents.unavailableNow": "Indisponible pour le moment.",

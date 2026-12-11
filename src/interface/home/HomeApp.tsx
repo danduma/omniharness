@@ -888,6 +888,9 @@ export function HomeApp({
   }, [activeWorkerModelOptions, vm.activeWorkerModelType, selectedModel]);
 
   const composerModelOptions = useMemo(() => {
+    if (vm.activeWorkerModelType === "antigravity" && activeWorkerModelOptions.length === 0) {
+      return activeWorkerModelOptions;
+    }
     const resolved = resolveSelectedWorkerModel(vm.activeWorkerModelType, selectedModel);
     if (!selectedModel || activeWorkerModelOptions.some((option) => option.value === resolved)) {
       return activeWorkerModelOptions;

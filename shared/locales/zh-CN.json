@@ -90,6 +90,7 @@
   "settings.agents.dangerouslySkipPermissions": "YOLO / Dangerously skip permissions",
   "settings.agents.workerAvailability": "Worker 可用状态",
   "settings.agents.openCodeModelDiscoveryFailed": "OpenCode 模型发现失败。将保留缓存的模型列表。",
+  "settings.agents.antigravityModelDiscoveryFailed": "Antigravity 模型发现失败。没有可供选择的模型。",
   "settings.agents.refreshAvailability": "刷新可用性",
   "settings.agents.refreshingAvailability": "正在刷新...",
   "settings.agents.unavailableNow": "当前不可用。",

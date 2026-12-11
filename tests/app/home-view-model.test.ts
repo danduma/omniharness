@@ -76,6 +76,13 @@ function useRenderViewModel(
 }
 
 describe("useHomeViewModel", () => {
+  it("offers no Antigravity models until the CLI reports them", () => {
+    expect(getWorkerModelOptions(undefined, "antigravity")).toEqual([]);
+    expect(getWorkerModelOptions({ antigravity: [] }, "antigravity")).toEqual([]);
+    const reported = [{ value: "gemini-4-neon-high", label: "Gemini 4 Neon (High)" }];
+    expect(getWorkerModelOptions({ antigravity: reported }, "antigravity")).toEqual(reported);
+  });
+
   it("keeps historical Gemini conversations readable without offering the retired CLI", () => {
     const existing = useRenderViewModel(createState({ runs: [createRun({ preferredWorkerType: "gemini" })] }), undefined, "gemini");
     expect(existing.composerWorkerOptions.map((option) => option.value)).not.toContain("gemini");

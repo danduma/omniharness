@@ -90,6 +90,7 @@
   "settings.agents.dangerouslySkipPermissions": "YOLO / Dangerously skip permissions",
   "settings.agents.workerAvailability": "Worker 사용 가능 상태",
   "settings.agents.openCodeModelDiscoveryFailed": "OpenCode 모델 검색에 실패했습니다. 캐시된 모델 목록을 유지합니다.",
+  "settings.agents.antigravityModelDiscoveryFailed": "Antigravity 모델을 가져오지 못했습니다. 선택할 수 있는 모델이 없습니다.",
   "settings.agents.refreshAvailability": "사용 가능 여부 새로고침",
   "settings.agents.refreshingAvailability": "새로고침 중...",
   "settings.agents.unavailableNow": "현재 사용할 수 없습니다.",
