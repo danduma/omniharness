@@ -1,5 +1,5 @@
 import { StateManager } from "@/lib/state-manager";
-import { getWorkerModelOptions } from "@/interface/home/utils";
+import { getWorkerModelOptions, resolveDefaultWorkerModel } from "@/interface/home/utils";
 import { runtimeErrorMessage } from "@/runtime-api/request";
 import type { RuntimeAPIs } from "@/runtime-api/types";
 import type { WorkerModelCatalog } from "@/shared/home-types";
@@ -41,7 +41,7 @@ export class HandoffManager extends StateManager<HandoffManagerState> {
   configureTargetModels(targetModels: Partial<WorkerModelCatalog> | undefined) { this.targetModels = targetModels; }
   private getTargetDefaults(targetWorkerType: SupportedWorkerType) {
     return {
-      model: getWorkerModelOptions(this.targetModels, targetWorkerType)[0]?.value ?? "",
+      model: resolveDefaultWorkerModel(getWorkerModelOptions(this.targetModels, targetWorkerType), targetWorkerType),
       effort: "High",
       accountId: "",
     };

@@ -3,6 +3,7 @@ import type { ChatAttachment } from "@/lib/chat-attachments";
 import { formatHumanDuration } from "@/lib/conversation-workers";
 import { isTerminalRunStatus } from "@/lib/run-status";
 import { getLatestUnresolvedWorkerStuckEvent } from "@/lib/worker-stuck-events";
+import { sortModelOptions } from "@/shared/model-order";
 import { normalizeReasoningEffort } from "@/shared/reasoning-effort";
 import { SUPPORTED_WORKER_TYPES, type SupportedWorkerType } from "@/shared/worker-types";
 import { DEFAULT_COMPOSER_EFFORT, EFFORT_OPTIONS, RUN_PATH_PATTERN, WORKER_OPTIONS, FALLBACK_WORKER_MODEL_OPTIONS } from "./constants";
@@ -1096,7 +1097,7 @@ export function resolveComposerEffortValue(selectedEffort: string) {
 
 export function getWorkerModelOptions(catalog: Partial<WorkerModelCatalog> | undefined, workerType: WorkerType) {
   const discoveredModels = catalog?.[workerType];
-  return discoveredModels?.length ? discoveredModels : FALLBACK_WORKER_MODEL_OPTIONS[workerType];
+  return sortModelOptions(discoveredModels?.length ? discoveredModels : FALLBACK_WORKER_MODEL_OPTIONS[workerType]);
 }
 
 /**
@@ -1123,6 +1124,7 @@ export function resolveComposerModelAfterWorkerChange(args: {
 }
 
 const SOL_MODEL_PATTERN = /^(?:openai\/)?gpt-(\d+(?:\.\d+)*)-sol$/;
+const OPUS_MODEL_PATTERN = /^(?:anthropic\/)?claude-opus-(\d+(?:-\d{1,2})?)$/;
 
 function compareVersions(left: string, right: string) {
   const a = left.split(".").map(Number);
@@ -1136,14 +1138,16 @@ function compareVersions(left: string, right: string) {
 
 /**
  * The model a worker starts on when the user has no usable choice for it.
- * Codex starts on its newest Sol rather than whatever the CLI ranks first,
- * which is often a slower flagship.
+ * Pickers list the newest flagship first, so the default is chosen here
+ * rather than taken from the top: Codex starts on its newest Sol and Claude
+ * on its newest Opus.
  */
 export function resolveDefaultWorkerModel(options: WorkerModelOption[], workerType: WorkerType) {
-  if (workerType === "codex") {
+  const pattern = workerType === "codex" ? SOL_MODEL_PATTERN : workerType === "claude" ? OPUS_MODEL_PATTERN : null;
+  if (pattern) {
     let newest: { value: string; version: string } | null = null;
     for (const option of options) {
-      const version = SOL_MODEL_PATTERN.exec(option.value)?.[1];
+      const version = pattern.exec(option.value)?.[1]?.replace("-", ".");
       if (version && (!newest || compareVersions(version, newest.version) > 0)) {
         newest = { value: option.value, version };
       }

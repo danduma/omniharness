@@ -6,7 +6,7 @@ import { WorkerLaunchControls } from "@/components/composer/WorkerLaunchControls
 import { formatAccountOptionLabel } from "@/interface/home/account-labels";
 import { EFFORT_OPTIONS, WORKER_OPTIONS } from "@/interface/home/constants";
 import type { AccountRecord, WorkerModelCatalog, WorkerType } from "@/interface/home/types";
-import { getWorkerModelOptions } from "@/interface/home/utils";
+import { getWorkerModelOptions, resolveDefaultWorkerModel } from "@/interface/home/utils";
 import { decodeClaudeGatewayModel } from "@/lib/claude-model-gateway";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import {
@@ -63,7 +63,7 @@ export function PresetCommandsSettings({ settings, setSetting, workerModels, acc
   const update = (id: string, patch: Partial<Omit<PresetCommand, "id">>) => save(updatePresetCommand(presets, id, patch));
 
   const handleWorkerTypeChange = (preset: PresetCommand, workerType: PresetCommand["workerType"]) => {
-    const model = getWorkerModelOptions(workerModels, workerType)[0]?.value ?? preset.model;
+    const model = (resolveDefaultWorkerModel(getWorkerModelOptions(workerModels, workerType), workerType) || undefined) ?? preset.model;
     // Accounts belong to one CLI, so a CLI change falls back to Auto.
     update(preset.id, { workerType, model, accountId: null });
   };

@@ -12,6 +12,7 @@ import { requireApiSession } from "@/server/auth/guards";
 import { mergeClaudeGatewayModelsIntoCatalog, WorkerModelCatalogManager, type WorkerModelCatalog } from "@/server/worker-models";
 import { readClaudeGatewayModelsFromSettingRows } from "@/server/integrations/claude-model-gateway/settings";
 import type { OmniHttpHandler } from "@/runtime/http/registry";
+import { sortModelCatalog } from "@/shared/model-order";
 
 interface RuntimeDoctorResult {
   type: string;
@@ -161,6 +162,7 @@ export const handleAgentsCatalogRequest: OmniHttpHandler = async (request) => {
         action: "Load configured models",
       }));
     }
+    workerModels = sortModelCatalog(workerModels);
     const { env: runtimeSettingsEnv, decryptionFailures } = hydrateRuntimeEnvFromSettings(allSettings);
     const workerDetectionEnv = {
       ...process.env,

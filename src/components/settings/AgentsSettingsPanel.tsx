@@ -17,6 +17,7 @@ import { ClaudeModelGatewaySettings } from "./ClaudeModelGatewaySettings";
 import { useRuntimeAPIs } from "@/runtime-api/provider";
 import { ClaudeAccountAuthManager } from "@/interface/home/ClaudeAccountAuthManager";
 import { ClaudeAccountSettings } from "./ClaudeAccountSettings";
+import { sortModelOptions } from "@/shared/model-order";
 
 interface AgentsSettingsPanelProps {
   settings: Record<string, string>;
@@ -275,7 +276,7 @@ export function AgentsSettingsPanel({
           const priorityIndex = displayedAllowedWorkerTypes.indexOf(worker.type);
           const canMoveUp = isChecked && priorityIndex > 0;
           const canMoveDown = isChecked && priorityIndex >= 0 && priorityIndex < displayedAllowedWorkerTypes.length - 1;
-                  const modelOptions = workerModels?.[worker.type] ?? [];
+                  const modelOptions = sortModelOptions(workerModels?.[worker.type] ?? []);
                   const workerAccounts = accountsByWorkerType.get(worker.type) ?? [];
           const hasLocalAccount = workerAccounts.some((account) => account.authMode === "local_session");
           const availabilityMessage = getWorkerAvailabilityMessage(worker);

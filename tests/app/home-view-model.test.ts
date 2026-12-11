@@ -12,7 +12,7 @@ vi.mock("react", () => ({
 }));
 
 import { useHomeViewModel } from "@/interface/home/useHomeViewModel";
-import { getWorkerModelOptions } from "@/interface/home/utils";
+import { getWorkerModelOptions, resolveDefaultWorkerModel } from "@/interface/home/utils";
 
 function createState(overrides: Partial<EventStreamState> = {}): EventStreamState {
   return {
@@ -99,15 +99,14 @@ describe("useHomeViewModel", () => {
     expect(viewModel.autoSelectedWorkerType).not.toBe("gemini");
   });
 
-  it("offers Claude Opus 5.5 as the frontend fallback default", () => {
-    expect(getWorkerModelOptions(undefined, "claude")[0]).toEqual(
-      { value: "claude-opus-5-5", label: "Opus 5.5" },
-    );
-    expect(getWorkerModelOptions(undefined, "claude").slice(0, 5)).toEqual([
-      { value: "claude-opus-5-5", label: "Opus 5.5" },
+  it("offers Claude Opus 5.5 as the frontend fallback default while listing families in order", () => {
+    const options = getWorkerModelOptions(undefined, "claude");
+    expect(resolveDefaultWorkerModel(options, "claude")).toBe("claude-opus-5-5");
+    expect(options.slice(0, 5)).toEqual([
       { value: "claude-fable-5-2", label: "Fable 5.2" },
       { value: "claude-fable-5-1", label: "Fable 5.1" },
       { value: "claude-fable-5", label: "Fable 5" },
+      { value: "claude-opus-5-5", label: "Opus 5.5" },
       { value: "claude-opus-5", label: "Opus 5" },
     ]);
   });
