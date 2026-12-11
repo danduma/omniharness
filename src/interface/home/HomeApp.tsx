@@ -467,7 +467,7 @@ export function HomeApp({
   }, []);
 
   // Filter event stream state
-  const filterEventStreamState = useCallback((incoming: EventStreamState) => {
+  const filterEventStreamState = useCallback((incoming: EventStreamState, options: { syncQueue?: boolean } = {}) => {
     let next = mergePendingCreatedConversationSnapshots(incoming, pendingCreatedConversationSnapshotsRef.current);
     const sentMerge = mergePendingSentConversationMessages(
       next,
@@ -479,7 +479,7 @@ export function HomeApp({
     const pendingDeleted = pendingDeletedRunIdsRef.current;
     const reconcile = (s: EventStreamState) => {
       const snapshotRunId = s.snapshotRunId?.trim();
-      if (snapshotRunId) {
+      if (snapshotRunId && options.syncQueue !== false) {
         busyMessageQueueManager.setQueuedMessages(s.queuedMessages || [], { runId: snapshotRunId });
       }
       return s;

@@ -108,20 +108,21 @@ describe("BusyMessageQueueManager", () => {
     expect(manager.getQueuedMessagesForRun("run-a")).toEqual([pendingAgain]);
   });
 
-  it("ignores older authoritative server snapshots after the server removed an active row", () => {
+  it("restores a queued row when a snapshot built before it was inserted is followed by one that has it", () => {
     const manager = new BusyMessageQueueManager();
     const queuedMessage = buildQueuedMessage({
-      id: "queued-late-server-frame",
+      id: "queued-after-old-frame",
       runId: "run-a",
       status: "pending",
       updatedAt: "2026-05-25T00:00:01.000Z",
     });
 
-    manager.setQueuedMessages([queuedMessage], false);
-    manager.setQueuedMessages([], false);
-    manager.setQueuedMessages([queuedMessage], false);
+    // POST response lands first, then a frame built before the insert, then a current frame.
+    manager.upsertQueuedMessage(queuedMessage);
+    manager.setQueuedMessages([], { runId: "run-a", notify: false });
+    manager.setQueuedMessages([queuedMessage], { runId: "run-a", notify: false });
 
-    expect(manager.getQueuedMessagesForRun("run-a")).toEqual([]);
+    expect(manager.getQueuedMessagesForRun("run-a")).toEqual([queuedMessage]);
   });
 
   it("removes terminal rows supplied by a mutation response", () => {

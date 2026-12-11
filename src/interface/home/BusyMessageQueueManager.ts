@@ -140,9 +140,12 @@ export class BusyMessageQueueManager extends StateManager<BusyMessageQueueState>
       const scopedCurrentMessages = scopedRunId
         ? current.queuedMessages.filter((message) => message.runId === scopedRunId)
         : current.queuedMessages;
-      const incomingMessages = scopedIncomingMessages.filter(
-        (message) => !isStaleServerAbsentActiveMessage(message, current.serverAbsentMessageUpdatedAtById),
-      );
+      // Server snapshot rows are authoritative: a row present here exists on
+      // the server, whatever an earlier frame said. Absence bookkeeping only
+      // gates partial mutation responses (`upsertQueuedMessage`). Filtering
+      // snapshot rows through it made one frame built before the row was
+      // inserted hide that row until a full reload.
+      const incomingMessages = scopedIncomingMessages;
       const incomingIds = new Set(incomingMessages.map((message) => message.id));
       const pendingQueuedMessageIds = new Set(current.pendingQueuedMessageIds);
       for (const incomingId of incomingIds) {

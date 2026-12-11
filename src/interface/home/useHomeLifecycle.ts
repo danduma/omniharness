@@ -68,7 +68,7 @@ interface UseHomeLifecycleProps {
   hydratedRunSelectionId: string | null;
   themeMode: "day" | "night";
   setThemeMode: React.Dispatch<React.SetStateAction<"day" | "night">>;
-  filterEventStreamState?: (state: EventStreamState) => EventStreamState;
+  filterEventStreamState?: (state: EventStreamState, options?: { syncQueue?: boolean }) => EventStreamState;
   getSnapshotChecksum?: () => string | null | undefined;
   runnerConnection?: RunnerConnection;
 }
@@ -202,7 +202,9 @@ export function useHomeLifecycle({
         if (!isActive) {
           return;
         }
-        reconcileServerCatalog?.(filterEventStreamState?.(data) ?? data);
+        // The overtaken snapshot is stale for the selected conversation, so
+        // its queue must not overwrite rows a newer live frame delivered.
+        reconcileServerCatalog?.(filterEventStreamState?.(data, { syncQueue: false }) ?? data);
       },
       applyGoalEvent,
       onStreamResync: () => {
