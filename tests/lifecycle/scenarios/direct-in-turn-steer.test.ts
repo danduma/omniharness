@@ -281,6 +281,11 @@ describe("lifecycle — steering a running direct Claude turn", () => {
       8_000,
       "the follow-up prompt",
     );
+    const prompts = fake!.methods().filter((entry) => entry.method === "session/prompt");
+    expect(prompts.map((entry) => entry.params?.prompt)).toEqual([
+      [{ type: "text", text: "Write the migration." }],
+      [{ type: "text", text: "Now add a test." }],
+    ]);
     // Steer the follow-up too: the session must still steer after a steer.
     const secondSteer = await client.fetch(`/api/conversations/${runId}/messages`, {
       method: "POST",
@@ -395,8 +400,7 @@ describe("lifecycle — steering a running direct Claude turn", () => {
     });
     const replacement = fake!.methods().filter((entry) => entry.method === "session/prompt")[1]!;
     const replacementText = (replacement.params?.prompt as Array<{ type: string; text?: string }>)[0]?.text ?? "";
-    expect(replacementText.startsWith("OmniHarness steer notice:")).toBe(true);
-    expect(replacementText).toContain("Check the timezone handling first.");
+    expect(replacementText).toBe("OmniHarness interrupted the previous turn to deliver this message.\n\nCheck the timezone handling first.");
     expect(fake!.methods().map((entry) => entry.method)).toContain("session/cancel");
 
     // Let the replacement turn finish on its own (no steer arrives for it).

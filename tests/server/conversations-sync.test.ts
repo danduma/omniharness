@@ -363,7 +363,7 @@ describe("syncConversationSessions", () => {
     }));
     expect(mockAskAgent).toHaveBeenCalledWith(
       workerId,
-      expect.stringContaining("Resume the interrupted task now"),
+      "Your previous turn was interrupted by an OmniHarness restart. Please continue where you left off.",
     );
   });
 
@@ -772,7 +772,7 @@ describe("syncConversationSessions", () => {
     }));
     expect(mockAskAgent).toHaveBeenCalledWith(
       activeWorkerId,
-      expect.stringContaining("Resume the interrupted task now"),
+      "Your previous turn was interrupted by an OmniHarness restart. Please continue where you left off.",
     );
   });
 
@@ -1252,7 +1252,7 @@ describe("syncConversationSessions", () => {
 
     expect(worker?.status).toBe("idle");
     expect(run?.status).toBe("done");
-    expect(mockAskAgent).toHaveBeenCalledWith(workerId, expect.stringContaining("User message:\ncontinue"));
+    expect(mockAskAgent).toHaveBeenCalledWith(workerId, "continue");
     expect(queued?.status).toBe("delivered");
     const events = await db.select().from(executionEvents).where(eq(executionEvents.runId, runId));
     expect(events).toEqual(expect.arrayContaining([

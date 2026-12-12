@@ -281,7 +281,7 @@ describe("reconcileRunRecovery", () => {
     }));
     expect(mockAskAgent).toHaveBeenCalledWith(
       workerId,
-      expect.stringContaining("Resume the interrupted task now"),
+      "Your previous turn was interrupted by an OmniHarness restart. Please continue where you left off.",
     );
     const run = await db.select().from(runs).where(eq(runs.id, runId)).get();
     const worker = await db.select().from(workers).where(eq(workers.id, workerId)).get();

@@ -1102,6 +1102,8 @@ describe("POST /api/conversations", () => {
       type: "claude",
       model: "custom-commit-model",
     }));
+    await waitFor(() => mockAskAgent.mock.calls.length, (count) => count > 0);
+    expect(mockAskAgent.mock.calls[0]?.[1]).toBe(initialMessage?.content);
     expect(presetEvent?.event).toEqual({
       kind: "conversation.preset_command_selected",
       runId: payload.runId,
@@ -1357,7 +1359,7 @@ describe("POST /api/conversations", () => {
     );
   });
 
-  it("hardens consultative direct prompts without changing the normal worker permission mode", async () => {
+  it("sends the opening message verbatim with the configured worker permission mode", async () => {
     const command = "How would you tweak the landing page? Don't do anything, just suggest.";
     mockSpawnAgent.mockResolvedValueOnce({
       name: "worker-consult",
@@ -1403,13 +1405,7 @@ describe("POST /api/conversations", () => {
     }));
     expect(mockAskAgent).toHaveBeenCalledWith(
       createdWorker?.id,
-      expect.stringContaining("Treat a user's request for an outcome as authorization for the normal, safe, in-scope steps required to complete it"),
-      undefined,
-      expect.objectContaining({ onAccepted: expect.any(Function) }),
-    );
-    expect(mockAskAgent).toHaveBeenCalledWith(
-      createdWorker?.id,
-      expect.stringContaining(`User message:\n${command}`),
+      command,
       undefined,
       expect.objectContaining({ onAccepted: expect.any(Function) }),
     );

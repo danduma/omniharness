@@ -14,7 +14,7 @@ import {
   resolveDirectRunStatusFromWorkerOutput,
   updateDirectRunStatusFromWorkerOutput,
 } from "@/server/conversations/direct-run-status";
-import { buildDirectWorkerPrompt } from "@/server/conversations/direct-worker-prompt";
+import { INTERRUPTED_DIRECT_TURN_PROMPT } from "@/server/conversations/harness-prompt-preambles";
 import {
   isWorkerTurnSupersededError,
   isWorkerTurnGenerationCurrent,
@@ -84,12 +84,6 @@ async function spawnOrAdoptRuntimeAgent(args: {
     });
   }
 }
-
-const INTERRUPTED_DIRECT_TURN_PROMPT = buildDirectWorkerPrompt([
-  "The OmniHarness runner restarted while you were working.",
-  "Resume the interrupted task now and continue any implementation, edits, tests, or other workspace changes already authorized by the user's latest request.",
-  "Do not stop merely to report the restart, repeat work that is already complete, or wait for another user message.",
-].join(" "));
 
 function normalizedAgentState(value: string | null | undefined) {
   return (value ?? "").trim().toLowerCase().split(":")[0]?.trim() ?? "";

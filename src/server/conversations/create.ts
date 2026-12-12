@@ -50,7 +50,6 @@ import {
   type LoadedExternalClaudeSession,
 } from "@/server/external-sessions/discovery";
 import { join } from "path";
-import { buildDirectWorkerPrompt } from "./direct-worker-prompt";
 import { readInitialGoalObjective, startInitialGoal } from "./initial-goal";
 import { allocateWorkerAccount, validateExplicitWorkerAccount } from "@/server/accounts/account-allocator";
 import { extractQuotaResetInfo } from "@/server/quota/reset-parser";
@@ -62,11 +61,6 @@ import { hasVerifiedDeadCredentialMarker } from "@/lib/provider-account-failures
 import { resolveCredentialAuthFailureMessage } from "./credential-auth-failure";
 import { normalizeReasoningEffort } from "@/shared/reasoning-effort";
 import { refuseRetiredWorker } from "@/server/workers/provider-support";
-
-
-function buildInitialWorkerPrompt(command: string) {
-  return buildDirectWorkerPrompt(command);
-}
 
 async function importExternalClaudeHistory(args: {
   runId: string;
@@ -457,9 +451,7 @@ async function runInitialWorkerTurn(args: {
   cwd: string;
   agent: AgentRecord;
   mode: ConversationMode;
-  command: string;
-  /** Sent verbatim instead of the mode's wrapped prompt, e.g. an opening `/goal`. */
-  rawPrompt?: string;
+  prompt: string;
   imageAttachments?: ResolvedImageAttachment[];
 }) {
   try {
@@ -473,7 +465,6 @@ async function runInitialWorkerTurn(args: {
     }).where(eq(workers.id, args.workerId));
     notifyEventStreamSubscribers();
 
-    const initialPrompt = args.rawPrompt ?? buildInitialWorkerPrompt(args.command);
     const onAccepted = async () => {
       await appendLifecycleEntry({
         runId: args.runId,
@@ -483,8 +474,8 @@ async function runInitialWorkerTurn(args: {
       });
     };
     const response = args.imageAttachments?.length
-      ? await askAgent(args.workerId, initialPrompt, args.imageAttachments, { onAccepted })
-      : await askAgent(args.workerId, initialPrompt, undefined, { onAccepted });
+      ? await askAgent(args.workerId, args.prompt, args.imageAttachments, { onAccepted })
+      : await askAgent(args.workerId, args.prompt, undefined, { onAccepted });
     let snapshot: AgentRecord | null = null;
     try {
       snapshot = await getAgent(args.workerId);
@@ -747,8 +738,7 @@ async function startDirectWorkerConversation(args: {
       cwd: args.cwd,
       agent,
       mode: "direct",
-      command: args.command,
-      ...(initialGoal?.kind === "started" ? { rawPrompt: initialGoal.prompt } : {}),
+      prompt: initialGoal?.kind === "started" ? initialGoal.prompt : args.command,
       imageAttachments: args.imageAttachments,
     }));
   } catch (error) {

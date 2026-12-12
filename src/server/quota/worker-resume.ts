@@ -1,5 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { askAgent, cancelAgent, spawnAgent, getAgent, type AgentRecord } from "@/server/bridge-client";
+import { QUOTA_RESUME_PROMPT } from "@/server/conversations/harness-prompt-preambles";
 import { db } from "@/server/db";
 import { recoveryIncidents, runs, workers } from "@/server/db/schema";
 import { recordExecutionEvent } from "@/server/events/execution-event-store";
@@ -86,18 +87,6 @@ function shouldPromptResumedWorker(state: string | null | undefined) {
   return !/\b(working|running|busy|starting|pending)\b/i.test(state ?? "");
 }
 
-function buildQuotaResumePrompt(worker: typeof workers.$inferSelect) {
-  const planHint = worker.initialPrompt?.trim()
-    ? "Use your original assignment and the saved session history as the source of truth."
-    : "Use the saved session history and current repository state as the source of truth.";
-
-  return [
-    "Continue the interrupted work now that the quota wait has cleared.",
-    planHint,
-    "Review where you left off, continue implementation or verification, and report clearly if anything is still blocked.",
-  ].join(" ");
-}
-
 async function insertWorkerSessionResumedEvent(args: {
   runId: string;
   workerId: string;
@@ -125,7 +114,7 @@ async function promptResumedQuotaWorker(args: {
   incidentId: string;
   turnGeneration: number;
 }) {
-  const prompt = buildQuotaResumePrompt(args.worker);
+  const prompt = QUOTA_RESUME_PROMPT;
   const response = await runWorkerTurn(args.worker.id, async () => {
     try {
       return await askAgent(

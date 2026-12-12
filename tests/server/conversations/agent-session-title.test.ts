@@ -220,14 +220,9 @@ describe("applyAgentSessionTitle", () => {
     expect(await readTitle(runId)).toBe("Custom provider title");
   });
 
-  it("rejects a title that leaks the direct-control prompt", async () => {
+  it("rejects a short title from a legacy direct-control prompt", async () => {
     const runId = await insertRun("Fix the caption editor mode switch");
-    const leakedTitle = [
-      "OmniHarness direct-control instruction:",
-      "Treat a user's request for an outcome as authorization for the normal, safe, in-scope steps required to complete it.",
-      "User message:",
-      "Fix the caption editor mode switch",
-    ].join(" ");
+    const leakedTitle = "OmniHarness direct-control instruction: Treat a user's request for an outcome...";
 
     await applyAgentSessionTitle({ runId, title: leakedTitle });
 

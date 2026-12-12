@@ -746,9 +746,7 @@ async function deliverInterruptedQueuedMessage(args: {
         return;
       }
 
-      let workerPrompt = buildSteerWorkerPrompt(workerContent, {
-        direct: run.mode === "direct" || run.mode === "commit",
-      });
+      let workerPrompt = buildSteerWorkerPrompt(workerContent);
       if (!cancellationSettled) {
         const currentWorker = await db.select().from(workers).where(eq(workers.id, worker.id)).get();
         const recreated = await recreateWorkerFromTranscript({

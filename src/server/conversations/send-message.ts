@@ -49,7 +49,6 @@ import {
 import { updateDirectRunStatusFromWorkerOutput } from "./direct-run-status";
 import { isManualStopCommand } from "@/interface/home/busy-message-behavior";
 import { emitNamedEvent } from "@/server/events/named-events";
-import { buildDirectWorkerPrompt } from "./direct-worker-prompt";
 import { extractQuotaResetInfo } from "@/server/quota/reset-parser";
 import { handleWorkerQuotaExhaustion } from "@/server/quota/recovery";
 import { runQuotaRecoveryMutation } from "@/server/quota/recovery-mutation";
@@ -881,7 +880,7 @@ async function askDirectWorkerWithResume(
   promptOverride?: string | null,
   expectedTurnGeneration?: number,
 ) {
-  const workerPrompt = promptOverride ?? buildDirectWorkerPrompt(content);
+  const workerPrompt = promptOverride ?? content;
   try {
     return await askAgentWithAuthRetry(worker.id, workerPrompt, imageAttachments, expectedTurnGeneration);
   } catch (error) {
@@ -2097,7 +2096,7 @@ async function sendConversationMessageUnlocked(args: SendConversationMessageArgs
   const selectedWorker = await reconcileDirectWorkerSelection({
     run,
     worker,
-    nextUserPrompt: buildDirectWorkerPrompt(workerContent),
+    nextUserPrompt: workerContent,
   });
   const promptOverride = selectedWorker?.replayPrompt ?? null;
   if (selectedWorker) {

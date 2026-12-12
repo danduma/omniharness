@@ -4,7 +4,7 @@ import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import { promisify } from "util";
-import { TRANSCRIPT_REPLAY_INSTRUCTION } from "@/server/conversations/harness-prompt-preambles";
+import { TRANSCRIPT_REPLAY_NOTICE } from "@/server/conversations/harness-prompt-preambles";
 import { readVisibleConversationTranscript } from "@/server/conversations/visible-transcript";
 import { isBridgeOutputEntry, type WorkerEntry } from "@/server/workers/entries-types";
 import { readWorkerOutputEntries } from "@/server/workers/output-store";
@@ -70,7 +70,7 @@ function renderTranscriptReplayPrompt(entries: WorkerEntry[], nextUserPrompt: st
     : transcript;
 
   return [
-    TRANSCRIPT_REPLAY_INSTRUCTION,
+    TRANSCRIPT_REPLAY_NOTICE,
     "",
     "Saved transcript:",
     trimmedTranscript || "(No transcript text was captured.)",

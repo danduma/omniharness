@@ -173,7 +173,7 @@ describe("POST /api/conversations/[id]/messages", () => {
     const prompt = mockAskAgent.mock.calls.at(-1)?.[1] as string;
     expect(prompt).toContain("User: original question");
     expect(prompt).toContain("Assistant: original answer");
-    expect(prompt.trimEnd().endsWith("my next question")).toBe(true);
+    expect(prompt.endsWith("Next user prompt:\nmy next question")).toBe(true);
     const forkedWorker = await db.select().from(workers).where(eq(workers.runId, forkedRunId)).get();
     const inputs = (await readWorkerOutputEntries(forkedRunId, forkedWorker!.id)).filter((entry) => entry.type === "user_input");
     expect(inputs.map((entry) => entry.text)).toEqual(["original question", "my next question"]);
@@ -1292,13 +1292,7 @@ describe("POST /api/conversations/[id]/messages", () => {
     });
     expect(mockAskAgent).toHaveBeenCalledWith(
       workerId,
-      expect.stringContaining("Treat a user's request for an outcome as authorization for the normal, safe, in-scope steps required to complete it"),
-      undefined,
-      { expectedTurnGeneration: 0 },
-    );
-    expect(mockAskAgent).toHaveBeenCalledWith(
-      workerId,
-      expect.stringContaining(`User message:\n${content}`),
+      content,
       undefined,
       { expectedTurnGeneration: 0 },
     );

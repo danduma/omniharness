@@ -251,8 +251,8 @@ describe("resumeQuotaExhaustedWorkers", () => {
 
     expect(entriesAtAskStart.map((entry) => entry.type)).not.toContain("supervisor_input");
     const deliveredEntries = await readWorkerOutputEntries(runId, workerId);
-    expect(deliveredEntries.find((entry) => entry.type === "supervisor_input")?.text).toContain(
-      "Continue the interrupted work now that the quota wait has cleared.",
+    expect(deliveredEntries.find((entry) => entry.type === "supervisor_input")?.text).toBe(
+      "The quota wait has ended. Please continue where you left off.",
     );
   });
 

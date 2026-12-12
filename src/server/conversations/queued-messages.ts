@@ -24,7 +24,6 @@ import {
 } from "./worker-turn-gate";
 import { updateDirectRunStatusFromWorkerOutput } from "./direct-run-status";
 import { persistRunFailure } from "@/server/runs/failures";
-import { buildDirectWorkerPrompt } from "./direct-worker-prompt";
 import { extractQuotaResetInfo } from "@/server/quota/reset-parser";
 import { handleWorkerQuotaExhaustion } from "@/server/quota/recovery";
 import { resolveRecoveryIncidentsAfterHealthyTurn } from "@/server/runs/recovery-incidents";
@@ -57,12 +56,6 @@ export class EmptyQueuedWorkerOutputError extends Error {
     super(`Agent stopped without producing output. ${suffix}`);
     this.name = "EmptyQueuedWorkerOutputError";
   }
-}
-
-function workerPromptForRun(run: WorkerResponseRun, content: string) {
-  return run.mode === "direct" || run.mode === "commit"
-    ? buildDirectWorkerPrompt(content)
-    : content;
 }
 
 const lastQueuedMessageCreatedAtByRun = new Map<string, number>();
@@ -846,11 +839,10 @@ async function deliverQueuedWorkerSteering(args: {
       return;
     }
 
-    const queuedPrompt = workerPromptForRun(args.run, args.content);
     const queuedImages = resolveImageAttachments(args.attachments, getAppDataPath);
     const response = queuedImages.length
-      ? await askAgent(args.worker.id, queuedPrompt, queuedImages)
-      : await askAgent(args.worker.id, queuedPrompt);
+      ? await askAgent(args.worker.id, args.content, queuedImages)
+      : await askAgent(args.worker.id, args.content);
     await persistDeliveredWorkerResponse({
       run: args.run,
       workerId: args.worker.id,
@@ -1393,8 +1385,8 @@ async function drainQueuedWorkerMessagesUnlocked({
 
         const drainImages = resolveImageAttachments(normalizedAttachments, getAppDataPath);
         const response = drainImages.length
-          ? await askAgent(workerId, workerPromptForRun(run, workerContent), drainImages)
-          : await askAgent(workerId, workerPromptForRun(run, workerContent));
+          ? await askAgent(workerId, workerContent, drainImages)
+          : await askAgent(workerId, workerContent);
         await db.insert(messages).values(userMessage);
         await persistDeliveredWorkerResponse({
           run,
