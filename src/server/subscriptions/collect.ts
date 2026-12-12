@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { buildClaudeAuthChildEnv, CLAUDE_STATUS_ARGS } from "@/server/accounts/claude-auth-contract";
 import { resolveAccountCliHome, resolveClaudeConfigDir } from "@/server/accounts/cli-home";
 import { stripAmbientCodexSessionEnv, withManagedPath } from "@/server/agent-runtime/tool-env";
+import { emitNamedEvent } from "@/server/events/named-events";
 import type { QuotaWindow, SubscriptionProvider } from "@/shared/subscription-usage";
 import { antigravityKeychainCredentialsExist } from "@/server/workers/availability";
 import { desktopQuota } from "./antigravity-desktop";
@@ -155,8 +156,15 @@ export async function collectSubscription(account: SubscriptionAccount) {
     // signed-in account matches the runner's local session.
     let panelEnv: NodeJS.ProcessEnv = scoped;
     if (!account.isolated && key) {
-      const current = await report("claude", CLAUDE_STATUS_ARGS, env);
-      if (current.loggedIn && current.authMethod === "claude.ai" && identity(current.email, current.orgId) === key) {
+      const current = await report("claude", CLAUDE_STATUS_ARGS, env).catch((error: unknown) => {
+        // The default CLI may be signed out independently of the verified session.
+        emitNamedEvent({
+          kind: "subscription.claude_default_check_failed", accountId: account.id,
+          reason: error instanceof SubscriptionSignInRequired ? "signIn" : "unavailable",
+        });
+        return null;
+      });
+      if (current?.loggedIn && current.authMethod === "claude.ai" && identity(current.email, current.orgId) === key) {
         panelEnv = env;
       }
     }

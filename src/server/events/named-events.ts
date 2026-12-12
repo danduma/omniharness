@@ -743,6 +743,7 @@ export type RecoveryEvent =
 
 export type AccountEvent =
   | { kind: "subscription.probe_started"; accountId: string; workerType: string }
+  | { kind: "subscription.claude_default_check_failed"; accountId: string; reason: "signIn" | "unavailable" }
   | { kind: "subscription.probe_finished"; accountId: string; workerType: string; status: "available" | "signIn" | "openAntigravity" | "unavailable" }
   | { kind: "account.detected"; accountId: string; workerType: string; provider: string; authMode: string }
   | { kind: "account.created"; accountId: string; workerType: string | null; provider: string; authMode: string }
