@@ -7,7 +7,7 @@ import { markdownBlockCopyManager } from "@/components/component-state-managers"
 import { ProjectFileContextMenu } from "@/components/ProjectFileContextMenu";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { useOpenProjectHtml } from "@/lib/use-open-project-html";
-import { isHtmlProjectFile, parseProjectFileReference, type ProjectFileReference } from "@/lib/project-file-links";
+import { isHtmlProjectFile, parseAbsoluteImageReference, parseProjectFileReference, type ProjectFileReference } from "@/lib/project-file-links";
 import { useManagerSelector } from "@/lib/use-manager-snapshot";
 import { cn } from "@/lib/utils";
 
@@ -128,6 +128,7 @@ function ProjectHtmlLink({ reference, label, className, onOpen }: {
 function renderLink({
   href,
   label,
+  isImage = false,
   keyValue,
   inheritTextColor,
   projectRoot,
@@ -135,12 +136,14 @@ function renderLink({
 }: {
   href: string;
   label: string;
+  isImage?: boolean;
   keyValue: string;
   inheritTextColor: boolean;
   projectRoot?: string | null;
   onOpenProjectFile?: (file: ProjectFileReference) => void;
 }) {
-  const reference = projectRoot ? parseProjectFileReference(href, projectRoot) : null;
+  const reference = parseProjectFileReference(href, projectRoot)
+    ?? (isImage ? parseAbsoluteImageReference(href) : null);
   if (reference && onOpenProjectFile) {
     if (isHtmlProjectFile(reference)) {
       return <ProjectHtmlLink key={keyValue} reference={reference} label={label}
@@ -163,12 +166,13 @@ function renderLink({
     );
   }
 
+  const openSeparately = href.startsWith("http") || href.startsWith("/");
   return isSafeHref(href) ? (
     <a
       key={keyValue}
       href={href}
-      target={href.startsWith("http") ? "_blank" : undefined}
-      rel={href.startsWith("http") ? "noreferrer" : undefined}
+      target={openSeparately ? "_blank" : undefined}
+      rel={openSeparately ? "noopener noreferrer" : undefined}
       className={linkClassName(inheritTextColor)}
     >
       {label}
@@ -275,7 +279,7 @@ function renderInlineMarkdown(
   onOpenProjectFile?: (file: ProjectFileReference) => void,
 ): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  const pattern = /(?<!\\)(\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|(?<!\$)\$(?![\s$])(?:\\.|[^$\\])*?[^\s\\$]\$(?![$\d]))|(\[([^\]]+)\]\(([^)\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|(https?:\/\/[^\s<>()]+))/g;
+  const pattern = /(?<!\\)(\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|(?<!\$)\$(?![\s$])(?:\\.|[^$\\])*?[^\s\\$]\$(?![$\d]))|(!?\[([^\]]*)\]\(([^)\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|(https?:\/\/[^\s<>()]+))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -289,11 +293,12 @@ function renderInlineMarkdown(
       const dollarInline = token.startsWith("$") && !token.startsWith("$$");
       const width = dollarInline ? 1 : 2;
       nodes.push(renderMath(token.slice(width, -width), token.startsWith("\\[") || token.startsWith("$$"), `${keyPrefix}-math-${match.index}`));
-    } else if (match[3] && match[4]) {
+    } else if (match[4]) {
       const href = match[4];
       nodes.push(renderLink({
         href,
-        label: match[3],
+        label: match[3] || href,
+        isImage: match[0].startsWith("!"),
         keyValue: `${keyPrefix}-link-${match.index}`,
         inheritTextColor,
         projectRoot,

@@ -1,4 +1,4 @@
-import { isVideoPath } from "./file-media";
+import { isImagePath, isVideoPath } from "./file-media";
 import { buildProjectFileUrl } from "@/runtime-api/project-file-urls";
 
 export type ProjectFileReference = {
@@ -86,7 +86,7 @@ function isSafeRelativeProjectPath(value: string) {
   const normalized = value.replace(/^\.\//, "");
   return Boolean(
     normalized
-    && (normalized.includes("/") || /\.html?$/i.test(normalized) || isVideoPath(normalized))
+    && (normalized.includes("/") || /\.html?$/i.test(normalized) || isImagePath(normalized) || isVideoPath(normalized))
     && !normalized.startsWith("../")
     && normalized !== ".."
     && !normalized.includes("/../")
@@ -130,6 +130,16 @@ export function parseProjectFileReference(value: string, projectRoot: string | n
     ...(line ? { line } : {}),
     ...(column ? { column } : {}),
   };
+}
+
+/** Agents may save screenshots outside the project. The runner still enforces its allowed roots. */
+export function parseAbsoluteImageReference(href: string): ProjectFileReference | null {
+  if (!href.startsWith("/") || /[?#]/.test(href)) return null;
+  const path = decodePathSegments(href);
+  if (path.includes("//") || path.includes("\\") || path.includes("\0")) return null;
+  if (path.split("/").includes("..") || !isImagePath(path)) return null;
+  const separator = path.lastIndexOf("/");
+  return { root: path.slice(0, separator) || "/", relativePath: path.slice(separator + 1) };
 }
 
 export function isHtmlProjectFile(reference: Pick<ProjectFileReference, "relativePath">) {

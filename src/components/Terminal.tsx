@@ -2718,7 +2718,7 @@ export function Terminal({
   emptyState,
   isLoading = false,
   projectRoot,
-  onOpenProjectFile,
+  onOpenProjectFile: handleProjectFileReferenceClick,
   scrollAnchorKey = null,
   summarizeWorkBlocks = false,
   planSurfaceOwner,
@@ -3055,12 +3055,6 @@ export function Terminal({
       ? getConversationTerminalTextSizeStyle(conversationTextSize)
       : getTerminalTextSizeStyle(terminalTextSize)
   ), [conversationTextSize, terminalTextSize, textSizeScope]);
-  const handleProjectFileReferenceClick = useMemo(() => (
-    projectRoot && onOpenProjectFile
-      ? (file: ProjectFileReference) => onOpenProjectFile(file)
-      : undefined
-  ), [onOpenProjectFile, projectRoot]);
-
   useLayoutEffect(() => {
     const container = scrollRef.current;
     if (!container) {

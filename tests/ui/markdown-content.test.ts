@@ -154,6 +154,70 @@ describe("MarkdownContent - List rendering", () => {
 describe("MarkdownContent - Project file links", () => {
   const projectRoot = "/Users/masterman/NLP/omniharness";
 
+  it("opens an agent screenshot outside the project in the sidebar without a navigation link", () => {
+    const opened: unknown[] = [];
+    const tree = renderMarkdownContent({
+      content: "![Mobile search results and filters](/tmp/commons-review-k7b8rv/18-mobile-list.png)",
+      projectRoot,
+      onOpenProjectFile: (file) => opened.push(file),
+    });
+
+    expect(findReactNodes(tree, (n) => n.type === "a")).toHaveLength(0);
+    expect(findReactNodes(tree, (n) => n === "!")).toHaveLength(0);
+    const [button] = findReactNodes(tree, (n) => n.type === "button");
+    expect(button.props.children).toBe("Mobile search results and filters");
+    button.props.onClick();
+    expect(opened).toEqual([{ root: "/tmp/commons-review-k7b8rv", relativePath: "18-mobile-list.png" }]);
+  });
+
+  it("uses the project root for both absolute and relative project images", () => {
+    const opened: unknown[] = [];
+    const tree = renderMarkdownContent({
+      content: `![Details](${projectRoot}/screens/detail.png) ![](list.png)`,
+      projectRoot,
+      onOpenProjectFile: (file) => opened.push(file),
+    });
+    const buttons = findReactNodes(tree, (n) => n.type === "button");
+    expect(buttons.map((button) => button.props.children)).toEqual(["Details", "list.png"]);
+    for (const button of buttons) button.props.onClick();
+    expect(opened).toEqual([
+      { root: projectRoot, relativePath: "screens/detail.png" },
+      { root: projectRoot, relativePath: "list.png" },
+    ]);
+  });
+
+  it("only sends local image paths to the sidebar when there is no project", () => {
+    const opened: unknown[] = [];
+    const tree = renderMarkdownContent({
+      content: [
+        "![Local](/tmp/review%20shots/list.png)",
+        "![Remote](//cdn.example.org/list.png)",
+        "![Traversal](/tmp/%2e%2e/list.png)",
+        "![Unsafe](javascript:alert)",
+      ].join(" "),
+      onOpenProjectFile: (file) => opened.push(file),
+    });
+    for (const button of findReactNodes(tree, (n) => n.type === "button")) button.props.onClick();
+    expect(opened).toEqual([{ root: "/tmp/review shots", relativePath: "list.png" }]);
+    const links = findReactNodes(tree, (n) => n.type === "a");
+    expect(links.map((link) => link.props.href)).toEqual(["//cdn.example.org/list.png", "/tmp/%2e%2e/list.png"]);
+    expect(links.every((link) => link.props.target === "_blank")).toBe(true);
+  });
+
+  it("never replaces the conversation when a Markdown link falls back to the browser", () => {
+    const tree = renderMarkdownContent({
+      content: "![Shot](/tmp/shot.png) [Report](/reports/latest) ![Remote](//cdn.example.org/a.png) [Docs](https://example.org)",
+    });
+    const links = findReactNodes(tree, (n) => n.type === "a");
+    expect(links.map((link) => link.props.href)).toEqual([
+      "/tmp/shot.png", "/reports/latest", "//cdn.example.org/a.png", "https://example.org",
+    ]);
+    for (const link of links) {
+      expect(link.props.target).toBe("_blank");
+      expect(link.props.rel).toContain("noreferrer");
+    }
+  });
+
   it("renders code containing a literal percent sign without crashing", () => {
     expect(() => renderMarkdownContent({
       content: "Progress is `100%`",
