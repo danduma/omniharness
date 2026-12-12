@@ -113,6 +113,51 @@ function persistence(initial = profile()) {
 }
 
 describe("RunnerConnection", () => {
+  it("opens a pinned session with the latest background catalog before the selected-run poll returns", async () => {
+    let stream!: RunnerStreamHandlers;
+    const transport = runtime({
+      bootstrap: async () => bootstrap({
+        id: "original",
+        initialEventState: { runs: [{ id: "resolved", status: "awaiting_user" }] },
+      }),
+      onOpen: (handlers) => { stream = handlers; },
+    });
+    const connection = new RunnerConnection({
+      profile: profile(),
+      runtimeFactory: async () => transport.api,
+      persistence: persistence(),
+    });
+    await connection.start();
+    const latest = {
+      snapshotScope: { catalog: { complete: true } },
+      runs: [
+        { id: "resolved", status: "done" },
+        { id: "new-pin", status: "done" },
+        { id: "waiting", status: "awaiting_user" },
+      ],
+      readMarkers: { resolved: "2026-01-01T10:00:00.000Z" },
+    };
+    stream.onEvent!({ kind: "update", lastEventId: "epoch:8", payload: latest });
+    await vi.waitFor(() => expect(connection.getSnapshot().snapshot).toBe(latest));
+    stream.onEvent!({ kind: "worker.entry_appended", lastEventId: "epoch:9" });
+    connection.setActive(true);
+    const firstMount = connection.getSnapshot().bootstrap;
+    expect(firstMount?.initialEventState).toBe(latest);
+    expect(firstMount?.initialLastEventId).toBe("epoch:8");
+
+    // A background frame must not restart the mounted session's own stream.
+    const next = { ...latest, runs: latest.runs.slice(1) };
+    stream.onEvent!({ kind: "update", lastEventId: "epoch:10", payload: next });
+    await vi.waitFor(() => expect(connection.getSnapshot().snapshot).toBe(next));
+    connection.setActive(true);
+    expect(connection.getSnapshot().bootstrap).toBe(firstMount);
+    connection.setActive(false);
+    connection.setActive(true);
+    expect(connection.getSnapshot().bootstrap?.initialEventState).toBe(next);
+    expect(connection.getSnapshot().bootstrap?.initialLastEventId).toBe("epoch:10");
+    connection.stop();
+  });
+
   it("connects, owns one main stream, and detaches only terminal streams when inactive", async () => {
     const transport = runtime({
       onOpen: (handlers) => handlers.onOpen?.(),

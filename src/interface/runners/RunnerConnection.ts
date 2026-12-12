@@ -38,6 +38,8 @@ export type RunnerConnectionSnapshot = {
   retryAt: number | null;
   resyncCount: number;
   snapshot: Record<string, unknown> | null;
+  /** Anchor of this snapshot. Named events can advance the stream cursor independently. */
+  snapshotEventId?: string | null;
   bootstrap?: HomeBootstrapPayload | null;
 };
 
@@ -457,6 +459,7 @@ export class RunnerConnection extends StateManager<RunnerConnectionSnapshot> {
         runnerName: payload.runner.name,
         observedRunnerInstanceId: null,
         snapshot: payload.initialEventState ?? null,
+        snapshotEventId: payload.initialLastEventId ?? null,
         bootstrap: payload as HomeBootstrapPayload,
         lastError: null,
         retryAt: null,
@@ -586,9 +589,13 @@ export class RunnerConnection extends StateManager<RunnerConnectionSnapshot> {
     }
     if (frame.lastEventId) {
       await this.persistCursor(frame.lastEventId);
+      if (!this.isCurrent(generation)) return;
     }
     if (frame.kind === "update" && frame.payload && typeof frame.payload === "object") {
-      this.patch({ snapshot: frame.payload as Record<string, unknown> });
+      this.patch({
+        snapshot: frame.payload as Record<string, unknown>,
+        snapshotEventId: frame.lastEventId ?? null,
+      });
     }
   }
 
@@ -637,9 +644,13 @@ export class RunnerConnection extends StateManager<RunnerConnectionSnapshot> {
       if (this.retryTimer) return;
       if (result.lastEventId) {
         await this.persistCursor(result.lastEventId);
+        if (!this.isCurrent(generation)) return;
       }
       if (result.data && typeof result.data === "object") {
-        this.patch({ snapshot: result.data as Record<string, unknown> });
+        this.patch({
+          snapshot: result.data as Record<string, unknown>,
+          snapshotEventId: result.lastEventId,
+        });
       }
       this.openMainStream(generation);
       this.patch({ status: "online" });
@@ -725,7 +736,25 @@ export class RunnerConnection extends StateManager<RunnerConnectionSnapshot> {
   }
 
   setActive(active: boolean) {
-    this.patch({ active });
+    const current = this.getSnapshot();
+    const { bootstrap, snapshot, snapshotEventId } = current;
+    // HomeApp remounts on a server switch. Seed it from the same live catalog
+    // as the remote pins, before the selected-run snapshot request returns.
+    // Keep this seed stable while mounted: changing its cursor restarts SSE.
+    const latest = snapshot as HomeBootstrapPayload["initialEventState"];
+    if (active && !current.active && bootstrap && latest && latest !== bootstrap.initialEventState
+      && Array.isArray(latest.runs) && latest.snapshotScope?.catalog?.complete !== false) {
+      this.patch({
+        active,
+        bootstrap: {
+          ...bootstrap,
+          initialEventState: latest,
+          initialLastEventId: snapshotEventId ?? bootstrap.initialLastEventId,
+        },
+      });
+    } else {
+      this.patch({ active });
+    }
     if (!active) {
       this.closeTerminalStreams();
     }
