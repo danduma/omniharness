@@ -82,6 +82,14 @@ the text it interrupted. Only an `injected` outcome counts as delivered
 `queue.interrupt_inject_fallback` and continues as cancel-and-replace, so an
 unavailable in-turn path can never make a steer fail.
 
+Antigravity uses a second `session/prompt` on the same session. AGY 1.5.29
+answers the previous request with `end_turn` at handoff. The original ask
+keeps the stream and turn fence through each handoff and takes the final
+stop reason and usage from the latest request. Only explicit stop may send
+`session/cancel` to AGY because it kills background tasks. If there is no
+owned prompt, use ordinary queued delivery. If a handoff fails or times out,
+surface the failure and avoid replaying a possibly accepted message.
+
 A steer during a foreground tool makes claude-agent-acp move that tool to the
 background. Claude may then end the prompted turn and later start a turn of
 its own when the command finishes. Such a turn can begin and end between two
@@ -786,6 +794,7 @@ first prompt is persisted through the ordinary unified worker conversation strea
 | `real-restart` | **Real subprocess** kill+respawn: sqlite persists, ring resets, client gets `stream.resync_required` |
 | `direct-mode-rerun` | User pressing "re-run" — same content sent twice persists as two rows in order |
 | `direct-in-turn-steer` | A steer reaches a running Claude turn through `_session/steering` with no cancel and an ordered transcript; an unsupported, failing or hung steer still delivers by cancel-and-replace |
+| `direct-antigravity-steer` | Two concurrent prompts steer the same AGY turn, with ordered output, a stable worker generation and zero cancels |
 | `direct-retry-steer-preemption` | An HTTP steer aborts a mutex-holding retry, returns promptly, and delivers the replacement without failing the run |
 | `cross-cli-handoff-with-concurrent-planning` | An unrelated planning run in the same checkout neither vetoes the handoff nor gets stopped |
 | `flaky-network` | Seeded HTTP flake: server stays consistent, deterministic across seed |

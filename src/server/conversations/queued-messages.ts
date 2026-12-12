@@ -981,7 +981,8 @@ async function continueQueuedWorkerSteering(args: {
   }
 }
 
-async function sendQueuedConversationMessageNowUnlocked({
+/** Caller must already hold the conversation mutation lock. */
+export async function sendQueuedConversationMessageNowUnlocked({
   runId,
   messageId,
 }: {
@@ -1011,12 +1012,17 @@ async function sendQueuedConversationMessageNowUnlocked({
   });
   const startedAt = new Date();
 
-  await db.update(queuedConversationMessages).set({
+  const claimed = await db.update(queuedConversationMessages).set({
     action: "steer",
     status: "delivering",
     lastError: null,
     updatedAt: startedAt,
-  }).where(eq(queuedConversationMessages.id, messageId));
+  }).where(and(eq(queuedConversationMessages.id, messageId), eq(queuedConversationMessages.status, "pending")))
+    .returning({ id: queuedConversationMessages.id }).get();
+  if (!claimed) {
+    emitNamedEvent({ kind: "queue.interrupt_refused", runId, workerId: record.targetWorkerId, queuedMessageId: messageId, reason: "no_longer_pending", source: "api" });
+    throw Object.assign(new Error("Queued message is no longer pending"), { status: 409 });
+  }
 
   const targetWorker = record.targetWorkerId
     ? await db.select().from(workers).where(eq(workers.id, record.targetWorkerId)).get()

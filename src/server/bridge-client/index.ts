@@ -868,7 +868,7 @@ export type SteerAgentTurnResult =
 
 /**
  * Deliver a message into the worker's running turn without cancelling it
- * (ACP `_session/steering`). Only `injected` means the agent received it; every
+ * (AGY concurrent prompt or ACP `_session/steering`). Only `injected` confirms receipt; every
  * other outcome leaves delivery to the caller. Not retried: a retry after an
  * ambiguous failure could inject the same message twice.
  */

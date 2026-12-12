@@ -20,6 +20,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 
 export type FakeSteeringAcpOptions = {
+  /** AGY 1.5.29 hands the turn to each successive session/prompt. */
+  antigravity?: boolean;
   /** Advertise `_meta.steering.supported`. Default true. */
   steeringSupported?: boolean;
   /** How `_session/steering` behaves during a turn. Default "inject". */
@@ -48,7 +50,8 @@ export function createFakeSteeringAcp(options: FakeSteeringAcpOptions = {}): Fak
   const command = join(dir, "acp.js");
   const logPath = join(dir, "methods.jsonl");
   const config = {
-    steeringSupported: options.steeringSupported ?? true,
+    antigravity: options.antigravity ?? false,
+    steeringSupported: options.steeringSupported ?? !options.antigravity,
     steerBehavior: options.steerBehavior ?? "inject",
     turnDurationMs: options.turnDurationMs ?? 4_000,
     backgroundContinuationMs: options.backgroundContinuationMs ?? 0,
@@ -116,6 +119,20 @@ function finishTurn(stopReason) {
 
 function handle(message) {
   if (message.method === 'session/prompt') {
+    if (turn && CONFIG.antigravity) {
+      if (CONFIG.steerBehavior === 'error') return fail(message, -32603, 'steer rejected');
+      if (CONFIG.steerBehavior === 'hang') return;
+      clearTimeout(turn.timer);
+      respond(turn.message, { stopReason: 'end_turn' });
+      turn.message = message;
+      const steerText = promptText(message.params.prompt);
+      turn.timer = setTimeout(() => {
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'tool-' + toolCalls, status: 'completed' });
+        say('Steer received: ' + steerText);
+        finishTurn('end_turn');
+      }, CONFIG.turnDurationMs);
+      return;
+    }
     if (turn) {
       fail(message, -32000, 'prompt already running');
       return;
@@ -206,7 +223,9 @@ process.stdin.on('data', (chunk) => {
     if (message.method === 'initialize') {
       respond(message, {
         protocolVersion: 1,
-        agentCapabilities: { loadSession: true, _meta: { claudeCode: { promptQueueing: true } } },
+        agentCapabilities: { loadSession: true, _meta: CONFIG.antigravity
+          ? { antigravity: { autoReview: true } }
+          : { claudeCode: { promptQueueing: true } } },
         authMethods: [],
         _meta: CONFIG.steeringSupported ? { steering: { supported: true } } : {},
       });

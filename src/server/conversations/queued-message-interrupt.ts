@@ -8,6 +8,7 @@ import { notifyEventStreamSubscribers } from "@/server/events/live-updates";
 import { reconcileRunRecovery } from "@/server/runs/recovery-reconciler";
 import { appendAttachmentContext, normalizeChatAttachments, resolveImageAttachments, type ChatAttachment } from "@/lib/chat-attachments";
 import { getAppDataPath } from "@/server/app-root";
+import { normalizeWorkerType } from "@/shared/worker-types";
 import { appendUserInputOnDelivery } from "@/server/workers/stream-writer";
 import { persistRunFailure } from "@/server/runs/failures";
 import { persistWorkerSnapshot } from "@/server/workers/snapshots";
@@ -23,6 +24,7 @@ import {
   isCancelledWorkerStatus,
   isEmptyQueuedWorkerOutputError,
   persistDeliveredWorkerResponse,
+  sendQueuedConversationMessageNowUnlocked,
 } from "./queued-messages";
 import { waitForConcurrentAgentStart } from "@/server/workers/runtime-agent-adoption";
 import {
@@ -206,15 +208,12 @@ async function persistOutputBeforeSteer(args: {
 }
 
 /**
- * Deliver a steer into the worker's running turn via ACP `_session/steering`.
+ * Deliver a steer into the worker's running turn via its native ACP method.
  *
  * The turn is not cancelled, so the provider never records an interruption the
  * model would read as the user rejecting its work. The turn's owner (the
  * request that started it) keeps waiting and persists the reply when the turn
- * settles; the adapter holds that turn open until the steer is answered.
- *
- * Returns null whenever the message did not reach the agent, and the caller
- * falls back to cancel-and-replace.
+ * settles. AGY transfers the reply to a new prompt RPC inside the same ask.
  */
 async function tryInjectSteer(args: {
   run: RunRecord;
@@ -235,6 +234,7 @@ async function tryInjectSteer(args: {
   const imageAttachments = resolveImageAttachments(normalizedAttachments, getAppDataPath);
   const generation = await readWorkerTurnGeneration(worker.id);
 
+  const antigravity = normalizeWorkerType(worker.type) === "antigravity";
   const fallback = async (reason: string) => {
     emitNamedEvent({
       kind: "queue.interrupt_inject_fallback",
@@ -258,15 +258,43 @@ async function tryInjectSteer(args: {
     return null;
   };
 
+  // Keep the end-of-turn queue drain from claiming this row during handoff.
+  if (antigravity) {
+    const claimed = await db.update(queuedConversationMessages).set({
+      status: "delivering", updatedAt: new Date(), targetWorkerId: worker.id,
+    }).where(and(eq(queuedConversationMessages.id, record.id), eq(queuedConversationMessages.status, "pending")))
+      .returning({ id: queuedConversationMessages.id }).get();
+    if (!claimed) {
+      emitNamedEvent({ kind: "queue.interrupt_refused", runId, workerId: worker.id, queuedMessageId: record.id, reason: "no_longer_pending", source });
+      throw refusal(409, "Queued message is no longer pending");
+    }
+  }
   let outcome: Awaited<ReturnType<typeof steerAgentTurn>>;
   try {
     outcome = await steerAgentTurn(worker.id, workerContent, imageAttachments.length ? imageAttachments : undefined);
   } catch (error) {
     emitNamedEvent({ kind: "error.surfaced", code: "worker.steer.failed", runId, workerId: worker.id, surface: "log", message: errorMessage(error), cause: null });
-    return fallback(`request_failed: ${errorMessage(error)}`);
+    outcome = { name: worker.id, outcome: "failed", reason: `request_failed: ${errorMessage(error)}` };
   }
   if (outcome.outcome !== "injected") {
-    return fallback(outcome.outcome === "promptRequired" ? outcome.reason : `failed: ${outcome.reason}`);
+    if (!antigravity) return fallback(outcome.outcome === "failed" ? `failed: ${outcome.reason}` : outcome.reason);
+    // AGY's session/cancel kills the whole task tree. Only release the row
+    // for normal queued delivery when we know no prompt was dispatched.
+    const failed = outcome.outcome === "failed";
+    const reason = outcome.reason;
+    await db.update(queuedConversationMessages).set({
+      status: failed ? "failed" : "pending",
+      lastError: failed ? reason : null,
+      updatedAt: new Date(),
+    }).where(and(eq(queuedConversationMessages.id, record.id), eq(queuedConversationMessages.status, "delivering")));
+    emitNamedEvent({
+      kind: "queue.interrupt_delivery_failed", runId, workerId: worker.id, queuedMessageId: record.id,
+      reason, deferred: !failed, totalInterruptLatencyMs: Date.now() - requestedAt, source,
+    });
+    if (!failed) return null;
+    emitNamedEvent({ kind: "error.surfaced", code: "worker.steer.failed", runId, workerId: worker.id, surface: "toast", message: reason });
+    notifyEventStreamSubscribers();
+    throw refusal(502, reason);
   }
 
   // The agent has the message. From here on nothing may fall back: a
@@ -422,15 +450,23 @@ async function interruptAndDeliver(args: {
     throw refusal(409, "No active worker is available to interrupt");
   }
 
-  // Prefer delivering the steer into the running turn, the way Claude Code
-  // does. Only a confirmed injection returns here; every other outcome falls
-  // through to cancel-and-replace below, so a steer never fails because the
-  // in-turn path was unavailable.
+  // Prefer delivering the steer into the running turn.
   if (isDirectRunMode(run.mode) && hasLiveWorkerTurn(worker.id)) {
     const injected = await tryInjectSteer({ run, worker, record, source, requestedAt });
     if (injected) {
       return injected;
     }
+  }
+  if (normalizeWorkerType(worker.type) === "antigravity") {
+    const result = await sendQueuedConversationMessageNowUnlocked({ runId, messageId: record.id });
+    return {
+      ...result,
+      ok: true,
+      interruption: {
+        status: result.queuedMessage.status === "pending" ? "deferred" : "delivering",
+        workerId: worker.id, cancelDurationMs: 0,
+      },
+    };
   }
 
   // Fallback: steer is cancel-and-replace, and it must be instant. Two rules make it so:

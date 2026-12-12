@@ -45,7 +45,7 @@ async function startAgent(options: FakeSteeringAcpOptions = {}, env: Record<stri
     } as Record<string, string>,
   });
   managers.push(manager);
-  await manager.startAgent({ type: "opencode", name: "worker", cwd: fake.dir, command: fake.command, args: [] });
+  await manager.startAgent({ type: options.antigravity ? "antigravity" : "opencode", name: "worker", cwd: fake.dir, command: fake.command, args: [] });
   return { manager, fake };
 }
 
@@ -66,6 +66,36 @@ function methodNames(fake: { methods(): Array<{ method: string }> }) {
 }
 
 describe("AgentRuntimeManager.steerAgent", () => {
+  it("keeps an AGY turn busy after the old RPC ends and allows explicit stop", async () => {
+    const { manager, fake } = await startAgent({ antigravity: true });
+    const ask = manager.askAgent("worker", "Start work");
+    const record = manager.agents.get("worker")!;
+    await waitUntil(() => record.currentText.includes("Working on"));
+    const boundary = record.outputEntries.at(-1)?.id;
+    await expect(manager.steerAgent("worker", "Check progress")).resolves.toMatchObject({
+      outcome: "injected", outputBoundaryEntryId: boundary,
+    });
+    await expect(manager.askAgent("worker", "new turn")).rejects.toMatchObject({ statusCode: 409 });
+    expect(record.promptInFlight).toBe(true);
+    await manager.cancelAgentTurn("worker");
+    await expect(ask).resolves.toMatchObject({ stopReason: "cancelled" });
+    expect(methodNames(fake).filter((m) => m === "session/cancel")).toHaveLength(1);
+    await expect(manager.steerAgent("worker", "late")).resolves.toMatchObject({ reason: "no_prompt_in_flight" });
+    expect(methodNames(fake).filter((m) => m === "session/prompt")).toHaveLength(2);
+  });
+
+  it.each(["error", "hang"] as const)("preserves the original AGY ask on a handoff %s", async (steerBehavior) => {
+    const { manager, fake } = await startAgent({ antigravity: true, steerBehavior, turnDurationMs: 750 },
+      { OMNIHARNESS_STEER_TIMEOUT_MS: "150" });
+    const ask = manager.askAgent("worker", "Start work");
+    await waitUntil(() => manager.agents.get("worker")!.currentText.includes("Working on"));
+    await expect(manager.steerAgent("worker", "Check progress")).resolves.toMatchObject({ outcome: "failed" });
+    expect(manager.agents.get("worker")!.promptInFlight).toBe(true);
+    await expect(ask).resolves.toMatchObject({ stopReason: "end_turn", response: expect.stringContaining("Finished without any steer") });
+    expect(methodNames(fake)).not.toContain("session/cancel");
+    expect(eventsOfKind("acp.steer_injected")).toHaveLength(0);
+  });
+
   it("reads steering support from the top-level initialize _meta", async () => {
     const supported = await startAgent();
     expect(supported.manager.agents.get("worker")?.steeringSupported).toBe(true);

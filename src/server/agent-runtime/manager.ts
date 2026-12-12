@@ -960,6 +960,9 @@ function readCachedEndpointCheck(urlString: string): EndpointCheckResult | null 
 export class AgentRuntimeManager {
   readonly agents = new Map<string, AgentRecord>();
   private readonly promptSettlements = new WeakMap<AgentRecord, Promise<void>>();
+  // AGY ends the previous RPC on each steer. The original ask still owns
+  // the stream, but must follow the latest RPC for the final result and usage.
+  private readonly antigravityPrompts = new WeakMap<AgentRecord, Promise<unknown>>();
   private readonly chunkSubscribers = new Map<string, Set<(chunk: string) => void>>();
   private readonly workerPool = new WorkerPool();
   private readonly startingAgentAccounts = new Map<string, string | null>();
@@ -2377,18 +2380,46 @@ export class AgentRuntimeManager {
     return contentBlocks;
   }
 
-  /**
-   * Steer the running turn: deliver `prompt` into the turn the agent is already
-   * running, the way Claude Code delivers a message typed while it works. The
-   * turn keeps going, so the model never sees a cancellation it would read as
-   * the user rejecting its work. The prompt request that owns the turn stays
-   * open and settles only after the model has answered the steer, so the
-   * steered reply streams through that request's output.
-   *
-   * Never throws for an adapter problem. Anything short of a confirmed
-   * injection returns `promptRequired` or `failed`, and the caller falls back
-   * to cancel-and-replace.
-   */
+  /** AGY 1.5.29 acknowledges a concurrent prompt by returning end_turn
+   * on the previous request. The new request can run for the entire turn. */
+  private async steerAntigravity(
+    record: AgentRecord, previous: Promise<unknown>, prompt: acp.ContentBlock[],
+  ): Promise<SteerAgentResult> {
+    const { name, sessionId } = record;
+    const outputBoundaryEntryId = record.outputEntries.at(-1)?.id ?? null;
+    record.activeOutputEntryId = null;
+    const method = "session/prompt";
+    emitNamedEvent({ kind: "acp.method_started", workerId: name, method, notification: false });
+    const next = this.runAgentRequest(record, () => record.connection.prompt({ sessionId, prompt }));
+    this.antigravityPrompts.set(record, next);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // Observe rejection immediately, even before askAgent reaches this RPC.
+      // Never retry a steer: AGY may already have accepted the message.
+      await Promise.race([
+        previous,
+        next,
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error(`AGY steer handoff timed out after ${this.steerRequestTimeoutMs}ms`)), this.steerRequestTimeoutMs);
+          timeout.unref?.();
+        }),
+      ]);
+    } catch (error) {
+      if (this.antigravityPrompts.get(record) === next) this.antigravityPrompts.set(record, previous);
+      const reason = describeUnknownError(error);
+      emitNamedEvent({ kind: "acp.method_failed", workerId: name, method, notification: false, reason });
+      emitNamedEvent({ kind: "error.surfaced", code: "worker.steer.failed", workerId: name, surface: "log", message: reason, cause: null });
+      return { name, outcome: "failed", reason };
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+    record.updatedAt = nowIso();
+    emitNamedEvent({ kind: "acp.method_completed", workerId: name, method, notification: false });
+    emitNamedEvent({ kind: "acp.steer_injected", workerId: name });
+    return { name, outcome: "injected", outputBoundaryEntryId };
+  }
+
+  /** The original ask owns the output stream across all in-turn steers. */
   async steerAgent(
     name: string,
     prompt: string,
@@ -2399,17 +2430,27 @@ export class AgentRuntimeManager {
       throw new RuntimeHttpError(404, `Agent not found: ${name}`);
     }
     assertAgentCanReceiveRequest(record);
-    if (!record.steeringSupported) {
+    const nativePrompt = record.type === "antigravity";
+    if (!nativePrompt && !record.steeringSupported) {
       emitNamedEvent({ kind: "acp.steer_skipped", workerId: name, reason: "unsupported" });
       return { name, outcome: "promptRequired", reason: "unsupported" };
     }
     // Only a prompt we own carries the steer's reply back to the control plane.
     // A turn the provider started on its own has no request to stream into.
-    if (!record.promptInFlight) {
+    const previous = this.antigravityPrompts.get(record);
+    if (!record.promptInFlight || (nativePrompt && !previous)) {
       emitNamedEvent({ kind: "acp.steer_skipped", workerId: name, reason: "no_prompt_in_flight" });
       return { name, outcome: "promptRequired", reason: "no_prompt_in_flight" };
     }
     const contentBlocks = await this.buildPromptContentBlocks(name, prompt, imageAttachments);
+    if (nativePrompt && previous) {
+      // Attachment reads can outlive the turn they were intended for.
+      if (this.antigravityPrompts.get(record) !== previous) {
+        emitNamedEvent({ kind: "acp.steer_skipped", workerId: name, reason: "adapter_idle" });
+        return { name, outcome: "promptRequired", reason: "adapter_idle" };
+      }
+      return this.steerAntigravity(record, previous, contentBlocks);
+    }
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let response: unknown;
     try {
@@ -2499,8 +2540,20 @@ export class AgentRuntimeManager {
       );
       let response: unknown;
       try {
-        response = await Promise.race([promptRequest, absorption.absorbed]);
+        if (record.type === "antigravity") {
+          let current: Promise<unknown> = promptRequest;
+          this.antigravityPrompts.set(record, current);
+          for (;;) {
+            response = await current;
+            const latest = this.antigravityPrompts.get(record);
+            if (!latest || latest === current) break;
+            current = latest;
+          }
+        } else {
+          response = await Promise.race([promptRequest, absorption.absorbed]);
+        }
       } finally {
+        this.antigravityPrompts.delete(record);
         absorption.dispose();
       }
       if (response === ABSORBED_PROMPT) {

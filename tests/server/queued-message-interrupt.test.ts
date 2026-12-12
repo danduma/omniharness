@@ -706,6 +706,33 @@ describe("queued conversation message interrupt", () => {
       };
     }
 
+    it.each(["idle", "failed", "bridge error"])("never cancels or replays an AGY steer on %s", async (reason) => {
+      const runId = await createRun();
+      const workerId = await createBusyWorker(runId);
+      await db.update(workers).set({ type: "antigravity" }).where(eq(workers.id, workerId));
+      const live = holdLiveTurn(workerId);
+      try {
+        await delay(5);
+        if (reason === "bridge error") mockSteerAgentTurn.mockRejectedValue(new Error("lost acknowledgement"));
+        else if (reason === "failed") mockSteerAgentTurn.mockResolvedValue({ outcome: "failed", reason: "timed out" });
+        else mockSteerAgentTurn.mockResolvedValue({ outcome: "promptRequired", reason: "adapter_idle" });
+        const result = interruptWithDraftMessage({ runId, content: "Check progress", targetWorkerId: workerId });
+        if (reason === "idle") {
+          await expect(result).resolves.toMatchObject({ interruption: { status: "deferred" } });
+        } else {
+          await expect(result).rejects.toMatchObject({ status: 502 });
+        }
+        const rows = await db.select().from(queuedConversationMessages).where(eq(queuedConversationMessages.runId, runId));
+        expect(rows.map((row) => row.status)).toEqual([reason === "idle" ? "pending" : "failed"]);
+        expect(live.aborted()).toBe(false);
+        expect(mockCancelAgentTurn).not.toHaveBeenCalled();
+        expect(mockAskAgent).not.toHaveBeenCalled();
+      } finally {
+        live.release();
+        await live.turn;
+      }
+    });
+
     it("delivers into the running turn without cancelling it", async () => {
       const runId = await createRun("direct");
       const workerId = await createBusyWorker(runId);
