@@ -196,6 +196,40 @@ managed_codex_acp_npm_is_outdated() {
   [ "$installed_acp" != "$latest_acp" ] || [ "$installed_codex" != "$latest_codex" ]
 }
 
+# Each upgrade stages a new ~750 MB release under installs/. Keep the active
+# release, the one it replaced (workers may still be starting from it), and any
+# release a running process still references; remove the rest.
+prune_codex_acp_installs() {
+  # Compare release directory names, not full paths: the install root may be
+  # spelled through a symlink or with a trailing slash in active-install.
+  local keep_active
+  local keep_previous=""
+  local running_commands
+  local candidate
+  local name
+
+  keep_active="$(basename "$1")"
+  [ -n "$2" ] && keep_previous="$(basename "$2")"
+  running_commands="$(ps -axww -o command= 2>/dev/null || true)"
+  for candidate in "$CODEX_ACP_NPM_ROOT"/installs/install.*; do
+    [ -d "$candidate" ] || continue
+    name="$(basename "$candidate")"
+    [ "$name" = "$keep_active" ] && continue
+    [ -n "$keep_previous" ] && [ "$name" = "$keep_previous" ] && continue
+    case "$running_commands" in
+      *"/installs/$name/"*|*"/installs/$name "*)
+        echo "  -> keeping Codex ACP release still in use: $candidate"
+        continue
+        ;;
+    esac
+    if rm -rf "$candidate"; then
+      echo "  -> removed superseded Codex ACP release: $candidate"
+    else
+      echo "  -> could not remove superseded Codex ACP release: $candidate" >&2
+    fi
+  done
+}
+
 run_install_codex_acp_npm() {
   local install_path
   local launcher_path="$ROOT_DIR/scripts/codex-acp-launcher.sh"
@@ -241,8 +275,13 @@ run_install_codex_acp_npm() {
   staged_launcher="$(mktemp "$CODEX_ACP_WRAPPER_DIR/.codex-acp.XXXXXXXX")" || return $?
   install -m 0755 "$launcher_path" "$staged_launcher" || return $?
   mv -f "$staged_launcher" "$install_path" || return $?
+  local previous_root=""
+  if [ -f "$CODEX_ACP_NPM_ROOT/active-install" ]; then
+    IFS= read -r previous_root < "$CODEX_ACP_NPM_ROOT/active-install" || true
+  fi
   printf '%s\n' "$staged_root" > "$staged_root/active-install"
   mv -f "$staged_root/active-install" "$CODEX_ACP_NPM_ROOT/active-install" || return $?
+  prune_codex_acp_installs "$staged_root" "$previous_root"
   local acp_version
   local codex_version
   acp_version="$(installed_npm_package_version "$CODEX_ACP_NPM_PACKAGE" || echo unknown)"

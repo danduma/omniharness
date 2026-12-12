@@ -544,6 +544,66 @@ exit 0
     expect(fs.readFileSync(npmLogPath, "utf8")).toContain("@agentclientprotocol/codex-acp@latest @openai/codex@latest");
   });
 
+  it("removes superseded Codex ACP releases but keeps the active and previous ones", () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
+    const binDir = path.join(tempDir, "bin");
+    const homeDir = path.join(tempDir, "home");
+    const managedBinDir = path.join(homeDir, ".local", "bin");
+    const npmRoot = path.join(homeDir, ".local", "share", "omniharness", "codex-acp");
+    const installsDir = path.join(npmRoot, "installs");
+    tempDirs.push(tempDir);
+    fs.mkdirSync(binDir, { recursive: true });
+    createFakeBin("claude-agent-acp", binDir);
+    createFakeBin("codex", binDir);
+    fs.mkdirSync(managedBinDir, { recursive: true });
+    writeExecutable(path.join(managedBinDir, "codex-acp"), "#!/bin/sh\nexit 0\n");
+    for (const name of ["install.oldaaaa", "install.oldbbbb"]) {
+      fs.mkdirSync(path.join(installsDir, name), { recursive: true });
+    }
+    const previousRoot = path.join(installsDir, "install.prevcccc");
+    fs.mkdirSync(path.join(previousRoot, "node_modules", "@agentclientprotocol", "codex-acp"), { recursive: true });
+    fs.mkdirSync(path.join(previousRoot, "node_modules", "@openai", "codex"), { recursive: true });
+    fs.writeFileSync(path.join(previousRoot, "node_modules", "@agentclientprotocol", "codex-acp", "package.json"), JSON.stringify({ version: "1.1.6" }));
+    fs.writeFileSync(path.join(previousRoot, "node_modules", "@openai", "codex", "package.json"), JSON.stringify({ version: "0.145.0" }));
+    // Spelled with a trailing slash so pruning must not rely on exact path equality.
+    fs.writeFileSync(path.join(npmRoot, "active-install"), `${previousRoot}/\n`);
+    createFakeBin("npm", binDir, `#!/bin/sh
+if [ "$1" = install ]; then
+  mkdir -p "$3/node_modules/@agentclientprotocol/codex-acp/dist" "$3/node_modules/@openai/codex" "$3/node_modules/.bin"
+  echo 'console.log("adapter");' > "$3/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
+  echo '{"version":"1.1.7"}' > "$3/node_modules/@agentclientprotocol/codex-acp/package.json"
+  echo '{"version":"0.146.0"}' > "$3/node_modules/@openai/codex/package.json"
+  printf '#!/bin/sh\\nexit 0\\n' > "$3/node_modules/.bin/codex"
+  chmod +x "$3/node_modules/.bin/codex"
+fi
+if [ "$1" = "view" ]; then
+  case "$2" in
+    @agentclientprotocol/codex-acp) echo 1.1.7 ;;
+    @openai/codex) echo 0.146.0 ;;
+  esac
+fi
+exit 0
+`);
+
+    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--ensure-only"], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        HOME: homeDir,
+        CARGO_HOME: path.join(homeDir, ".cargo"),
+        OMNIHARNESS_AGENT_UPDATE_STRICT: "1",
+        PATH: `${managedBinDir}:${binDir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+      },
+      encoding: "utf8",
+    });
+
+    expect(result.status, result.stderr).toBe(0);
+    const activeRoot = fs.readFileSync(path.join(npmRoot, "active-install"), "utf8").trim();
+    const remaining = fs.readdirSync(installsDir).sort();
+    expect(remaining).toEqual([path.basename(activeRoot), "install.prevcccc"].sort());
+    expect(result.stdout).toContain("removed superseded Codex ACP release");
+  });
+
   it("reinstalls an existing Codex ACP adapter when binary mode is explicit", () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
     const binDir = path.join(tempDir, "bin");
