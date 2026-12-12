@@ -72,13 +72,16 @@ function stripLineColumn(value: string) {
   };
 }
 
-function isSafeRelativeProjectPath(value: string) {
+const MARKDOWN_EXTENSION = /\.(md|mdx|markdown)$/i;
+
+function isSafeRelativeProjectPath(value: string, source: "text" | "link") {
   if (
     !value
-    || value.startsWith("/")
+    || /^[/#?]/.test(value)
     || /^[a-z][a-z0-9+.-]*:/i.test(value)
     || value.includes("\0")
-    || /\s/.test(value)
+    || /[\r\n]/.test(value)
+    || (source === "text" && /\s/.test(value))
   ) {
     return false;
   }
@@ -86,7 +89,13 @@ function isSafeRelativeProjectPath(value: string) {
   const normalized = value.replace(/^\.\//, "");
   return Boolean(
     normalized
-    && (normalized.includes("/") || /\.html?$/i.test(normalized) || isImagePath(normalized) || isVideoPath(normalized))
+    && (
+      normalized.includes("/")
+      || /\.html?$/i.test(normalized)
+      || isImagePath(normalized)
+      || isVideoPath(normalized)
+      || (source === "link" && MARKDOWN_EXTENSION.test(normalized))
+    )
     && !normalized.startsWith("../")
     && normalized !== ".."
     && !normalized.includes("/../")
@@ -94,7 +103,11 @@ function isSafeRelativeProjectPath(value: string) {
   );
 }
 
-export function parseProjectFileReference(value: string, projectRoot: string | null | undefined): ProjectFileReference | null {
+export function parseProjectFileReference(
+  value: string,
+  projectRoot: string | null | undefined,
+  source: "text" | "link" = "text",
+): ProjectFileReference | null {
   const root = normalizePath(projectRoot ?? "");
   if (!root) {
     return null;
@@ -106,7 +119,7 @@ export function parseProjectFileReference(value: string, projectRoot: string | n
   }
 
   const { pathPart, line, column } = stripLineColumn(normalizePath(candidate));
-  if (isSafeRelativeProjectPath(pathPart)) {
+  if (isSafeRelativeProjectPath(pathPart, source)) {
     return {
       root,
       relativePath: pathPart.replace(/^\.\//, ""),
@@ -120,7 +133,7 @@ export function parseProjectFileReference(value: string, projectRoot: string | n
   }
 
   const relativePath = pathPart.slice(root.length).replace(/^\/+/, "");
-  if (!relativePath || relativePath.includes("\0")) {
+  if (!relativePath || relativePath.includes("\0") || relativePath.split("/").includes("..")) {
     return null;
   }
 
@@ -132,12 +145,14 @@ export function parseProjectFileReference(value: string, projectRoot: string | n
   };
 }
 
-/** Agents may save screenshots outside the project. The runner still enforces its allowed roots. */
-export function parseAbsoluteImageReference(href: string): ProjectFileReference | null {
+/** Agents may save screenshots and Markdown documents outside the project. The runner enforces its allowed roots. */
+export function parseAbsoluteFileLink(href: string, isImage: boolean): ProjectFileReference | null {
   if (!href.startsWith("/") || /[?#]/.test(href)) return null;
   const path = decodePathSegments(href);
   if (path.includes("//") || path.includes("\\") || path.includes("\0")) return null;
-  if (path.split("/").includes("..") || !isImagePath(path)) return null;
+  if (path.split("/").includes("..") || /[\r\n]/.test(path)) return null;
+  const supported = isImage ? isImagePath(path) : MARKDOWN_EXTENSION.test(path);
+  if (!supported) return null;
   const separator = path.lastIndexOf("/");
   return { root: path.slice(0, separator) || "/", relativePath: path.slice(separator + 1) };
 }

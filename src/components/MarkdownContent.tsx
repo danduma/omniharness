@@ -7,7 +7,7 @@ import { markdownBlockCopyManager } from "@/components/component-state-managers"
 import { ProjectFileContextMenu } from "@/components/ProjectFileContextMenu";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { useOpenProjectHtml } from "@/lib/use-open-project-html";
-import { isHtmlProjectFile, parseAbsoluteImageReference, parseProjectFileReference, type ProjectFileReference } from "@/lib/project-file-links";
+import { isHtmlProjectFile, parseAbsoluteFileLink, parseProjectFileReference, type ProjectFileReference } from "@/lib/project-file-links";
 import { useManagerSelector } from "@/lib/use-manager-snapshot";
 import { cn } from "@/lib/utils";
 
@@ -102,7 +102,7 @@ interface MarkdownContentProps {
 
 function linkClassName(inheritTextColor: boolean) {
   return cn(
-    "font-medium underline underline-offset-4 transition-colors",
+    "font-medium in-[strong]:font-semibold in-[h3]:font-semibold in-[h4]:font-semibold underline underline-offset-4 transition-colors",
     inheritTextColor
       ? "text-current decoration-current/35 hover:text-current dark:text-current dark:hover:text-current"
       : "text-emerald-700 decoration-emerald-700/30 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-emerald-100",
@@ -142,8 +142,8 @@ function renderLink({
   projectRoot?: string | null;
   onOpenProjectFile?: (file: ProjectFileReference) => void;
 }) {
-  const reference = parseProjectFileReference(href, projectRoot)
-    ?? (isImage ? parseAbsoluteImageReference(href) : null);
+  const reference = parseProjectFileReference(href, projectRoot, "link")
+    ?? parseAbsoluteFileLink(href, isImage);
   if (reference && onOpenProjectFile) {
     if (isHtmlProjectFile(reference)) {
       return <ProjectHtmlLink key={keyValue} reference={reference} label={label}
@@ -279,7 +279,7 @@ function renderInlineMarkdown(
   onOpenProjectFile?: (file: ProjectFileReference) => void,
 ): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  const pattern = /(?<!\\)(\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|(?<!\$)\$(?![\s$])(?:\\.|[^$\\])*?[^\s\\$]\$(?![$\d]))|(!?\[([^\]]*)\]\(([^)\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|(https?:\/\/[^\s<>()]+))/g;
+  const pattern = /(?<!\\)(\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|(?<!\$)\$(?![\s$])(?:\\.|[^$\\])*?[^\s\\$]\$(?![$\d]))|(!?\[([^\]]*)\]\((<[^<>\r\n]+>|[^)<>\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|(https?:\/\/[^\s<>()]+))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -294,7 +294,11 @@ function renderInlineMarkdown(
       const width = dollarInline ? 1 : 2;
       nodes.push(renderMath(token.slice(width, -width), token.startsWith("\\[") || token.startsWith("$$"), `${keyPrefix}-math-${match.index}`));
     } else if (match[4]) {
-      const href = match[4];
+      const destination = match[4];
+      // Some agent links insert a zero-width non-joiner before the initial slash.
+      const href = destination.startsWith("<")
+        ? destination.slice(1, -1).replace(/^\u200c(?=\/)/, "")
+        : destination;
       nodes.push(renderLink({
         href,
         label: match[3] || href,

@@ -154,6 +154,56 @@ describe("MarkdownContent - List rendering", () => {
 describe("MarkdownContent - Project file links", () => {
   const projectRoot = "/Users/masterman/NLP/omniharness";
 
+  it.each([
+    ["**[Project ITP — read the plan](<\u200c/Users/masterman/Downloads/Project ITP.md>)**", "strong"],
+    ["# [Project ITP — read the plan](</Users/masterman/Downloads/Project ITP.md>)", "h3"],
+    ["### [Project ITP — read the plan](/Users/masterman/Downloads/Project%20ITP.md)", "h4"],
+  ])("opens a linked plan from %s", (content, wrapper) => {
+    const opened: unknown[] = [];
+    const tree = renderMarkdownContent({
+      content,
+      projectRoot,
+      onOpenProjectFile: (file) => opened.push(file),
+    });
+    const [title] = findReactNodes(tree, (n) => n.type === wrapper);
+    const buttons = findReactNodes(title, (n) => n.type === "button");
+    expect(buttons.map((button) => button.props.children)).toEqual(["Project ITP — read the plan"]);
+    buttons[0].props.onClick();
+    expect(opened).toEqual([{ root: "/Users/masterman/Downloads", relativePath: "Project ITP.md" }]);
+  });
+
+  it("keeps relative plan links with spaces and parentheses in the project", () => {
+    const opened: unknown[] = [];
+    const tree = renderMarkdownContent({
+      content: "## [Draft](<docs/Project ITP (draft).md>) and [Plan](<Project ITP.md>)",
+      projectRoot,
+      onOpenProjectFile: (file) => opened.push(file),
+    });
+    for (const button of findReactNodes(tree, (n) => n.type === "button")) button.props.onClick();
+    expect(opened).toEqual([
+      { root: projectRoot, relativePath: "docs/Project ITP (draft).md" },
+      { root: projectRoot, relativePath: "Project ITP.md" },
+    ]);
+  });
+
+  it("unwraps angle destinations before checking browser and local link safety", () => {
+    const tree = renderMarkdownContent({
+      content: [
+        "[Docs](<https://example.org/a (b)>)",
+        "[Remote](<//example.org/file.md>)",
+        "[Traversal](</tmp/%2e%2e/file.md>)",
+        "[Unsafe](<javascript:alert(1)>)",
+        "[Section](#plan.md)",
+      ].join(" "),
+      projectRoot: "/tmp",
+      onOpenProjectFile: () => {},
+    });
+    expect(findReactNodes(tree, (n) => n.type === "button")).toHaveLength(0);
+    expect(findReactNodes(tree, (n) => n.type === "a").map((link) => link.props.href)).toEqual([
+      "https://example.org/a (b)", "//example.org/file.md", "/tmp/%2e%2e/file.md", "#plan.md",
+    ]);
+  });
+
   it("opens an agent screenshot outside the project in the sidebar without a navigation link", () => {
     const opened: unknown[] = [];
     const tree = renderMarkdownContent({
