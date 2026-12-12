@@ -3,14 +3,14 @@ import path from "node:path";
 import { describe, expect, test } from "vitest";
 
 describe("Claude model gateway settings", () => {
-  test("is collapsed by default and follows the CLI agents setup", () => {
+  test("is collapsed by default and only appears inside Claude details", () => {
     const gatewaySource = fs.readFileSync(path.resolve("src/components/settings/ClaudeModelGatewaySettings.tsx"), "utf8");
     const agentsSource = fs.readFileSync(path.resolve("src/components/settings/AgentsSettingsPanel.tsx"), "utf8");
 
     expect(gatewaySource).toContain("<Collapsible defaultOpen={false}");
-    expect(agentsSource.indexOf("{workerCatalogQuery.isError ? (")).toBeLessThan(
-      agentsSource.indexOf("{!mobile && gateway}"),
-    );
+    expect(agentsSource).toMatch(/worker\.type === "claude" && \(\s*<ClaudeModelGatewaySettings/);
+    expect(agentsSource).toMatch(/worker\.type === "claude" && \(\s*<ClaudeAccountSettings/);
+    expect(agentsSource.match(/<ClaudeAccountSettings/g)).toHaveLength(1);
   });
 
   test("renders managed setup controls and secure draft fields at narrow widths", () => {

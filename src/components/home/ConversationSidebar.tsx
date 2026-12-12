@@ -1649,7 +1649,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
 
       <div className="mt-auto flex shrink-0 items-center gap-1 border-t border-border/60 bg-background/95 px-2 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <DropdownMenu>
-          <DropdownMenuTrigger title={t("mainMenu.settings")} className="inline-flex h-11 shrink-0 items-center justify-start gap-2 rounded-md px-2 [&:has(+[data-many])_span]:sr-only text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50">
+          <DropdownMenuTrigger title={t("mainMenu.settings")} className="inline-flex h-11 shrink-0 items-center justify-start gap-2 rounded-md px-2 max-lg:[&:has(+[data-many])_span]:sr-only text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50">
             <Settings className="size-4" /> <span>{t("mainMenu.settings")}</span>
           </DropdownMenuTrigger>
           <DropdownMenuContent

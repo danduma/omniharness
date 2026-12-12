@@ -8,9 +8,13 @@ interface Drag {
   target: WorkerType;
 }
 
-export class WorkerPriorityManager extends StateManager<{ drag: Drag | null }> {
+export class WorkerPriorityManager extends StateManager<{ drag: Drag | null; expanded: WorkerType | null }> {
   constructor() {
-    super({ drag: null });
+    super({ drag: null, expanded: null });
+  }
+
+  toggleDetails(type: WorkerType) {
+    this.setKey("expanded", (current) => current === type ? null : type);
   }
 
   start(pointerId: number, type: WorkerType) {

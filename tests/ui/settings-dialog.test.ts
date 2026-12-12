@@ -110,11 +110,15 @@ test("agents and runtime panels preserve server-backed settings", () => {
   expect(settingsSource).toContain('t("settings.agents.defaultWorker")');
   expect(settingsSource).toContain('t("settings.agents.dangerouslySkipPermissions")');
   expect(settingsSource).toContain('t("settings.agents.toggleDangerouslySkipPermissions")');
-  expect(settingsSource).toContain('className="flex items-center gap-3"');
+  expect(settingsSource).toMatch(/<Switch\s+id="WORKER_YOLO_MODE"[\s\S]*?<label htmlFor="WORKER_YOLO_MODE"/);
+  expect(settingsSource).toMatch(/<\/CollapsibleTrigger>\s*<Switch\s+aria-label=\{t\("settings.agents.toggleWorker"/);
+  expect(settingsSource).toContain('t("settings.agents.permissionHint")');
   expect(settingsSource.indexOf('t("settings.agents.defaultWorker")')).toBeLessThan(settingsSource.indexOf('t("settings.agents.dangerouslySkipPermissions")'));
   expect(settingsSource.indexOf('t("settings.agents.workerAvailability")')).toBeLessThan(settingsSource.indexOf('t("settings.agents.dangerouslySkipPermissions")'));
-  expect(settingsSource).toContain("<SettingsSheet");
-  expect(settingsSource).toContain("<SettingsSubpage");
+  expect(settingsSource).toContain("<Collapsible key={item.type} open={open}");
+  expect(settingsSource).toContain("<SettingsDisclosure");
+  expect(settingsSource).not.toContain("<SettingsSheet");
+  expect(settingsSource).not.toContain("<SettingsSubpage");
   expect(settingsSource).not.toContain("Tune availability, allowed workers, default agent selection, and permission posture.");
   expect(settingsSource).not.toContain("permission posture");
   expect(settingsSource).not.toContain("Ready to spawn");

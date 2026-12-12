@@ -1,7 +1,7 @@
 "use client";
 
 import { lazy, Suspense, useCallback, type ReactNode } from "react";
-import { CheckCircle2, LogIn, LogOut, RefreshCw, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, LogIn, LogOut, RefreshCw, Plus, Trash2 } from "lucide-react";
 import type { AccountRecord } from "@/interface/home/types";
 import type { ClaudeAccountAuthManager } from "@/interface/home/ClaudeAccountAuthManager";
 import { useManagerSnapshot } from "@/lib/use-manager-snapshot";
@@ -44,15 +44,13 @@ export function ClaudeAccountSettings({
   manager,
   onRefreshAccounts,
   accountActions,
-  onManage,
-  summaryOnly = false,
+  accountSwitch,
 }: {
   accounts: AccountRecord[];
   manager: ClaudeAccountAuthManager;
   onRefreshAccounts: () => Promise<void>;
-  accountActions?: (account: AccountRecord, managed: boolean) => ReactNode;
-  onManage?: () => void;
-  summaryOnly?: boolean;
+  accountActions: (account: AccountRecord, managed: boolean) => ReactNode;
+  accountSwitch: (account: AccountRecord) => ReactNode;
 }) {
   useI18nSnapshot();
   const state = useManagerSnapshot(manager);
@@ -76,15 +74,7 @@ export function ClaudeAccountSettings({
   }, [refreshAccounts]);
 
   return (
-    <section className={cn("space-y-2", !accountActions && "py-4")} aria-label={t("settings.agents.claudeAuth.sectionAriaLabel")}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-lg font-semibold">{t(accountActions ? "settings.agents.accounts" : "settings.agents.claudeAuth.sectionTitle")}</h3>
-        {onManage && (
-          <Button type="button" className="size-11 text-primary" variant="ghost" aria-label={t("settings.agents.claudeAuth.connect")} onClick={() => manager.openConnect()}>
-            <Plus className="size-5" />
-          </Button>
-        )}
-      </div>
+    <section className="space-y-2" aria-label={t("settings.agents.claudeAuth.sectionAriaLabel")}>
       {managedAccounts.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">
           {t("settings.agents.claudeAuth.empty")}
@@ -108,22 +98,17 @@ export function ClaudeAccountSettings({
                 </span>
               </span>
             );
-            if (onManage) {
-              return (
-                <button key={account.id} type="button" onClick={onManage} className="flex min-h-14 w-full items-center justify-between gap-2 text-base">
-                  {name}
-                  <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
-                </button>
-              );
-            }
             return (
               <div key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-1">
-                <div className="min-w-0">
-                  {name}
-                  {account.label && account.label !== account.id && <p className="break-all font-mono text-xs text-muted-foreground">{account.id}</p>}
+                <div className="flex min-w-0 items-center gap-3">
+                  {accountSwitch(account)}
+                  <div className="min-w-0">
+                    {name}
+                    {account.label && account.label !== account.id && <p className="break-all font-mono text-xs text-muted-foreground">{account.id}</p>}
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1 max-md:[&_button]:min-h-11">
-                  {accountActions?.(account, true)}
+                  {accountActions(account, true)}
                   <Button type="button" size="sm" variant="ghost" disabled={state.pending} onClick={() => void runAndRefresh(() => manager.refreshStatus(account.id))}>
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     {t("settings.agents.claudeAuth.refresh")}
@@ -157,20 +142,16 @@ export function ClaudeAccountSettings({
         </div>
       )}
 
-      {(!onManage || !managedAccounts.length) && (
-        <div className="flex flex-col items-start md:flex-row md:flex-wrap md:gap-4">
-          <Button variant="ghost" className="-ml-2 gap-2 max-md:h-11 max-md:text-base max-md:text-primary" disabled={state.pending} onClick={() => void runAndRefresh(() => manager.beginLocalSignIn())}>
-            <LogIn />
-            {t("settings.agents.claudeAuth.signInLocal")}
-          </Button>
-          {!onManage && (
-            <Button variant="ghost" className="-ml-2 gap-2 max-md:h-11 max-md:text-base max-md:text-primary" onClick={() => manager.openConnect()}>
-              <Plus />
-              {t("settings.agents.claudeAuth.connect")}
-            </Button>
-          )}
-        </div>
-      )}
+      <div className="flex flex-col items-start md:flex-row md:flex-wrap md:gap-4">
+        <Button variant="ghost" className="-ml-2 gap-2 max-md:h-11 max-md:text-base max-md:text-primary" disabled={state.pending} onClick={() => void runAndRefresh(() => manager.beginLocalSignIn())}>
+          <LogIn />
+          {t("settings.agents.claudeAuth.signInLocal")}
+        </Button>
+        <Button variant="ghost" className="-ml-2 gap-2 max-md:h-11 max-md:text-base max-md:text-primary" onClick={() => manager.openConnect()}>
+          <Plus />
+          {t("settings.agents.claudeAuth.connect")}
+        </Button>
+      </div>
 
       {state.error ? (
         <ErrorNotice error={buildInlineError(state.error, {
@@ -179,7 +160,7 @@ export function ClaudeAccountSettings({
         })} />
       ) : null}
 
-      <Dialog open={!summaryOnly && state.open} onOpenChange={(open) => manager.setOpen(open)}>
+      <Dialog open={state.open} onOpenChange={(open) => manager.setOpen(open)}>
         <DialogContent className="flex max-h-[min(760px,calc(100dvh-2rem))] flex-col overflow-y-auto sm:max-w-2xl max-md:top-[var(--omni-viewport-offset-top,0px)] max-md:h-[var(--omni-viewport-height,100dvh)] max-md:max-h-none max-md:max-w-none max-md:translate-y-0 max-md:rounded-none max-md:pt-[max(1.25rem,env(safe-area-inset-top))] max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <DialogHeader>
             <DialogTitle>{t("settings.agents.claudeAuth.title")}</DialogTitle>
@@ -211,12 +192,12 @@ export function ClaudeAccountSettings({
                 />
                 <p className="text-xs text-muted-foreground">{t("settings.agents.claudeAuth.emailHelp")}</p>
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
+              <div className="flex items-center gap-3 rounded-lg border border-border/60 p-3">
+                <Switch id="claude-account-sso" checked={state.sso} onCheckedChange={(sso) => manager.patchDraft({ sso })} />
                 <Label htmlFor="claude-account-sso" className="flex-col items-start gap-1">
                   <span>{t("settings.agents.claudeAuth.sso")}</span>
                   <span className="text-xs font-normal text-muted-foreground">{t("settings.agents.claudeAuth.ssoHelp")}</span>
                 </Label>
-                <Switch id="claude-account-sso" checked={state.sso} onCheckedChange={(sso) => manager.patchDraft({ sso })} />
               </div>
               <DialogFooter className="mx-0 mb-0 px-0 pb-0">
                 <Button type="button" variant="ghost" onClick={() => manager.setOpen(false)}>{t("common.cancel")}</Button>
@@ -273,7 +254,7 @@ export function ClaudeAccountSettings({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!summaryOnly && state.removeAccountId !== null} onOpenChange={(open) => { if (!open) manager.closeRemove(); }}>
+      <Dialog open={state.removeAccountId !== null} onOpenChange={(open) => { if (!open) manager.closeRemove(); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("settings.agents.claudeAuth.removeTitle")}</DialogTitle>
@@ -288,7 +269,7 @@ export function ClaudeAccountSettings({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!summaryOnly && state.purgeAccountId !== null} onOpenChange={(open) => { if (!open) manager.closePurge(); }}>
+      <Dialog open={state.purgeAccountId !== null} onOpenChange={(open) => { if (!open) manager.closePurge(); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("settings.agents.claudeAuth.purgeTitle")}</DialogTitle>

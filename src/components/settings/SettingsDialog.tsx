@@ -1,8 +1,10 @@
 import type React from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { Bot, Box, Bug, ChevronLeft, ChevronRight, KeyRound, Settings, Terminal, X } from "lucide-react";
 import { OmniHarnessMark } from "@/components/OmniHarnessMark";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { homeUiStateManager } from "@/interface/home/HomeUiStateManager";
+import { useOptionalRunnerRegistryContext } from "@/interface/runners/RunnerRegistryProvider";
 import { appearancePreferencesManager } from "@/interface/home/AppearancePreferencesManager";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -59,7 +61,7 @@ interface SettingsDialogProps {
   saveSettings: {
     error: unknown;
     isPending: boolean;
-    mutate: () => void;
+    mutate: (variables: void, options: { onSuccess: () => void }) => void;
   };
   claudeAccountAuthManager: ClaudeAccountAuthManager;
   themeMode: "day" | "night";
@@ -88,17 +90,24 @@ export function SettingsDialog({
   themeMode,
 }: SettingsDialogProps) {
   const appearancePreferences = useManagerSnapshot(appearancePreferencesManager);
+  const subscriptions = useOptionalRunnerRegistryContext()?.subscriptions;
+  const subscriptionsDirty = useSyncExternalStore(
+    useCallback((notify) => subscriptions?.subscribe(notify) ?? (() => {}), [subscriptions]),
+    () => !!subscriptions?.getSnapshot().draft,
+    () => false,
+  );
   useI18nSnapshot();
   const mobile = useIsMobile();
   const menuOpen = useManagerSelector(homeUiStateManager, (state) => state.settingsMenuOpen);
   const showMenu = mobile && menuOpen;
   const serverSettingsDirty = settingsDraft.dirtyKeys.size > 0;
-  const localPreferencesDirty = appearancePreferences.dirtyKeys.size > 0;
+  const localPreferencesDirty = appearancePreferences.dirtyKeys.size > 0 || subscriptionsDirty;
   const isDirty = serverSettingsDirty || localPreferencesDirty;
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       discardSettingsDraft();
       appearancePreferencesManager.discardDraft();
+      subscriptions?.discardDraft();
     }
     onOpenChange(nextOpen);
   };
@@ -107,11 +116,12 @@ export function SettingsDialog({
     const isServerDirty = settingsDraft.dirtyKeys.size > 0;
 
     if (isServerDirty) {
-      saveSettings.mutate();
+      saveSettings.mutate(undefined, { onSuccess: () => subscriptions?.saveDraft() });
       return;
     }
 
     appearancePreferencesManager.saveDraft();
+    subscriptions?.saveDraft();
     handleOpenChange(false);
   };
 

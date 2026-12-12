@@ -40,3 +40,14 @@ test("a second pointer cannot commit a drag and a catalog refresh invalidates a 
   expect(workerPriority(settings, catalog).move(drop.type, drop.target)).toBeNull();
   expect(manager.finish(5)).toBeNull();
 });
+
+test("agent details start closed, switch exclusively and collapse on a second click", () => {
+  const manager = new WorkerPriorityManager();
+  expect(manager.getSnapshot().expanded).toBeNull();
+  manager.toggleDetails("codex");
+  expect(manager.getSnapshot().expanded).toBe("codex");
+  manager.toggleDetails("claude");
+  expect(manager.getSnapshot().expanded).toBe("claude");
+  manager.toggleDetails("claude");
+  expect(manager.getSnapshot().expanded).toBeNull();
+});
