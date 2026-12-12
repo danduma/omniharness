@@ -30,6 +30,16 @@ function windowLabel(meter: Meter, locale: string) {
   return [meter.group, period].filter(Boolean).join(" · ") || t("subscriptions.quota");
 }
 
+export function subscriptionUpdatedLabel(observedAt: number, now: number, time: Intl.DateTimeFormat) {
+  const age = now - observedAt;
+  const minute = 60_000;
+  const hour = 60 * minute;
+  if (age < minute) return t("subscriptions.updatedNow");
+  if (age < hour) return t("subscriptions.updatedMinutes", { count: Math.floor(age / minute) });
+  if (age <= 24 * hour) return t("subscriptions.updatedHours", { count: Math.floor(age / hour) });
+  return t("subscriptions.updated", { time: time.format(observedAt) });
+}
+
 function formatCountdown(minutes: number, locale: string) {
   const part = (value: number, unit: string) => new Intl.NumberFormat(locale, {
     style: "unit", unit, unitDisplay: "narrow",
@@ -114,7 +124,12 @@ function QuotaIcon({ mode }: { mode: "rings" | "bars" | "hidden" }) {
 
 function Preferences({ manager, settings = false }: { manager: SubscriptionUsageManager; settings?: boolean }) {
   useI18nSnapshot();
-  const { display, scope } = useManagerSnapshot(manager);
+  const state = useManagerSnapshot(manager);
+  const { display, scope } = settings && state.draft ? state.draft : state;
+  const update = (change: Partial<Pick<typeof state, "display" | "scope">>) => {
+    if (settings) manager.editDraft(change);
+    else manager.configure(change);
+  };
   const groupName = useId();
   const displayPicker = (
     <fieldset className="min-w-0">
@@ -130,7 +145,7 @@ function Preferences({ manager, settings = false }: { manager: SubscriptionUsage
               mode === display ? "bg-primary/15 font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}>
             <input type="radio" name={groupName} className="sr-only" checked={mode === display}
-              onChange={() => manager.configure({ display: mode })} />
+              onChange={() => update({ display: mode })} />
             <QuotaIcon mode={mode} />
             <span className="min-w-0 [overflow-wrap:anywhere]">{t(`subscriptions.${mode}`)}</span>
           </label>
@@ -141,7 +156,7 @@ function Preferences({ manager, settings = false }: { manager: SubscriptionUsage
   const scopeOptions = {
     value: scope,
     options: ["all", "active"].map((value) => ({ value, label: t(`subscriptions.${value}`) })),
-    onValueChange: (value: string) => manager.configure({ scope: value as typeof scope }),
+    onValueChange: (value: string) => update({ scope: value as typeof scope }),
   };
   if (settings) {
     return <div className="grid min-w-0 items-start gap-2 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] md:gap-4">
@@ -201,7 +216,7 @@ function Details({ manager, group, title }: { manager: SubscriptionUsageManager;
         <span className="min-w-0 flex-1 break-words">{row.machine}</span>
         <span className="max-w-[65%] text-right text-muted-foreground">
           {!row.online ? t("runner.status.offline") : row.problem || row.failed ? t(`subscriptions.${row.problem ?? "unavailable"}`)
-            : row.observedAt && t("subscriptions.updated", { time: time.format(row.observedAt) })}
+            : row.observedAt != null && subscriptionUpdatedLabel(row.observedAt, now, time)}
         </span>
       </div>)}
       {!source.identity && scope === "all" && group.sources.length > 1 &&
@@ -222,7 +237,7 @@ export function SubscriptionStrip({ manager }: { manager: SubscriptionUsageManag
   if (display === "hidden" || (!groups.length && !failed && !busy)) return null;
   return <div role="group" aria-label={t("subscriptions.title")} data-subscriptions={display} data-many={groups.length > 3 || undefined}
     onPointerDown={(event) => event.stopPropagation()}
-    className="ml-auto flex max-h-[88px] min-w-0 flex-wrap items-center justify-end overflow-y-auto overscroll-contain">
+    className="ml-auto flex max-h-[88px] min-w-0 flex-wrap items-center justify-end overflow-y-auto overscroll-contain lg:data-many:[&>button]:w-10">
     {!groups.length && <button type="button" className="grid size-11 place-items-center" disabled={busy}
       aria-label={t("subscriptions.refresh")} onClick={manager.refresh}><RefreshCw className={cn("size-4", busy && "animate-spin")} /></button>}
     {groups.map((group) => {

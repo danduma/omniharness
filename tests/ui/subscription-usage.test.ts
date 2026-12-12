@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { primaryMeters } from "@/components/home/SubscriptionStrip";
+import { primaryMeters, subscriptionUpdatedLabel } from "@/components/home/SubscriptionStrip";
 import { groupSubscriptions, SubscriptionUsageManager, type SubscriptionSource } from "@/interface/runners/SubscriptionUsageManager";
 import type { RunnerRegistry } from "@/interface/runners/RunnerRegistry";
 
@@ -9,6 +9,19 @@ const source: SubscriptionSource = {
   machine: "Studio", active: true, online: true, failed: false, observedAt: now, problem: null,
   windows: [{ id: "week", minutes: 10080, group: null, remainingCount: null, remainingPercent: 60, resetsAt: null }],
 };
+
+it("uses relative subscription timestamps through exactly 24 hours", () => {
+  const time = new Intl.DateTimeFormat("en", { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const observedAt = new Date(2026, 11, 12, 13, 58).getTime();
+  const label = (age: number) => subscriptionUpdatedLabel(observedAt, observedAt + age, time);
+  expect(label(-1000)).toBe("Updated just now");
+  expect(label(59_999)).toBe("Updated just now");
+  expect(label(60_000)).toBe("Updated 1 min ago");
+  expect(label(299_999)).toBe("Updated 4 min ago");
+  expect(label(3_600_000)).toBe("Updated 1 hr ago");
+  expect(label(86_400_000)).toBe("Updated 24 hr ago");
+  expect(label(86_400_001)).toBe("Updated Sat 1:58 PM");
+});
 
 it("selects freshest non-stale windows across machines without adding values", () => {
   const groups = groupSubscriptions([
@@ -34,6 +47,31 @@ it("keeps unknown subscriptions separate unless linked and never merges differen
 });
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+it("keeps indicator settings out of the live strip and storage until Save", () => {
+  const setItem = vi.fn();
+  vi.stubGlobal("window", { localStorage: { getItem: () => null, setItem } });
+  const manager = new SubscriptionUsageManager({
+    getSnapshot: () => ({ connections: [] }),
+  } as unknown as RunnerRegistry);
+  manager.editDraft({ display: "bars" });
+  manager.editDraft({ scope: "active" });
+  expect(manager.getSnapshot()).toMatchObject({
+    display: "rings", scope: "all", draft: { display: "bars", scope: "active" },
+  });
+  manager.discardDraft();
+  expect(manager.getSnapshot()).toMatchObject({ display: "rings", scope: "all", draft: null });
+  manager.editDraft({ display: "hidden" });
+  manager.editDraft({ display: "rings" });
+  expect(manager.getSnapshot().draft).toBeNull();
+  expect(setItem).not.toHaveBeenCalled();
+
+  manager.editDraft({ display: "bars", scope: "active" });
+  manager.saveDraft();
+  expect(manager.getSnapshot()).toMatchObject({ display: "bars", scope: "active", draft: null });
+  expect(setItem).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(setItem.mock.calls[0][1])).toEqual({ display: "bars", scope: "active", links: {} });
+});
 
 it("refreshes on reconnect, isolates active scope and rejects stale responses after a runner identity changes", async () => {
   vi.useFakeTimers();

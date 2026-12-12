@@ -67,7 +67,14 @@ export function groupSubscriptions(sources: SubscriptionSource[], links: Prefere
   return [...groups.values()];
 }
 
-type State = Preferences & { groups: SubscriptionGroup[]; busy: boolean; failed: boolean; now: number };
+type IndicatorPreferences = Pick<Preferences, "display" | "scope">;
+type State = Preferences & {
+  draft: IndicatorPreferences | null;
+  groups: SubscriptionGroup[];
+  busy: boolean;
+  failed: boolean;
+  now: number;
+};
 type Machine = {
   instance: string;
   version: string;
@@ -89,7 +96,7 @@ export class SubscriptionUsageManager extends StateManager<State> {
   private signature = "";
 
   constructor(private registry: RunnerRegistry) {
-    super({ ...loadPreferences(), groups: [], busy: false, failed: false, now: Date.now() });
+    super({ ...loadPreferences(), draft: null, groups: [], busy: false, failed: false, now: Date.now() });
   }
 
   start() {
@@ -106,6 +113,23 @@ export class SubscriptionUsageManager extends StateManager<State> {
     for (const machine of this.machines.values()) machine.request?.abort();
     this.machines.clear();
     this.signature = "";
+  }
+
+  editDraft(change: Partial<IndicatorPreferences>) {
+    const { display, scope, draft } = this.getSnapshot();
+    const next = { ...(draft ?? { display, scope }), ...change };
+    this.setKey("draft", next.display === display && next.scope === scope ? null : next);
+  }
+
+  discardDraft() {
+    this.setKey("draft", null);
+  }
+
+  saveDraft() {
+    const { draft } = this.getSnapshot();
+    if (!draft) return;
+    this.setKey("draft", null, false);
+    this.configure(draft);
   }
 
   configure(change: Partial<Preferences>) {
