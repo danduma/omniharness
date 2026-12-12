@@ -1,13 +1,20 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { beforeEach } from "vitest";
+import { afterAll, beforeEach } from "vitest";
 
 // Never trust an inherited runner root here. Agent processes launched by a
 // live OmniHarness runner inherit its OMNIHARNESS_ROOT; respecting that value
 // would let ordinary test cleanup operate on the production database.
 const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), "omniharness-tests-"));
 process.env.OMNIHARNESS_ROOT = testRoot;
+
+// This file runs once per test file, so every file gets its own root. Remove
+// it when the file finishes; leaving them behind leaked thousands of
+// directories (about 3 GB) into the system temp dir.
+afterAll(() => {
+  fs.rmSync(testRoot, { recursive: true, force: true, maxRetries: 3 });
+});
 
 // Same hazard, one variable family further out. `applyProjectScopedCliStorage`
 // deliberately yields to a caller-supplied CLI storage dir, and Claude worker
