@@ -362,6 +362,9 @@ export function createRuntimeDomains({
       },
     },
     accounts: {
+      subscriptions(force, options) {
+        return post(force ? "/api/accounts/subscriptions?refresh=1" : "/api/accounts/subscriptions", {}, options) as ReturnType<RuntimeAPIs["accounts"]["subscriptions"]>;
+      },
       list(options) {
         return get("/api/accounts", options);
       },

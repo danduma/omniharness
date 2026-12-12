@@ -11,6 +11,7 @@ import {
 import { handleAuthStreamTicketRequest } from "./auth-stream-ticket";
 import { handleSettingsRequest } from "./settings";
 import { handleClaudeModelGatewayRequest } from "./claude-model-gateway";
+import { handleSubscriptionUsage } from "./subscriptions";
 import { handleAccountDetailRequest, handleAccountStatusRequest, handleAccountsRequest } from "./accounts";
 import {
   handleAccountAuthOperationRequest,
@@ -132,6 +133,7 @@ export function createOmniRuntimeHttpRegistry() {
     .route("OPTIONS", "/api/integrations/claude-model-gateway", handleClaudeModelGatewayRequest)
     .route("GET", "/api/accounts", handleAccountsRequest)
     .route("POST", "/api/accounts", handleAccountsRequest)
+    .route("POST", "/api/accounts/subscriptions", handleSubscriptionUsage)
     .route("PATCH", "/api/accounts/:id", handleAccountDetailRequest)
     .route("DELETE", "/api/accounts/:id", handleAccountDetailRequest)
     .route("POST", "/api/accounts/:id/status", handleAccountStatusRequest)

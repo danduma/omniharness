@@ -72,6 +72,7 @@ export type SurfacedErrorCode =
   | "stream.subscriber_overflow"
   | "acp.method.failed"
   | "acp.compatibility.unsupported"
+  | "subscription.probe_failed"
   | "account.invalid_explicit"
   | "account.login_required"
   | "account.auth.binary_missing"
@@ -741,6 +742,8 @@ export type RecoveryEvent =
     };
 
 export type AccountEvent =
+  | { kind: "subscription.probe_started"; accountId: string; workerType: string }
+  | { kind: "subscription.probe_finished"; accountId: string; workerType: string; status: "available" | "signIn" | "openAntigravity" | "unavailable" }
   | { kind: "account.detected"; accountId: string; workerType: string; provider: string; authMode: string }
   | { kind: "account.created"; accountId: string; workerType: string | null; provider: string; authMode: string }
   | { kind: "account.updated"; accountId: string; workerType: string | null; changedKeys: string[] }

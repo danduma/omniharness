@@ -60,6 +60,7 @@
     "POST /api/accounts/:id/purge",
     "POST /api/accounts/:id/status",
     "POST /api/accounts/claude/connect",
+    "POST /api/accounts/subscriptions",
     "POST /api/agent-peers/messages",
     "POST /api/agents/:name/acp",
     "POST /api/agents/:name/elicitation",

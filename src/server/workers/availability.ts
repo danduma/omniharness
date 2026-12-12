@@ -64,7 +64,7 @@ function claudeKeychainCredentialsExist(env: EnvLike) {
   }
 }
 
-function antigravityKeychainCredentialsExist(homeDir: string) {
+export function antigravityKeychainCredentialsExist(homeDir: string) {
   try {
     // agy shares this item with the desktop app. Explicitly name the login
     // Keychain: headless runners can have a different Keychain search list.

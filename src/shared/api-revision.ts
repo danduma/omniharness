@@ -16,6 +16,7 @@ export const RUNNER_CAPABILITIES = [
   "project_file_image_preview",
   "runner_administration",
   "site_preview",
+  "subscription_usage",
   "unified_worker_stream",
 ] as const;
 
@@ -47,9 +48,10 @@ export const ROUTE_CONTRACT_DECLARATION = {
   // recording PUT /api/fs/files (project file save), an additive route. Then by
   // the agent peer messaging routes, which only agent processes call. Then by
   // the site preview routes (create a token, serve a site folder under it).
-  fingerprint: "fnv1a32:fb56f8df",
+  // Added read-only subscription usage for authenticated runner clients.
+  fingerprint: "fnv1a32:bc408d82",
   classification: "additive-capability",
-  capability: "site_preview",
+  capability: "subscription_usage",
   apiRevision: 1,
 } as const;
 

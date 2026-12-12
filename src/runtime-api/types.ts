@@ -208,6 +208,7 @@ export interface RuntimeAPIs {
     };
   };
   accounts: {
+    subscriptions(force: boolean, options?: RuntimeCallOptions): Promise<import("@/shared/subscription-usage").SubscriptionResponse>;
     list(options?: RuntimeCallOptions): Promise<unknown>;
     create(input: unknown, options?: RuntimeCallOptions): Promise<unknown>;
     update(input: { accountId: string; body: unknown }, options?: RuntimeCallOptions): Promise<unknown>;
