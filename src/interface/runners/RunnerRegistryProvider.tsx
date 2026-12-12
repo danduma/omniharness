@@ -34,6 +34,7 @@ import { RunnerProfileStore } from "./RunnerProfileStore";
 import { RunnerRegistry } from "./RunnerRegistry";
 import type { RunnerProfile } from "./RunnerProfile";
 import { RunnerUiManager } from "./RunnerUiManager";
+import { SubscriptionUsageManager } from "./SubscriptionUsageManager";
 import { PinnedItemsManager } from "./PinnedItemsManager";
 import { conversationNotificationManager } from "@/interface/home/ConversationNotificationManager";
 import type { EventStreamState } from "@/interface/home/types";
@@ -44,6 +45,7 @@ type RunnerRegistryContextValue = {
   credentialStore: RunnerCredentialStore;
   uiManager: RunnerUiManager;
   pins: PinnedItemsManager;
+  subscriptions: SubscriptionUsageManager;
 };
 
 const RunnerRegistryContext = createContext<RunnerRegistryContextValue | null>(null);
@@ -241,6 +243,11 @@ export function RunnerRegistryProvider({
     ? registry.getConnection(snapshot.activeRunnerId)
     : null;
   const queryClient = activeConnection?.getQueryClient() ?? fallbackQueryClient;
+  const subscriptions = useMemo(() => new SubscriptionUsageManager(registry), [registry]);
+  useEffect(() => {
+    subscriptions.start();
+    return () => subscriptions.stop();
+  }, [subscriptions]);
   const pins = useMemo(
     () => new PinnedItemsManager({ registry, profileStore }),
     [profileStore, registry],
@@ -308,6 +315,7 @@ export function RunnerRegistryProvider({
       credentialStore,
       uiManager,
       pins,
+      subscriptions,
     }}>
       <QueryClientProvider client={queryClient}>
         {children}
