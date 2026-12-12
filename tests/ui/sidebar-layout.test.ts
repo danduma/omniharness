@@ -155,7 +155,8 @@ test("desktop conversation rail constrains overflowing run content", () => {
   expect(pageSource).toContain('className="flex min-w-0 flex-1 items-center gap-2"');
   expect(pageSource).toContain('h-9 min-w-0 flex-1 justify-start px-2 text-sm text-[#333333]');
   expect(pageSource).toContain('min-h-0 flex-1 overflow-hidden');
-  expect(pageSource).toContain('mt-auto shrink-0 border-t border-border/60 bg-background/95 p-3 backdrop-blur supports-[backdrop-filter]:bg-background/80');
+  expect(pageSource).toContain('mt-auto flex shrink-0 items-center gap-1 border-t border-border/60 bg-background/95 px-2 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80');
+  expect(conversationSidebarSource).toContain('<SubscriptionStrip manager={runnerContext.subscriptions} />');
   expect(pageSource).toContain('"group flex min-w-0 cursor-pointer overflow-hidden rounded-xl py-1.5 pl-2.5 pr-2 text-sm transition-colors"');
   expect(pageSource).toContain('"bg-[#e2e1df] text-[#1f1f1f] dark:bg-white/[0.08] dark:text-zinc-100"');
   expect(pageSource).toContain('"text-[#424242] hover:bg-[#e8e7e5] hover:text-[#1f1f1f] dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-zinc-100"');
@@ -172,7 +173,8 @@ test("desktop conversation rail constrains overflowing run content", () => {
   expect(cliBrandIconsSource).toContain("GEMINI_ICON_PATH");
   expect(cliBrandIconsSource).not.toContain("simple-icons");
   expect(cliBrandIconsSource).toContain("Codex");
-  expect(cliBrandIconsSource).toContain("OPENCODE_ICON_SRC");
+  expect(cliBrandIconsSource).toContain("<SimpleIconsGlyph path={OPENCODE_ICON_PATH}");
+  expect(cliBrandIconsSource).toContain("<SimpleIconsGlyph path={ANTIGRAVITY_ICON_PATH}");
   expect(pageSource).toContain("Claude Code");
   expect(workerCardSource).toContain('promptPreview?: string | null;');
   expect(workerCardSource).toContain('userMessages?: TerminalUserMessage[];');

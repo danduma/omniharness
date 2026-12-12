@@ -7,7 +7,7 @@ import { useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
+import { SettingsSelect } from "./SettingsSheet";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -59,7 +59,7 @@ export function ClaudeModelGatewaySettings({ settings, setSetting, dirtyKeys, se
 
   return (
     <Collapsible defaultOpen={false}>
-      <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/70 p-4 text-left">
+      <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 border-t py-4 text-left">
         <h3 id="claude-model-gateway-title" className="text-sm font-semibold">{t("settings.claudeGateway.title")}</h3>
         <span className="flex items-center gap-2">
           <Badge variant="outline" aria-live="polite">{t(statusKey)}</Badge>
@@ -68,13 +68,12 @@ export function ClaudeModelGatewaySettings({ settings, setSetting, dirtyKeys, se
       </CollapsibleTrigger>
 
       <CollapsibleContent>
-        <section className="space-y-4 rounded-b-xl border-x border-b border-border/60 bg-background/70 p-4" aria-labelledby="claude-model-gateway-title">
+        <section className="space-y-4 pb-4" aria-labelledby="claude-model-gateway-title">
           <p className="max-w-xl text-xs text-muted-foreground">{t("settings.claudeGateway.description")}</p>
 
           <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1.5 text-xs font-medium">
-          <span>{t("settings.claudeGateway.mode")}</span>
-          <Select
+          <SettingsSelect
+            label={t("settings.claudeGateway.mode")}
             value={mode}
             options={[
               { value: "managed", label: t("settings.claudeGateway.modeManaged") },
@@ -82,7 +81,6 @@ export function ClaudeModelGatewaySettings({ settings, setSetting, dirtyKeys, se
             ]}
             onValueChange={(value) => setSetting("CLAUDE_MODEL_GATEWAY_MODE", value)}
           />
-        </label>
         <label className="space-y-1.5 text-xs font-medium">
           <span>{t("settings.claudeGateway.baseUrl")}</span>
           <Input

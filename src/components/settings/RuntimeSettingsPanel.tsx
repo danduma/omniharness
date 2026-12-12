@@ -122,8 +122,8 @@ export function RuntimeSettingsPanel({ settings, setSetting, resourceSnapshot }:
     : t("settings.runtime.resourceSnapshotUnavailable");
 
   return (
-    <div className="space-y-4 rounded-xl border border-border/60 bg-muted/20 p-4">
-      <div className="flex items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs font-semibold text-muted-foreground">{t("settings.runtime.defaultSendBehaviour")}</div>
         <div className="flex items-center gap-4" role="radiogroup" aria-label={t("settings.runtime.defaultSendBehaviour")}>
           {([

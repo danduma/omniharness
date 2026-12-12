@@ -577,7 +577,7 @@ function ConnectedRunnerControls({
                       >
                         <ChevronDown className="size-3" aria-hidden="true" />
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent className="min-w-52 p-1 [&_[data-slot=dropdown-menu-item]]:min-h-11 [&_[data-slot=dropdown-menu-item]]:gap-3 [&_[data-slot=dropdown-menu-item]]:px-3 [&_[data-slot=dropdown-menu-item]]:text-[0.9375rem]">
+                      <DropdownMenuContent sidebarMenu>
                         {renderServerActions(
                           connection,
                           profile,
@@ -630,6 +630,7 @@ function ConnectedRunnerControls({
             />
           )} />
           <DropdownMenuContent
+            sidebarMenu
             align="start"
             className={cn(
               "w-[min(22rem,calc(100vw-1rem))] p-2 lg:p-1",

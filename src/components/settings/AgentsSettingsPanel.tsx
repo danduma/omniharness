@@ -1,21 +1,26 @@
 import { useMemo } from "react";
 import { StateManager } from "@/lib/state-manager";
 import { useManagerSnapshot } from "@/lib/use-manager-snapshot";
-import { ArrowDown, ArrowUp, Plus, Power, RefreshCw, Trash2, X } from "lucide-react";
-import { WORKER_OPTIONS } from "@/interface/home/constants";
+import { ArrowDown, ArrowUp, ChevronRight, GripVertical, Plus, Power, RefreshCw, Trash2, TriangleAlert, X } from "lucide-react";
+import { CliBrandIcon } from "@/components/cli-brand-icons";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { SettingsSheet } from "./SettingsSheet";
+import { SettingsSubpage } from "./SettingsSubpage";
+import { workerPriority, WorkerPriorityManager } from "./WorkerPriorityManager";
 import type { AccountRecord, WorkerAvailability, WorkerModelCatalog, WorkerType } from "@/interface/home/types";
-import { buildInlineError, parseBooleanSetting, parseWorkerType, parseWorkerTypes } from "@/interface/home/utils";
+import { buildInlineError, parseBooleanSetting } from "@/interface/home/utils";
 import type { AppErrorDescriptor } from "@/lib/app-errors";
 import { cn } from "@/lib/utils";
 import { ErrorNotice } from "@/components/home/ErrorNotice";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { getWorkerAvailabilityMessage } from "./worker-availability-copy";
 import { ClaudeModelGatewaySettings } from "./ClaudeModelGatewaySettings";
 import { useRuntimeAPIs } from "@/runtime-api/provider";
-import { ClaudeAccountAuthManager } from "@/interface/home/ClaudeAccountAuthManager";
+import type { ClaudeAccountAuthManager } from "@/interface/home/ClaudeAccountAuthManager";
+import { SubscriptionSettings } from "@/components/home/SubscriptionStrip";
 import { ClaudeAccountSettings } from "./ClaudeAccountSettings";
 import { sortModelOptions } from "@/shared/model-order";
 
@@ -60,75 +65,33 @@ export function AgentsSettingsPanel({
   useI18nSnapshot();
   const runtimeApis = useRuntimeAPIs();
   const manager = useMemo(() => new StateManager({
+    selected: null as WorkerType | null,
     accountActionError: null as unknown,
     pendingAccountAction: null as string | null,
     confirmingDeleteAccountId: null as string | null,
   }), []);
-  const { accountActionError, pendingAccountAction, confirmingDeleteAccountId } = useManagerSnapshot(manager);
-  const configuredAllowedWorkerTypes = parseWorkerTypes(settings.WORKER_ALLOWED_TYPES);
-  const configuredAllowedWorkerSet = new Set(configuredAllowedWorkerTypes);
-  const availableWorkerTypes = new Set(
-    settingsWorkers
-      .filter((worker) => worker.availability.status === "ok")
-      .map((worker) => worker.type),
-  );
-  const displayedAllowedWorkerTypes = configuredAllowedWorkerTypes.filter((type) => availableWorkerTypes.has(type));
-  const displayedAllowedWorkerSet = new Set(displayedAllowedWorkerTypes);
-  const defaultWorkerType = parseWorkerType(settings.WORKER_DEFAULT_TYPE) ?? displayedAllowedWorkerTypes[0] ?? configuredAllowedWorkerTypes[0] ?? "codex";
+  const { selected, accountActionError, pendingAccountAction, confirmingDeleteAccountId } = useManagerSnapshot(manager);
+  const mobile = useIsMobile();
+  const priority = workerPriority(settings, settingsWorkers);
+  const dragManager = useMemo(() => new WorkerPriorityManager(), []);
+  const { drag } = useManagerSnapshot(dragManager);
   const yoloEnabled = parseBooleanSetting(settings.WORKER_YOLO_MODE, true);
-  const defaultWorkerOptions = WORKER_OPTIONS
-    .filter((option) => displayedAllowedWorkerSet.has(option.value))
-    .map((option) => ({ value: option.value, label: option.label }));
-  const orderedWorkers = [
-    ...configuredAllowedWorkerTypes.flatMap((type) => settingsWorkers.find((worker) => worker.type === type) ?? []),
-    ...settingsWorkers.filter((worker) => worker.type !== "gemini" && !configuredAllowedWorkerSet.has(worker.type)),
-  ];
-  const accountsByWorkerType = new Map<string, AccountRecord[]>();
-  for (const account of accounts) {
-    const key = account.cliType || "";
-    if (!key) continue;
-    accountsByWorkerType.set(key, [...(accountsByWorkerType.get(key) ?? []), account]);
-  }
+  const worker = priority.rows.find((item) => item.type === selected);
+  const rank = worker ? priority.ready.indexOf(worker.type) : -1;
+  const workerAccounts = accounts.filter((account) => account.cliType === selected);
+  const modelOptions = worker ? sortModelOptions(workerModels?.[worker.type] ?? []) : [];
+  const availabilityMessage = worker && getWorkerAvailabilityMessage(worker);
 
-  const persistAllowedWorkerOrder = (nextAllowed: WorkerType[]) => {
-    setSetting("WORKER_ALLOWED_TYPES", JSON.stringify(nextAllowed));
-    setSetting("WORKER_DEFAULT_TYPE", nextAllowed[0] ?? "codex");
+  const updateOrder = (order: WorkerType[] | null) => {
+    if (!order) return;
+    const first = order.find((type) => settingsWorkers.some((entry) => entry.type === type && entry.availability.status === "ok"));
+    if (!first) return;
+    setSetting("WORKER_ALLOWED_TYPES", JSON.stringify(order));
+    setSetting("WORKER_DEFAULT_TYPE", first);
   };
 
-  const toggleAllowedWorker = (workerType: WorkerType, checked: boolean) => {
-    const nextAllowed = checked
-      ? Array.from(new Set([...configuredAllowedWorkerTypes, workerType]))
-      : configuredAllowedWorkerTypes.filter((type) => type !== workerType);
-
-    if (nextAllowed.length === 0) {
-      return;
-    }
-
-    persistAllowedWorkerOrder(nextAllowed);
-  };
-
-  const moveAllowedWorker = (workerType: WorkerType, direction: -1 | 1) => {
-    const currentIndex = configuredAllowedWorkerTypes.indexOf(workerType);
-    const nextIndex = currentIndex + direction;
-    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= configuredAllowedWorkerTypes.length) {
-      return;
-    }
-
-    const nextAllowed = [...configuredAllowedWorkerTypes];
-    [nextAllowed[currentIndex], nextAllowed[nextIndex]] = [nextAllowed[nextIndex], nextAllowed[currentIndex]];
-    persistAllowedWorkerOrder(nextAllowed);
-  };
-
-  const setDefaultWorkerType = (workerType: string) => {
-    const parsedWorkerType = parseWorkerType(workerType);
-    if (!parsedWorkerType || !configuredAllowedWorkerSet.has(parsedWorkerType)) {
-      return;
-    }
-
-    persistAllowedWorkerOrder([
-      parsedWorkerType,
-      ...configuredAllowedWorkerTypes.filter((type) => type !== parsedWorkerType),
-    ]);
+  const selectWorker = (type: WorkerType | null) => {
+    manager.patch({ selected: type, confirmingDeleteAccountId: null, accountActionError: null });
   };
 
   const workerProvider = (workerType: WorkerType) => {
@@ -217,285 +180,281 @@ export function AgentsSettingsPanel({
     return t("settings.agents.monthlyTokensUnknown");
   };
 
-  return (
-    <div className="space-y-4 rounded-xl border border-border/60 bg-muted/20 p-4">
-      <div className="flex items-center gap-3">
-        <label className="shrink-0 text-xs font-semibold text-muted-foreground" htmlFor="WORKER_DEFAULT_TYPE">
-          {t("settings.agents.defaultWorker")}
-        </label>
-        <Select
-          id="WORKER_DEFAULT_TYPE"
-          className="w-auto"
-          value={defaultWorkerType}
-          options={defaultWorkerOptions}
-          onValueChange={setDefaultWorkerType}
-        />
+  const accountActions = (account: AccountRecord, managed = false) => {
+    const name = account.label || account.id;
+    const busy = pendingAccountAction !== null;
+    return (
+      <div className="flex items-center gap-1">
+        {!managed && (
+          <Button variant="ghost" size="icon" className="max-md:size-11" disabled={busy}
+            aria-label={t("settings.agents.refreshAccountStatus", { account: name })}
+            onClick={() => refreshAccountStatus(account)}>
+            <RefreshCw className={cn(pendingAccountAction === `status:${account.id}` && "animate-spin")} />
+          </Button>
+        )}
+        <Button variant="ghost" size="icon" className="max-md:size-11" disabled={busy}
+          aria-label={account.enabled ? t("settings.agents.disableAccount", { account: name }) : t("settings.agents.enableAccount", { account: name })}
+          onClick={() => setAccountEnabled(account, !account.enabled)}>
+          <Power className={account.enabled ? "text-primary" : "text-muted-foreground"} />
+        </Button>
+        {confirmingDeleteAccountId === account.id ? (
+          <>
+            <Button variant="destructive" disabled={busy} aria-label={t("settings.agents.confirmDeleteAccountAction", { account: name })}
+              onClick={() => deleteAccount(account)}>
+              {t("settings.agents.confirmDeleteAccountLabel")}
+            </Button>
+            <Button variant="ghost" size="icon" disabled={busy} aria-label={t("settings.agents.cancelDeleteAccount", { account: name })}
+              onClick={() => manager.setKey("confirmingDeleteAccountId", null)}>
+              <X />
+            </Button>
+          </>
+        ) : (
+          <Button variant="ghost" size="icon" className="max-md:size-11" disabled={busy}
+            aria-label={t("settings.agents.deleteAccount", { account: name })}
+            onClick={() => manager.setKey("confirmingDeleteAccountId", account.id)}>
+            <Trash2 />
+          </Button>
+        )}
       </div>
+    );
+  };
 
-      <div className="flex items-center gap-3 rounded-lg border border-border/60 bg-background/70 p-3">
+  const status = (item: WorkerAvailability) => {
+    const state = item.availability.status;
+    const disabled = state === "ok" && !priority.ready.includes(item.type);
+    return (
+      <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+        <span className={cn("size-2 shrink-0 rounded-full", disabled ? "bg-muted-foreground" : state === "ok"
+          ? "bg-emerald-500 dark:bg-emerald-300" : state === "warning" ? "bg-amber-500" : "bg-destructive")} />
+        {disabled ? t("settings.agents.accountDisabled") : t(`settings.agents.availability.${state}`)}
+      </span>
+    );
+  };
+
+  const renderClaudeAccounts = (inDetails: boolean) => (
+    <ClaudeAccountSettings
+      accounts={accounts}
+      manager={claudeAccountAuthManager}
+      onRefreshAccounts={onRefreshAccounts}
+      accountActions={inDetails ? accountActions : undefined}
+      summaryOnly={!inDetails && selected === "claude"}
+      onManage={mobile && !inDetails && priority.rows.some((item) => item.type === "claude")
+        ? () => selectWorker("claude") : undefined}
+    />
+  );
+  const gateway = (
+    <ClaudeModelGatewaySettings settings={settings} setSetting={setSetting} dirtyKeys={settingsDirtyKeys} secretStates={secretStates} />
+  );
+  const otherAccounts = workerAccounts.filter((account) => selected !== "claude" || !["isolated_cli_home", "local_session"].includes(account.authMode));
+  const detailTitle = worker && (
+    <>
+      <CliBrandIcon workerType={worker.type} className="size-6 shrink-0 text-primary" />
+      {worker.label}
+    </>
+  );
+  const details = worker && (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2 border-b pb-3" aria-live="polite">
+        {status(worker)}
+        {rank >= 0 && (
+          <>
+            <span className="border-l pl-2 text-sm text-muted-foreground">{t("settings.agents.priorityRank", { rank: String(rank + 1) })}</span>
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+              {rank > 0 && (
+                <Button variant="outline" className="max-md:h-11" onClick={() => updateOrder(priority.move(worker.type, priority.ready[0]))}>
+                  {t("settings.agents.makeDefault")}
+                </Button>
+              )}
+              <Button variant="ghost" size="icon" className="max-md:size-11" disabled={rank === 0}
+                aria-label={t("settings.agents.moveWorkerUp", { worker: worker.label })}
+                onClick={() => updateOrder(priority.move(worker.type, priority.ready[rank - 1]))}>
+                <ArrowUp />
+              </Button>
+              <Button variant="ghost" size="icon" className="max-md:size-11" disabled={rank === priority.ready.length - 1}
+                aria-label={t("settings.agents.moveWorkerDown", { worker: worker.label })}
+                onClick={() => updateOrder(priority.move(worker.type, priority.ready[rank + 1]))}>
+                <ArrowDown />
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+      {availabilityMessage && <p className="text-sm break-words text-muted-foreground">{availabilityMessage}</p>}
+      <div className="space-y-2">
+        {selected === "claude" ? renderClaudeAccounts(true) : <h3 className="text-lg font-semibold">{t("settings.agents.accounts")}</h3>}
+        {otherAccounts.map((account) => (
+          <div className="flex flex-wrap items-center justify-between gap-2" key={account.id}>
+            <span className="min-w-0 break-all">
+              {account.label || account.id}
+              {!account.enabled && <span className="ml-2 text-muted-foreground">{t("settings.agents.accountDisabled")}</span>}
+            </span>
+            {accountActions(account)}
+          </div>
+        ))}
+        {selected !== "claude" && !otherAccounts.length && <p className="text-sm text-muted-foreground">{t("settings.agents.accountsNone")}</p>}
+        {!workerAccounts.some((account) => account.authMode === "local_session") && (
+          <Button variant="ghost" className="-ml-2 text-primary max-md:h-11" disabled={pendingAccountAction !== null} onClick={() => createLocalAccount(worker)}>
+            <Plus />{t("settings.agents.addLocalAccount")}
+          </Button>
+        )}
+        {!!accountActionError && (
+          <ErrorNotice error={buildInlineError(accountActionError, {
+            source: t("settings.agents.accountActionErrorSource"),
+            action: t("settings.agents.updateAccountAction"),
+          })} />
+        )}
+      </div>
+      <div>
+        <SettingsSubpage title={mobile && selected === "claude" ? t("settings.agents.modelsGateway") : t("settings.tabs.models")}>
+          {mobile && selected === "claude" && gateway}
+          <div className="divide-y">
+            {modelOptions.length > 0 ? modelOptions.map((model) => (
+              <div key={model.value} className="flex items-center justify-between gap-2 py-3 break-all">
+                {model.label}
+                {model.source === "gateway" && <span className="text-xs text-muted-foreground">{t("settings.agents.modelSource.gateway")}</span>}
+              </div>
+            )) : <span>{workerModelsRefreshing ? t("settings.models.loadingModels") : t("settings.agents.noModelsReported")}</span>}
+          </div>
+        </SettingsSubpage>
+        <SettingsSubpage title={t("settings.agents.installation")}>
+          <dl className="grid gap-x-3 gap-y-2 text-muted-foreground sm:grid-cols-[max-content_minmax(0,1fr)]">
+            <dt className="font-medium text-foreground">{t("settings.agents.installedDir")}</dt>
+            <dd className="break-all" title={worker.installation?.path ?? undefined}>
+              {worker.installation?.dir ?? (worker.availability.binary ? t("common.unknown") : t("settings.agents.notInstalled"))}
+            </dd>
+            <dt className="font-medium text-foreground">{t("settings.agents.monthlyTokens")}</dt>
+            <dd title={worker.tokenQuota?.source}>{formatTokenQuota(worker)}</dd>
+          </dl>
+        </SettingsSubpage>
+      </div>
+    </div>
+  );
+
+  return (
+    <div>
+      <section aria-label={t("settings.agents.workerAvailability")}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-xl font-semibold">{t("settings.agents.autoPriority")}</h3>
+          <Button variant="ghost" onClick={onRefreshWorkerCatalog} disabled={workerCatalogRefreshing}
+            className="-mr-2 max-md:size-11" aria-label={t("settings.agents.refreshAvailability")}>
+            <RefreshCw className={cn("size-4", workerCatalogRefreshing && "animate-spin")} />
+            <span className="hidden md:inline">{t("settings.agents.refresh")}</span>
+          </Button>
+        </div>
+        <p className="mb-2 text-sm text-muted-foreground">{t("settings.agents.autoPriorityHelp")}</p>
+        <div className="divide-y border-b">
+          {priority.rows.map((item) => {
+            const index = priority.ready.indexOf(item.type);
+            const enabled = index >= 0;
+            const movable = enabled && priority.ready.length > 1;
+            const isDefault = index === 0;
+            const openDetails = () => selectWorker(item.type);
+            return (
+              <div key={item.type} data-worker-priority={enabled ? item.type : undefined}
+                className={cn("relative flex min-h-16 items-center gap-2 md:min-h-12 md:gap-4",
+                  drag?.type === item.type && "bg-muted",
+                  drag?.target === item.type && drag.type !== item.type && (index < priority.ready.indexOf(drag.type)
+                    ? "shadow-[inset_0_2px_var(--primary)]" : "shadow-[inset_0_-2px_var(--primary)]"))}>
+                <button
+                  type="button"
+                  disabled={!movable}
+                  className="-ml-3 grid size-11 shrink-0 touch-none place-items-center text-muted-foreground select-none enabled:cursor-grab enabled:hover:text-primary enabled:active:cursor-grabbing disabled:opacity-30 md:-mr-3 md:size-9"
+                  aria-label={t("settings.agents.reorder", { worker: item.label })}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                    event.preventDefault();
+                    updateOrder(priority.move(item.type, priority.ready[index + (event.key === "ArrowUp" ? -1 : 1)]));
+                  }}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0 || !event.isPrimary) return;
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    dragManager.start(event.pointerId, item.type);
+                  }}
+                  onPointerMove={(event) => {
+                    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-worker-priority]");
+                    const target = priority.ready.find((type) => type === row?.dataset.workerPriority);
+                    if (target) dragManager.hover(event.pointerId, target);
+                  }}
+                  onPointerUp={(event) => {
+                    const drop = dragManager.finish(event.pointerId);
+                    if (drop) updateOrder(priority.move(drop.type, drop.target));
+                  }}
+                  onLostPointerCapture={(event) => dragManager.finish(event.pointerId)}
+                  onPointerCancel={(event) => dragManager.finish(event.pointerId)}
+                >
+                  <GripVertical className="size-5" />
+                </button>
+                <span className="hidden w-4 text-center tabular-nums md:block">{enabled && index + 1}</span>
+                <button type="button" className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2 text-left hover:text-primary" onClick={openDetails}>
+                  <CliBrandIcon workerType={item.type} className="size-5 shrink-0" />
+                  <span className="flex min-w-0 flex-1 flex-col md:flex-row md:items-center md:gap-2">
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 text-base font-semibold md:text-sm">
+                      {item.label}
+                      {isDefault && <span className="hidden text-sm font-medium text-primary md:inline" title={t("settings.agents.defaultWorker")}>{t("settings.agents.default")}</span>}
+                    </span>
+                    <span className="flex flex-wrap items-center gap-x-2 md:w-[37%]">
+                      {status(item)}
+                      {isDefault && <span className="text-sm text-primary md:hidden">{t("settings.agents.default")}</span>}
+                    </span>
+                  </span>
+                </button>
+                <Switch
+                  aria-label={t("settings.agents.toggleWorker", { worker: item.label })}
+                  checked={enabled}
+                  className={switchStyle}
+                  disabled={item.availability.status !== "ok" || (enabled && priority.ready.length === 1)}
+                  onCheckedChange={() => updateOrder(priority.toggle(item.type))}
+                />
+                <button type="button" className="-mr-3 grid size-11 shrink-0 place-items-center text-muted-foreground hover:text-primary md:size-9" onClick={openDetails}
+                  aria-label={t("settings.agents.details", { worker: item.label })}>
+                  <ChevronRight className="size-4" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+      {workerCatalogQuery.isError ? (
+        <ErrorNotice error={buildInlineError(workerCatalogQuery.error, {
+          source: t("settings.agents.errorSource"), action: t("settings.agents.loadWorkerAvailability"),
+        })} />
+      ) : null}
+      <div className="flex items-center justify-between gap-3 border-b py-4">
+        <div className="flex items-center gap-3">
+          <TriangleAlert className="size-5 shrink-0 text-primary" />
+          <div>
+            <label htmlFor="WORKER_YOLO_MODE" className="text-base font-semibold md:text-sm">{t("settings.agents.dangerouslySkipPermissions")}</label>
+            <p id="permission-hint" className="text-sm text-muted-foreground">{t("settings.agents.permissionHint")}</p>
+          </div>
+        </div>
         <Switch
           id="WORKER_YOLO_MODE"
           aria-label={t("settings.agents.toggleDangerouslySkipPermissions")}
+          aria-describedby="permission-hint"
+          className={switchStyle}
           checked={yoloEnabled}
           onCheckedChange={(checked) => setSetting("WORKER_YOLO_MODE", checked ? "true" : "false")}
         />
-        <div className="min-w-0 space-y-1">
-          <div className="text-sm font-medium">{t("settings.agents.dangerouslySkipPermissions")}</div>
-        </div>
       </div>
+      <SubscriptionSettings />
+      {renderClaudeAccounts(false)}
+      {!mobile && gateway}
 
-      <ClaudeAccountSettings
-        accounts={accounts}
-        manager={claudeAccountAuthManager}
-        onRefreshAccounts={onRefreshAccounts}
-      />
-
-      <div className="space-y-2">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <div className="text-xs font-semibold text-muted-foreground">{t("settings.agents.workerAvailability")}</div>
-              <div className="text-xs font-medium text-foreground">{t("settings.agents.autoPriority")}</div>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onRefreshWorkerCatalog}
-              disabled={workerCatalogRefreshing}
-            >
-              <RefreshCw className={cn("h-3.5 w-3.5", workerCatalogRefreshing && "animate-spin")} aria-hidden="true" />
-              {workerCatalogRefreshing ? t("settings.agents.refreshingAvailability") : t("settings.agents.refreshAvailability")}
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground">{t("settings.agents.autoPriorityHelp")}</p>
-        </div>
-        {orderedWorkers.map((worker) => {
-          const isAvailable = worker.availability.status === "ok";
-          const isChecked = displayedAllowedWorkerSet.has(worker.type);
-          const priorityIndex = displayedAllowedWorkerTypes.indexOf(worker.type);
-          const canMoveUp = isChecked && priorityIndex > 0;
-          const canMoveDown = isChecked && priorityIndex >= 0 && priorityIndex < displayedAllowedWorkerTypes.length - 1;
-                  const modelOptions = sortModelOptions(workerModels?.[worker.type] ?? []);
-                  const workerAccounts = accountsByWorkerType.get(worker.type) ?? [];
-          const hasLocalAccount = workerAccounts.some((account) => account.authMode === "local_session");
-          const availabilityMessage = getWorkerAvailabilityMessage(worker);
-          const availabilityTone =
-            worker.availability.status === "ok"
-              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : worker.availability.status === "warning"
-                ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                : "bg-destructive/10 text-destructive";
-
-          return (
-            <div
-              key={worker.type}
-              className={cn(
-                "flex items-start justify-between gap-3 rounded-lg border border-border/60 bg-background/70 p-3",
-                !isAvailable && "opacity-70",
-              )}
-            >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <Switch
-                  aria-label={t("settings.agents.toggleWorker", { worker: worker.label })}
-                  className="mt-0.5"
-                  checked={isChecked}
-                  disabled={!isAvailable || (isChecked && displayedAllowedWorkerTypes.length === 1)}
-                  onCheckedChange={(checked) => toggleAllowedWorker(worker.type, checked)}
-                />
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium break-words">{worker.label}</span>
-                    {isChecked ? (
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">
-                        {t("settings.agents.priorityRank", { rank: String(priorityIndex + 1) })}
-                      </span>
-                    ) : null}
-                    <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em]", availabilityTone)}>
-                      {t(`settings.agents.availability.${worker.availability.status}`)}
-                    </span>
-                  </div>
-                  {availabilityMessage ? (
-                    <p className="text-xs break-words text-muted-foreground">
-                      {availabilityMessage}
-                    </p>
-                  ) : null}
-                  <dl className="grid gap-x-3 gap-y-1 pt-1 text-[11px] text-muted-foreground sm:grid-cols-[max-content_minmax(0,1fr)]">
-                    <dt className="whitespace-nowrap font-medium text-foreground/70">{t("settings.agents.installedDir")}</dt>
-                    <dd className="min-w-0 truncate" title={worker.installation?.path ?? undefined}>
-                      {worker.installation?.dir ?? (worker.availability.binary ? t("common.unknown") : t("settings.agents.notInstalled"))}
-                    </dd>
-                    <dt className="whitespace-nowrap font-medium text-foreground/70">{t("settings.agents.monthlyTokens")}</dt>
-                    <dd className="min-w-0 truncate" title={worker.tokenQuota?.source}>
-                      {formatTokenQuota(worker)}
-                    </dd>
-                    <dt className="whitespace-nowrap font-medium text-foreground/70">{t("settings.agents.accounts")}</dt>
-                    <dd className="min-w-0">
-                      <div className="space-y-1">
-                        {workerAccounts.length > 0 ? (
-                          <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto pr-1">
-                            {workerAccounts.map((account) => (
-                              <span
-                              key={account.id}
-                                className={cn(
-                                  "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px]",
-                                  account.enabled
-                                    ? "bg-muted text-foreground/80"
-                                    : "bg-muted/50 text-muted-foreground",
-                                )}
-                              >
-                                <span>{account.label || `${account.provider} ${account.type}`}</span>
-                                {!account.enabled ? (
-                                  <span className="rounded bg-background/70 px-1 text-[9px] font-semibold uppercase tracking-wide no-underline">
-                                    {t("settings.agents.accountDisabled")}
-                                  </span>
-                                ) : null}
-                                <button
-                                  type="button"
-                                  className="rounded-sm p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
-                                  aria-label={t("settings.agents.refreshAccountStatus", { account: account.label || account.id })}
-                                  disabled={pendingAccountAction !== null}
-                                  onClick={() => refreshAccountStatus(account)}
-                                >
-                                  <RefreshCw className={cn("h-3 w-3", pendingAccountAction === `status:${account.id}` && "animate-spin")} aria-hidden="true" />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="rounded-sm p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
-                                  aria-label={account.enabled
-                                    ? t("settings.agents.disableAccount", { account: account.label || account.id })
-                                    : t("settings.agents.enableAccount", { account: account.label || account.id })}
-                                  disabled={pendingAccountAction !== null}
-                                  onClick={() => setAccountEnabled(account, !account.enabled)}
-                                >
-                                  {pendingAccountAction === `enabled:${account.id}` ? (
-                                    <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
-                                  ) : (
-                                    <Power className="h-3 w-3" aria-hidden="true" />
-                                  )}
-                                </button>
-                                {confirmingDeleteAccountId === account.id ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className="rounded-sm bg-destructive/10 px-1 py-0.5 font-semibold text-destructive hover:bg-destructive/20"
-                                      aria-label={t("settings.agents.confirmDeleteAccountAction", { account: account.label || account.id })}
-                                      disabled={pendingAccountAction !== null}
-                                      onClick={() => deleteAccount(account)}
-                                    >
-                                      {pendingAccountAction === `delete:${account.id}` ? (
-                                        <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
-                                      ) : (
-                                        t("settings.agents.confirmDeleteAccountLabel")
-                                      )}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="rounded-sm p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
-                                      aria-label={t("settings.agents.cancelDeleteAccount", { account: account.label || account.id })}
-                                      disabled={pendingAccountAction !== null}
-                                      onClick={() => manager.setKey("confirmingDeleteAccountId", null)}
-                                    >
-                                      <X className="h-3 w-3" aria-hidden="true" />
-                                    </button>
-                                  </>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="rounded-sm p-0.5 text-muted-foreground hover:bg-background hover:text-destructive"
-                                    aria-label={t("settings.agents.deleteAccount", { account: account.label || account.id })}
-                                    disabled={pendingAccountAction !== null}
-                                    onClick={() => manager.setKey("confirmingDeleteAccountId", account.id)}
-                                  >
-                                    <Trash2 className="h-3 w-3" aria-hidden="true" />
-                                  </button>
-                                )}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span>{t("settings.agents.accountsNone")}</span>
-                        )}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={hasLocalAccount || pendingAccountAction !== null}
-                          onClick={() => createLocalAccount(worker)}
-                        >
-                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          {t("settings.agents.addLocalAccount")}
-                        </Button>
-                      </div>
-                    </dd>
-                    <dt className="whitespace-nowrap font-medium text-foreground/70">{t("settings.tabs.models")}</dt>
-                    <dd className="min-w-0">
-                      {modelOptions.length > 0 ? (
-                        <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto pr-1">
-                          {modelOptions.map((model) => (
-                            <span key={model.value} className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-foreground/80">
-                              {model.label}
-                              {model.source === "gateway" ? (
-                                <span className="rounded bg-background/70 px-1 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                  {t("settings.agents.modelSource.gateway")}
-                                </span>
-                              ) : null}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span>{workerModelsRefreshing ? t("settings.models.loadingModels") : t("settings.agents.noModelsReported")}</span>
-                      )}
-                    </dd>
-                  </dl>
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-col gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t("settings.agents.moveWorkerUp", { worker: worker.label })}
-                  disabled={!canMoveUp}
-                  onClick={() => moveAllowedWorker(worker.type, -1)}
-                >
-                  <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t("settings.agents.moveWorkerDown", { worker: worker.label })}
-                  disabled={!canMoveDown}
-                  onClick={() => moveAllowedWorker(worker.type, 1)}
-                >
-                  <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {accountActionError ? (
-        <ErrorNotice
-          error={buildInlineError(accountActionError, {
-            source: t("settings.agents.accountActionErrorSource"),
-            action: t("settings.agents.updateAccountAction"),
-          })}
-        />
-      ) : null}
-
-      {workerCatalogQuery.isError ? (
-        <ErrorNotice
-          error={buildInlineError(workerCatalogQuery.error, {
-            source: t("settings.agents.errorSource"),
-            action: t("settings.agents.loadWorkerAvailability"),
-          })}
-        />
-      ) : null}
-
-      <ClaudeModelGatewaySettings settings={settings} setSetting={setSetting} dirtyKeys={settingsDirtyKeys} secretStates={secretStates} />
+      {mobile ? (
+        <SettingsSheet title={detailTitle} open={!!worker} onOpenChange={(open) => { if (!open) selectWorker(null); }}>
+          {details}
+        </SettingsSheet>
+      ) : (
+        <Dialog open={!!worker} onOpenChange={(open) => { if (!open) selectWorker(null); }}>
+          <DialogContent className="flex max-h-[85dvh] flex-col overflow-y-auto p-6 shadow-[0_0_0_100vmax_rgb(0_0_0/0.4)] sm:max-w-xl">
+            <DialogTitle className="flex items-center gap-3 text-xl font-semibold">{detailTitle}</DialogTitle>
+            {details}
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
+
+const switchStyle = "after:absolute after:-inset-y-3 after:inset-x-0 [&>span]:bg-white aria-[checked=false]:bg-muted-foreground/60 max-md:scale-110";

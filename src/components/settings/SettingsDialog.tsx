@@ -1,8 +1,11 @@
 import type React from "react";
-import { Bug } from "lucide-react";
+import { Bot, Box, Bug, ChevronLeft, ChevronRight, KeyRound, Settings, Terminal, X } from "lucide-react";
+import { OmniHarnessMark } from "@/components/OmniHarnessMark";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { homeUiStateManager } from "@/interface/home/HomeUiStateManager";
 import { appearancePreferencesManager } from "@/interface/home/AppearancePreferencesManager";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { requestBugDropOpen } from "@/components/BugDropBootstrap";
 import type { SettingsDraftState } from "@/interface/home/SettingsDraftManager";
 import type { AppErrorDescriptor } from "@/lib/app-errors";
@@ -11,7 +14,7 @@ import type { AccountRecord, SettingsResponse, SettingsTab, WorkerAvailability, 
 import { cn } from "@/lib/utils";
 import { ErrorNotice } from "@/components/home/ErrorNotice";
 import { buildInlineError } from "@/interface/home/utils";
-import { useManagerSnapshot } from "@/lib/use-manager-snapshot";
+import { useManagerSelector, useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { GeneralSettingsPanel } from "./GeneralSettingsPanel";
 import { PresetCommandsSettings } from "./PresetCommandsSettings";
@@ -27,6 +30,8 @@ const SETTINGS_TABS: Array<{ value: SettingsTab; labelKey: string }> = [
   { value: "agents", labelKey: "settings.tabs.agents" },
   { value: "runtime", labelKey: "settings.tabs.runtime" },
 ];
+
+const tabIcons = { general: Settings, presets: Terminal, credentials: KeyRound, agents: Bot, runtime: Box };
 
 interface SettingsDialogProps {
   open: boolean;
@@ -84,6 +89,9 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const appearancePreferences = useManagerSnapshot(appearancePreferencesManager);
   useI18nSnapshot();
+  const mobile = useIsMobile();
+  const menuOpen = useManagerSelector(homeUiStateManager, (state) => state.settingsMenuOpen);
+  const showMenu = mobile && menuOpen;
   const serverSettingsDirty = settingsDraft.dirtyKeys.size > 0;
   const localPreferencesDirty = appearancePreferences.dirtyKeys.size > 0;
   const isDirty = serverSettingsDirty || localPreferencesDirty;
@@ -107,47 +115,101 @@ export function SettingsDialog({
     handleOpenChange(false);
   };
 
+  const saveError = saveSettings.error ? (
+    <div role="alert" className="max-h-[30dvh] shrink-0 overflow-y-auto px-5 py-2">
+      <ErrorNotice error={buildInlineError(saveSettings.error, {
+        source: t("mainMenu.settings"),
+        action: t("common.save"),
+      })} />
+    </div>
+  ) : null;
+  const saveButton = (
+    <Button
+      variant={mobile ? "ghost" : "default"}
+      className="min-w-20 max-md:h-auto max-md:min-h-11 max-md:min-w-0 max-md:px-0 max-md:whitespace-normal max-md:text-base max-md:text-primary"
+      onClick={handleSave}
+      disabled={saveSettings.isPending || !isDirty}
+    >
+      {isDirty ? t("common.save") : t("common.saved")}
+    </Button>
+  );
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex max-h-[min(760px,calc(100dvh-2rem))] flex-col overflow-hidden sm:max-h-[min(760px,calc(100dvh-3rem))] sm:max-w-2xl">
-        <DialogHeader className="shrink-0 pr-8">
-          <DialogTitle>{t("settings.dialog.title")}</DialogTitle>
-        </DialogHeader>
+      <DialogContent
+        showCloseButton={false}
+        className="flex h-[var(--omni-viewport-height,100dvh)] max-w-none flex-col gap-0 overflow-hidden rounded-none bg-background p-0 max-md:top-[var(--omni-viewport-offset-top,0px)] max-md:translate-y-0 max-md:pt-[env(safe-area-inset-top)] max-md:pr-[env(safe-area-inset-right)] max-md:pb-[env(safe-area-inset-bottom)] max-md:pl-[env(safe-area-inset-left)] sm:max-w-none md:h-[min(50rem,calc(100dvh-3rem))] md:max-w-[min(68rem,calc(100vw-3rem))] md:flex-row md:rounded-2xl"
+      >
+        <DialogTitle className="sr-only">{t("settings.dialog.title")}</DialogTitle>
+        {mobile && (
+          <header className="grid min-h-14 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-2 border-b px-4">
+            <button type="button" className="flex min-h-11 min-w-0 items-center text-base text-primary" onClick={showMenu ? handleCancel : () => homeUiStateManager.setKey("settingsMenuOpen", true)}>
+              {!showMenu && <ChevronLeft className="-ml-2 size-6 shrink-0" />}
+              <span className="truncate">{t(showMenu ? "common.cancel" : "mainMenu.settings")}</span>
+            </button>
+            <h2 className="flex items-center justify-center gap-2 text-center text-base font-semibold">
+              {showMenu && <OmniHarnessMark className="size-6" />}
+              {t(showMenu ? "mainMenu.settings" : `settings.tabs.${activeSettingsTab}`)}
+            </h2>
+            <div className="min-w-0 justify-self-end">{saveButton}</div>
+          </header>
+        )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-          <div className="space-y-4">
-            <div className="inline-flex flex-wrap rounded-xl border border-border/60 bg-muted/30 p-1">
-              {SETTINGS_TABS.map((tab) => (
+        {(!mobile || showMenu) && (
+          <nav aria-label={t("mainMenu.settings")} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3 md:w-[24%] md:min-w-52 md:flex-none md:border-r md:bg-sidebar md:py-6">
+            <div className="mb-6 hidden items-start gap-2.5 px-2 md:flex">
+              <OmniHarnessMark className="size-8" />
+              <div>
+                <div className="text-lg leading-tight font-bold">{t("product.name")}</div>
+                <div className="mt-1 text-muted-foreground">{t("mainMenu.settings")}</div>
+              </div>
+            </div>
+            {SETTINGS_TABS.map((tab) => {
+              const Icon = tabIcons[tab.value];
+              const selected = !mobile && tab.value === activeSettingsTab;
+              return (
                 <button
                   key={tab.value}
                   type="button"
                   className={cn(
-                    "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                    activeSettingsTab === tab.value
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
+                    "flex min-h-14 shrink-0 items-center gap-3 border-b py-2 text-left text-base transition-colors md:mb-1 md:min-h-11 md:rounded-lg md:border-none md:px-3 md:text-sm",
+                    selected ? "bg-primary/15 font-semibold text-primary" : "hover:bg-muted",
                   )}
-                  aria-pressed={activeSettingsTab === tab.value}
+                  aria-current={selected ? "page" : undefined}
                   onClick={() => setActiveSettingsTab(tab.value)}
                 >
+                  <Icon className="size-[1.2rem] shrink-0" />
                   {t(tab.labelKey)}
+                  {mobile && <ChevronRight className="ml-auto size-5 shrink-0 text-muted-foreground" />}
                 </button>
-              ))}
-            </div>
+              );
+            })}
+            <Button className="mt-auto h-11 justify-start gap-3 text-muted-foreground" variant="ghost" onClick={requestBugDropOpen}>
+              <Bug className="size-4" />
+              {t("settings.feedback.reportIssue")}
+            </Button>
+          </nav>
+        )}
 
+        {!mobile && (
+          <Button className="absolute top-2 right-2 z-10" variant="ghost" size="icon" aria-label={t("common.close")} onClick={handleCancel}>
+            <X className="size-5" />
+          </Button>
+        )}
+        {showMenu && saveError}
+        <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", showMenu && "hidden")}>
+          <div key={activeSettingsTab} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 md:px-8 md:pt-9 md:pb-2">
             {activeSettingsTab === "general" ? (
               <GeneralSettingsPanel />
             ) : null}
             {activeSettingsTab === "presets" ? (
-              <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
-                <PresetCommandsSettings
-                  settings={settingsDraft.draft}
-                  setSetting={setSetting}
-                  workerModels={workerCatalogQuery.data?.workerModels}
-                  accounts={accounts}
-                  themeMode={themeMode}
-                />
-              </div>
+              <PresetCommandsSettings
+                settings={settingsDraft.draft}
+                setSetting={setSetting}
+                workerModels={workerCatalogQuery.data?.workerModels}
+                accounts={accounts}
+                themeMode={themeMode}
+              />
             ) : null}
             {activeSettingsTab === "credentials" ? (
               <CredentialsSettingsPanel
@@ -198,29 +260,15 @@ export function SettingsDialog({
               </div>
             ) : null}
 
-            {saveSettings.error ? (
-              <ErrorNotice
-                error={buildInlineError(saveSettings.error, {
-                  source: "Settings",
-                  action: "Save settings",
-                })}
-              />
-            ) : null}
           </div>
+          {!showMenu && saveError}
+          {!mobile && (
+            <footer className="flex shrink-0 justify-end gap-3 border-t px-8 py-4">
+              <Button variant="ghost" onClick={handleCancel}>{t("common.cancel")}</Button>
+              {saveButton}
+            </footer>
+          )}
         </div>
-
-        <DialogFooter className="shrink-0 sm:justify-between">
-          <Button variant="outline" onClick={requestBugDropOpen}>
-            <Bug className="h-4 w-4" />
-            <span>{t("settings.feedback.reportIssue")}</span>
-          </Button>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
-            <Button variant="ghost" onClick={handleCancel}>{t("common.cancel")}</Button>
-            <Button onClick={handleSave} disabled={saveSettings.isPending || !isDirty}>
-              {isDirty ? t("common.save") : t("common.saved")}
-            </Button>
-          </div>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -9,7 +9,7 @@ describe("Claude model gateway settings", () => {
 
     expect(gatewaySource).toContain("<Collapsible defaultOpen={false}");
     expect(agentsSource.indexOf("{workerCatalogQuery.isError ? (")).toBeLessThan(
-      agentsSource.indexOf("      <ClaudeModelGatewaySettings"),
+      agentsSource.indexOf("{!mobile && gateway}"),
     );
   });
 

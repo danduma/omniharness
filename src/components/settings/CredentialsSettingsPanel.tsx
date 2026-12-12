@@ -60,7 +60,7 @@ export function CredentialsSettingsPanel({
 
   return (
     <div className="space-y-4">
-      <section className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3">
+      <section className="space-y-3 border-b pb-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <h3 className="text-sm font-semibold">{t("settings.publicApi.title")}</h3>
@@ -99,7 +99,7 @@ export function CredentialsSettingsPanel({
         ) : null}
         <p className="text-xs text-muted-foreground">{t("settings.publicApi.saveHelp")}</p>
       </section>
-      <section className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3">
+      <section className="space-y-3 border-b pb-5">
         <div className="grid gap-2 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center">
           <label className="text-xs font-semibold text-muted-foreground" htmlFor="OMNIHARNESS_CREDENTIAL_PROFILES_DIR">
             {t("settings.credentials.profilesDir")}
@@ -115,7 +115,7 @@ export function CredentialsSettingsPanel({
         <p className="text-xs text-muted-foreground">{t("settings.credentials.profilesDirHelp")}</p>
       </section>
 
-      <section className="space-y-3 rounded-xl border border-border/60 bg-background/70 p-3">
+      <section className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <h3 className="text-sm font-semibold">{t("settings.credentials.providerScripts")}</h3>

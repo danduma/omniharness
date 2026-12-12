@@ -25,7 +25,7 @@ test("mobile header prioritizes feedback and workspace over commit and theme con
 });
 
 test("settings dialog exposes feedback without closing the settings context", () => {
-  expect(settingsDialogSource).toContain('import { Bug } from "lucide-react"');
+  expect(settingsDialogSource).toContain("<Bug ");
   expect(settingsDialogSource).toContain('import { requestBugDropOpen } from "@/components/BugDropBootstrap"');
   expect(settingsDialogSource).toContain('onClick={requestBugDropOpen}');
   expect(settingsDialogSource).toContain('t("settings.feedback.reportIssue")');

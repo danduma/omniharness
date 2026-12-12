@@ -81,6 +81,7 @@ export type HomeUiState = {
   command: string;
   themeMode: ThemeMode;
   showSettings: boolean;
+  settingsMenuOpen: boolean;
   showOnboarding: boolean;
   showPairDeviceDialog: boolean;
   showExternalSessionsPicker: boolean;
@@ -141,6 +142,7 @@ const initialHomeUiState: HomeUiState = {
   command: "",
   themeMode: "day",
   showSettings: false,
+  settingsMenuOpen: true,
   showOnboarding: false,
   showPairDeviceDialog: false,
   showExternalSessionsPicker: false,
@@ -675,11 +677,21 @@ export const homeUiStateManager = new HomeUiStateManager();
 export const homeUiSetters = {
   setCommand: homeUiStateManager.createSetter("command"),
   setThemeMode: homeUiStateManager.createSetter("themeMode"),
-  setShowSettings: homeUiStateManager.createSetter("showSettings"),
+  setShowSettings: (value: StateUpdate<boolean>) => {
+    homeUiStateManager.patch((current) => {
+      const showSettings = typeof value === "function" ? value(current.showSettings) : value;
+      return { showSettings, settingsMenuOpen: !showSettings || current.settingsMenuOpen };
+    });
+  },
   setShowOnboarding: homeUiStateManager.createSetter("showOnboarding"),
   setShowPairDeviceDialog: homeUiStateManager.createSetter("showPairDeviceDialog"),
   setShowExternalSessionsPicker: homeUiStateManager.createSetter("showExternalSessionsPicker"),
-  setActiveSettingsTab: homeUiStateManager.createSetter("activeSettingsTab"),
+  setActiveSettingsTab: (value: StateUpdate<SettingsTab>) => {
+    homeUiStateManager.patch((current) => ({
+      activeSettingsTab: typeof value === "function" ? value(current.activeSettingsTab) : value,
+      settingsMenuOpen: false,
+    }));
+  },
   setApiKeys: homeUiStateManager.createSetter("apiKeys"),
   setShowFolderPicker: homeUiStateManager.createSetter("showFolderPicker"),
   setSelectedRunId: (value: string | null) => {

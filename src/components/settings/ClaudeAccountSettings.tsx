@@ -1,7 +1,7 @@
 "use client";
 
-import { lazy, Suspense, useCallback } from "react";
-import { CheckCircle2, LogIn, LogOut, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { lazy, Suspense, useCallback, type ReactNode } from "react";
+import { CheckCircle2, LogIn, LogOut, RefreshCw, ChevronRight, Plus, Trash2 } from "lucide-react";
 import type { AccountRecord } from "@/interface/home/types";
 import type { ClaudeAccountAuthManager } from "@/interface/home/ClaudeAccountAuthManager";
 import { useManagerSnapshot } from "@/lib/use-manager-snapshot";
@@ -43,10 +43,16 @@ export function ClaudeAccountSettings({
   accounts,
   manager,
   onRefreshAccounts,
+  accountActions,
+  onManage,
+  summaryOnly = false,
 }: {
   accounts: AccountRecord[];
   manager: ClaudeAccountAuthManager;
   onRefreshAccounts: () => Promise<void>;
+  accountActions?: (account: AccountRecord, managed: boolean) => ReactNode;
+  onManage?: () => void;
+  summaryOnly?: boolean;
 }) {
   useI18nSnapshot();
   const state = useManagerSnapshot(manager);
@@ -70,30 +76,17 @@ export function ClaudeAccountSettings({
   }, [refreshAccounts]);
 
   return (
-    <section className="space-y-3 rounded-lg border border-border/60 bg-background/70 p-3" aria-label={t("settings.agents.claudeAuth.sectionAriaLabel")}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h3 className="text-sm font-semibold">{t("settings.agents.claudeAuth.sectionTitle")}</h3>
-          </div>
-          <p className="max-w-xl text-xs leading-5 text-muted-foreground">
-            {t("settings.agents.claudeAuth.sectionDescription")}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" onClick={() => void runAndRefresh(() => manager.beginLocalSignIn())}>
-            <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-            {t("settings.agents.claudeAuth.signInLocal")}
+    <section className={cn("space-y-2", !accountActions && "py-4")} aria-label={t("settings.agents.claudeAuth.sectionAriaLabel")}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-lg font-semibold">{t(accountActions ? "settings.agents.accounts" : "settings.agents.claudeAuth.sectionTitle")}</h3>
+        {onManage && (
+          <Button type="button" className="size-11 text-primary" variant="ghost" aria-label={t("settings.agents.claudeAuth.connect")} onClick={() => manager.openConnect()}>
+            <Plus className="size-5" />
           </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => manager.openConnect()}>
-            {t("settings.agents.claudeAuth.connect")}
-          </Button>
-        </div>
+        )}
       </div>
-
       {managedAccounts.length === 0 ? (
-        <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+        <p className="py-2 text-sm text-muted-foreground">
           {t("settings.agents.claudeAuth.empty")}
         </p>
       ) : (
@@ -103,25 +96,34 @@ export function ClaudeAccountSettings({
             const canResume = account.status !== "available"
               && account.status !== "quota_blocked"
               && account.status !== "quota_exhausted";
+            const name = (
+              <span className="flex min-w-0 flex-col gap-x-4 gap-y-1 text-left md:flex-row md:flex-wrap md:items-center">
+                <span className="font-medium break-all">{account.label || account.id}</span>
+                <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                  <span className={cn("size-2 shrink-0 rounded-full", !account.enabled ? "bg-muted-foreground" :
+                    account.status === "available" ? "bg-emerald-500 dark:bg-emerald-300" : "bg-amber-500")} />
+                  {!account.enabled && account.status === "available"
+                    ? t("settings.agents.accountDisabled")
+                    : accountStatusLabel(account.status)}
+                </span>
+              </span>
+            );
+            if (onManage) {
+              return (
+                <button key={account.id} type="button" onClick={onManage} className="flex min-h-14 w-full items-center justify-between gap-2 text-base">
+                  {name}
+                  <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
+                </button>
+              );
+            }
             return (
-              <div key={account.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/50 px-3 py-2">
+              <div key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-1">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium">{account.label || account.id}</span>
-                    <span className={cn(
-                      "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                      account.enabled && account.status === "available"
-                        ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                        : "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-                    )}>
-                      {!account.enabled && account.status === "available"
-                        ? t("settings.agents.accountDisabled")
-                        : accountStatusLabel(account.status)}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 break-all font-mono text-[10px] text-muted-foreground">{account.id}</p>
+                  {name}
+                  {account.label && account.label !== account.id && <p className="break-all font-mono text-xs text-muted-foreground">{account.id}</p>}
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap items-center gap-1 max-md:[&_button]:min-h-11">
+                  {accountActions?.(account, true)}
                   <Button type="button" size="sm" variant="ghost" disabled={state.pending} onClick={() => void runAndRefresh(() => manager.refreshStatus(account.id))}>
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     {t("settings.agents.claudeAuth.refresh")}
@@ -155,6 +157,21 @@ export function ClaudeAccountSettings({
         </div>
       )}
 
+      {(!onManage || !managedAccounts.length) && (
+        <div className="flex flex-col items-start md:flex-row md:flex-wrap md:gap-4">
+          <Button variant="ghost" className="-ml-2 gap-2 max-md:h-11 max-md:text-base max-md:text-primary" disabled={state.pending} onClick={() => void runAndRefresh(() => manager.beginLocalSignIn())}>
+            <LogIn />
+            {t("settings.agents.claudeAuth.signInLocal")}
+          </Button>
+          {!onManage && (
+            <Button variant="ghost" className="-ml-2 gap-2 max-md:h-11 max-md:text-base max-md:text-primary" onClick={() => manager.openConnect()}>
+              <Plus />
+              {t("settings.agents.claudeAuth.connect")}
+            </Button>
+          )}
+        </div>
+      )}
+
       {state.error ? (
         <ErrorNotice error={buildInlineError(state.error, {
           source: t("settings.agents.claudeAuth.errorSource"),
@@ -162,8 +179,8 @@ export function ClaudeAccountSettings({
         })} />
       ) : null}
 
-      <Dialog open={state.open} onOpenChange={(open) => manager.setOpen(open)}>
-        <DialogContent className="flex max-h-[min(760px,calc(100dvh-2rem))] flex-col overflow-hidden sm:max-w-2xl">
+      <Dialog open={!summaryOnly && state.open} onOpenChange={(open) => manager.setOpen(open)}>
+        <DialogContent className="flex max-h-[min(760px,calc(100dvh-2rem))] flex-col overflow-y-auto sm:max-w-2xl max-md:top-[var(--omni-viewport-offset-top,0px)] max-md:h-[var(--omni-viewport-height,100dvh)] max-md:max-h-none max-md:max-w-none max-md:translate-y-0 max-md:rounded-none max-md:pt-[max(1.25rem,env(safe-area-inset-top))] max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <DialogHeader>
             <DialogTitle>{t("settings.agents.claudeAuth.title")}</DialogTitle>
             <DialogDescription>{t("settings.agents.claudeAuth.description")}</DialogDescription>
@@ -256,7 +273,7 @@ export function ClaudeAccountSettings({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={state.removeAccountId !== null} onOpenChange={(open) => { if (!open) manager.closeRemove(); }}>
+      <Dialog open={!summaryOnly && state.removeAccountId !== null} onOpenChange={(open) => { if (!open) manager.closeRemove(); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("settings.agents.claudeAuth.removeTitle")}</DialogTitle>
@@ -271,7 +288,7 @@ export function ClaudeAccountSettings({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={state.purgeAccountId !== null} onOpenChange={(open) => { if (!open) manager.closePurge(); }}>
+      <Dialog open={!summaryOnly && state.purgeAccountId !== null} onOpenChange={(open) => { if (!open) manager.closePurge(); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("settings.agents.claudeAuth.purgeTitle")}</DialogTitle>

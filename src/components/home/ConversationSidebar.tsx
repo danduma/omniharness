@@ -16,6 +16,7 @@ import { CliBrandIcon } from "@/components/cli-brand-icons";
 import { centeredScrollTop, clampScrollTop } from "@/components/home/conversation-sidebar-scroll";
 import { PRODUCT_NAME, PROJECT_SESSION_DISPLAY_BATCH_SIZE } from "@/interface/home/constants";
 import { mobileConversationSwipeManager } from "@/interface/home/MobileConversationSwipeManager";
+import { SubscriptionStrip } from "./SubscriptionStrip";
 import { RunnerControls } from "@/interface/runners/RunnerControls";
 import type { RunnerConnectionStatus } from "@/interface/runners/RunnerConnection";
 import type { PinnedItemsSnapshot } from "@/interface/runners/PinnedItemsManager";
@@ -156,7 +157,7 @@ const CONVERSATION_VISUAL_CONFIG: Record<ConversationVisualKind, {
   direct: {
     label: "Direct control",
     Icon: SquareTerminal,
-    className: "border-[#6688a0]/25 bg-[#6688a0]/10 text-[#4d6f87] dark:border-[#9fc8df]/25 dark:bg-[#9fc8df]/10 dark:text-[#9fc8df]",
+    className: "border-[#6688a0]/25 bg-[#6688a0]/10 text-session-icon dark:border-session-icon/25 dark:bg-session-icon/10",
   },
   commit: {
     label: "Commit",
@@ -377,7 +378,7 @@ function ConversationRunRow({ run, selected, unread, openRemote, pin, machine, a
               aria-label={t("conversation.sidebar.conversationVisual", { kind: visualConfig.label })}
             >
               {visualKind === "direct" ? (
-                <CliBrandIcon workerType={run.preferredWorkerType ?? null} className={run.preferredWorkerType === "opencode" ? "h-3 w-3" : "h-3.5 w-3.5"} />
+                <CliBrandIcon workerType={run.preferredWorkerType ?? null} className="h-3.5 w-3.5" />
               ) : (
                 <ConversationIcon className="h-3.5 w-3.5" aria-hidden="true" />
               )}
@@ -1646,12 +1647,13 @@ const ConversationSidebar = memo(function ConversationSidebar({
         cancelMovingRun={cancelMovingRun}
       />
 
-      <div className="mt-auto shrink-0 border-t border-border/60 bg-background/95 p-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <div className="mt-auto flex shrink-0 items-center gap-1 border-t border-border/60 bg-background/95 px-2 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <DropdownMenu>
-          <DropdownMenuTrigger className="inline-flex h-9 w-full items-center justify-start rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50">
-            <Settings className="mr-2 h-4 w-4" /> {t("mainMenu.settings")}
+          <DropdownMenuTrigger title={t("mainMenu.settings")} className="inline-flex h-11 shrink-0 items-center justify-start gap-2 rounded-md px-2 [&:has(+[data-many])_span]:sr-only text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50">
+            <Settings className="size-4" /> <span>{t("mainMenu.settings")}</span>
           </DropdownMenuTrigger>
           <DropdownMenuContent
+            sidebarMenu
             align="end"
             side="top"
             className="w-fit min-w-fit max-lg:w-[min(20rem,calc(100vw-2rem))] max-lg:min-w-0 max-lg:rounded-xl max-lg:p-2 max-lg:shadow-2xl"
@@ -1683,6 +1685,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+        {runnerContext?.subscriptions && <SubscriptionStrip manager={runnerContext.subscriptions} />}
       </div>
     </div>
   );

@@ -25,6 +25,7 @@ function DropdownMenuContent({
   sideOffset = 4,
   className,
   positionerClassName,
+  sidebarMenu = false,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
@@ -32,6 +33,7 @@ function DropdownMenuContent({
     "align" | "alignOffset" | "side" | "sideOffset"
   > & {
     positionerClassName?: string
+    sidebarMenu?: boolean
   }) {
   return (
     <MenuPrimitive.Portal>
@@ -44,7 +46,10 @@ function DropdownMenuContent({
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
-          className={cn("z-50 max-h-(--available-height) w-fit min-w-[12rem] max-w-(--available-width) origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95", className )}
+          className={cn("z-50 max-h-(--available-height) w-fit min-w-[12rem] max-w-(--available-width) origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95",
+            className,
+            sidebarMenu && "lg:min-w-52 lg:p-1 lg:[&_[data-slot=dropdown-menu-item]]:min-h-9 lg:[&_[data-slot=dropdown-menu-item]]:gap-2.5 lg:[&_[data-slot=dropdown-menu-item]]:px-2.5 lg:[&_[data-slot=dropdown-menu-item]]:text-[length:calc(var(--omni-ui-sm-size,0.875rem)+0.5px)]! lg:[&_[data-slot=dropdown-menu-item]_svg]:mr-0 lg:[&_[data-slot=dropdown-menu-item]_svg]:size-4",
+          )}
           {...props}
         />
       </MenuPrimitive.Positioner>

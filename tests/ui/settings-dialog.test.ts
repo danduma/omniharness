@@ -112,7 +112,9 @@ test("agents and runtime panels preserve server-backed settings", () => {
   expect(settingsSource).toContain('t("settings.agents.toggleDangerouslySkipPermissions")');
   expect(settingsSource).toContain('className="flex items-center gap-3"');
   expect(settingsSource.indexOf('t("settings.agents.defaultWorker")')).toBeLessThan(settingsSource.indexOf('t("settings.agents.dangerouslySkipPermissions")'));
-  expect(settingsSource.indexOf('t("settings.agents.dangerouslySkipPermissions")')).toBeLessThan(settingsSource.indexOf('t("settings.agents.workerAvailability")'));
+  expect(settingsSource.indexOf('t("settings.agents.workerAvailability")')).toBeLessThan(settingsSource.indexOf('t("settings.agents.dangerouslySkipPermissions")'));
+  expect(settingsSource).toContain("<SettingsSheet");
+  expect(settingsSource).toContain("<SettingsSubpage");
   expect(settingsSource).not.toContain("Tune availability, allowed workers, default agent selection, and permission posture.");
   expect(settingsSource).not.toContain("permission posture");
   expect(settingsSource).not.toContain("Ready to spawn");
@@ -121,7 +123,7 @@ test("agents and runtime panels preserve server-backed settings", () => {
   expect(settingsSource).not.toContain('t("settings.agents.version")');
   expect(settingsSource).toContain('t("settings.tabs.models")');
   expect(settingsSource).toContain("sm:grid-cols-[max-content_minmax(0,1fr)]");
-  expect(settingsSource).toContain("whitespace-nowrap");
+  expect(settingsSource).toContain("break-all");
   expect(settingsSource).toContain("truncate");
   expect(settingsSource).toContain("workerModels={workerCatalogQuery.data?.workerModels}");
   expect(settingsSource).toContain("WORKER_ALLOWED_TYPES");
