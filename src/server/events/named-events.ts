@@ -1164,8 +1164,8 @@ export type NamedEvent =
   | { kind: "runtime.worker_type_refused"; workerId?: string; runId?: string; workerType: string; operation: "create" | "start" | "prewarm"; reason: "retired" }
   | { kind: "worker.credentials_bridged"; workerType: "opencode"; source: "opencode_v2"; count: number }
   | { kind: "worker.credentials_bridge_failed"; workerType: "opencode"; source: "opencode_v2" }
-  | { kind: "worker.models_discovered"; workerType: "opencode" | "antigravity"; count: number }
-  | { kind: "worker.models_discovery_failed"; workerType: "opencode" | "antigravity" }
+  | { kind: "worker.models_discovered"; workerType: "opencode" | "antigravity" | "claude"; count: number }
+  | { kind: "worker.models_discovery_failed"; workerType: "opencode" | "antigravity" | "claude" }
   | { kind: "worker.models_refresh_unsupported"; workerType: "opencode" }
   | AgentUpdateEvent
   | RuntimeEvent

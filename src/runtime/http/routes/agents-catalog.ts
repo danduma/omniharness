@@ -9,7 +9,7 @@ import type { WorkerCommandResolver, WorkerCommandRunner } from "@/server/worker
 import { SUPPORTED_WORKER_TYPES, WORKER_TYPE_LABELS } from "@/shared/worker-types";
 import { buildAppError, errorResponse } from "@/server/api-errors";
 import { requireApiSession } from "@/server/auth/guards";
-import { mergeClaudeGatewayModelsIntoCatalog, WorkerModelCatalogManager, type WorkerModelCatalog } from "@/server/worker-models";
+import { mergeClaudeGatewayModelsIntoCatalog, WorkerModelCatalogManager, type WorkerModelCatalog, type WorkerModelOption } from "@/server/worker-models";
 import { readClaudeGatewayModelsFromSettingRows } from "@/server/integrations/claude-model-gateway/settings";
 import type { OmniHttpHandler } from "@/runtime/http/registry";
 import { sortModelCatalog } from "@/shared/model-order";
@@ -40,7 +40,33 @@ const frontendCatalogCommandResolver: WorkerCommandResolver = (command, env) => 
   return resolveCommand(command, { env: managedEnv });
 };
 
+// Covers a cold Claude Code start; the adapter's own probe gives up at 30s.
+const CLAUDE_MODEL_DISCOVERY_TIMEOUT_MS = 60_000;
+
+async function discoverClaudeModelsFromRuntime(candidateModels: string[]): Promise<WorkerModelOption[]> {
+  const response = await fetch(`${BRIDGE_URL}/models/claude`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ candidateModels }),
+    signal: AbortSignal.timeout(CLAUDE_MODEL_DISCOVERY_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(`Claude model discovery failed with status ${response.status}`);
+  }
+  const payload = await response.json() as { models?: unknown };
+  if (!Array.isArray(payload.models)) {
+    throw new Error("Claude model discovery returned no model list");
+  }
+  return payload.models.flatMap((model) => {
+    const record = model && typeof model === "object" ? model as Record<string, unknown> : null;
+    const value = typeof record?.value === "string" ? record.value.trim() : "";
+    if (!value) return [];
+    return [{ value, label: typeof record?.label === "string" && record.label.trim() ? record.label.trim() : value }];
+  });
+}
+
 const workerModelCatalogManager = new WorkerModelCatalogManager({
+  discoverClaudeModels: discoverClaudeModelsFromRuntime,
   loadCachedCatalog: async () => {
     const cached = await db.select().from(settings).where(eq(settings.key, WORKER_MODEL_CATALOG_CACHE_KEY)).get();
     if (!cached?.value) {

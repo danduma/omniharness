@@ -374,6 +374,30 @@ function startupTimeout(label: string, timeoutMs: number): Promise<never> {
   });
 }
 
+/** Sessionless claude-agent-acp request for the models Claude Code knows. */
+const CLAUDE_PROVIDER_MODELS_METHOD = "_providers/models";
+
+/**
+ * Reads `{ knownModels: [{ id, name }] }` from `_providers/models`, keeping
+ * the adapter's order: built-in models first, then confirmed candidates.
+ * Rows without a `claude-` id are dropped: the catalog pins models by
+ * canonical id, so aliases (`opus`, `default`) must never reach it.
+ */
+export function parseClaudeKnownModels(answer: unknown): Array<{ value: string; label: string }> {
+  const rows = asRecord(answer)?.knownModels;
+  if (!Array.isArray(rows)) {
+    throw new RuntimeHttpError(502, "Claude model discovery answer had no knownModels list");
+  }
+  const seen = new Set<string>();
+  return rows.flatMap((row) => {
+    const record = asRecord(row);
+    const value = asNonEmptyString(record?.id)?.trim();
+    if (!value || !value.startsWith("claude-") || seen.has(value)) return [];
+    seen.add(value);
+    return [{ value, label: asNonEmptyString(record?.name)?.trim() || value }];
+  });
+}
+
 function updateContextUsage(record: AgentRecord, patch: Partial<NonNullable<AgentRecord["contextUsage"]>>) {
   const existing: NonNullable<AgentRecord["contextUsage"]> = record.contextUsage ?? {
     inputTokens: null,
@@ -2809,33 +2833,25 @@ export class AgentRuntimeManager {
     return { results };
   }
 
-  async prewarmWorker(input: {
+  /**
+   * The environment a worker launched outside a conversation (prewarm, model
+   * discovery) runs with: same account credentials, project-scoped CLI home
+   * and credential bridging as a real launch, so whatever the child reports
+   * matches what a worker started from the composer would see.
+   */
+  private async buildDetachedWorkerEnv(input: {
     type: string;
     cwd: string;
-    model?: string | null;
-    mode?: string | null;
     env?: Record<string, string>;
     accountId?: string | null;
     credentialProfile?: string | null;
-    credentialSource?: "gateway";
-    mcpServers?: acp.McpServer[];
-  }): Promise<{ ok: true; key: string; size: number; warmed: boolean }> {
-    refuseRetiredWorker(input.type, "prewarm", { workerId: `prewarm:${input.type}` });
-    const gatewayOverlay = validateClaudeGatewayRuntimeRequest(input);
-    if (!gatewayOverlay) this.applyRuntimeSettings(input.env ?? {}, { emit: false });
-    const type = input.type;
-    const cwd = input.cwd || process.cwd();
-    const requestedModel = input.model?.trim() || null;
+    gatewayOverlay?: ReturnType<typeof validateClaudeGatewayRuntimeRequest>;
+    requestedModel?: string | null;
+  }) {
+    const { type, cwd, gatewayOverlay, requestedModel } = input;
     const configuredAgent = this.options.config?.agents?.[type];
-    const baseEnv = this.getRuntimeEnv();
-    const mcpServers = [
-      ...normalizeMcpServers(configuredAgent?.mcpServers, `agents.${type}.mcpServers`),
-      ...normalizeMcpServers(input.mcpServers, "mcpServers"),
-    ];
-    const skillRoots: string[] = [];
-
     const finalEnv = withManagedPath({
-      ...stripAmbientCodexSessionEnv(baseEnv),
+      ...stripAmbientCodexSessionEnv(this.getRuntimeEnv()),
       ...(configuredAgent?.env || {}),
       ...(input.env || {}),
     }, cwd);
@@ -2875,7 +2891,120 @@ export class AgentRuntimeManager {
     if (type === "claude" && requestedModel && !gatewayOverlay) {
       finalEnv.ANTHROPIC_MODEL = requestedModel;
     }
-    const agentProcessEnv = stripRunnerControlEnv(finalEnv);
+    return { finalEnv, agentProcessEnv: stripRunnerControlEnv(finalEnv), accountCredentials };
+  }
+
+  /**
+   * Asks the Claude ACP adapter which models the signed-in account can use.
+   *
+   * `_providers/models` is sessionless: the adapter starts Claude Code, reads
+   * the model rows of its `initialize` answer and closes it, so no session or
+   * transcript is created. The answer carries canonical ids (`claude-opus-5-5`)
+   * already resolved from the CLI's aliases, with display names.
+   *
+   * The adapter's built-in rows hold only the account's current model of each
+   * family. `candidateModels` asks Claude Code about further ids (older
+   * versions OmniHarness offers): it confirms the ones it still knows, after
+   * the built-ins, and leaves out unknown or retired ones.
+   *
+   * The method is a JetBrains AIR extension the adapter registers for every
+   * client, so an adapter without it answers with a method-not-found error;
+   * the caller falls back to the built-in list.
+   */
+  async discoverClaudeModels(input: { cwd?: string; candidateModels?: string[] } = {}): Promise<{ models: Array<{ value: string; label: string }> }> {
+    const type = "claude";
+    const cwd = input.cwd?.trim() || process.cwd();
+    const { finalEnv, agentProcessEnv } = await this.buildDetachedWorkerEnv({ type, cwd });
+    const candidate = defaultCommandFor(type, null, null, []);
+    if (!candidate) {
+      throw new RuntimeHttpError(400, "Claude has no default ACP command; cannot discover models");
+    }
+    if (!commandExists(candidate.command, finalEnv)) {
+      throw new RuntimeHttpError(400, `${candidate.command} binary not found on PATH; cannot discover models`);
+    }
+
+    const client = new ExtractedRuntimeClient(
+      () => undefined,
+      () => undefined,
+      cwd,
+      undefined,
+      undefined,
+      null,
+    );
+    let child: ChildProcessWithoutNullStreams | null = null;
+    try {
+      const startupTimeoutMs = readPositiveInteger(
+        this.getRuntimeEnv().OMNIHARNESS_AGENT_STARTUP_TIMEOUT_MS,
+        DEFAULT_AGENT_STARTUP_TIMEOUT_MS,
+      );
+      const result = await this.spawnAgentConnection({
+        cwd,
+        command: expandHomePath(candidate.command, finalEnv),
+        args: candidate.args,
+        env: agentProcessEnv as NodeJS.ProcessEnv,
+        startupTimeoutMs,
+        mcpServers: [],
+        skillRoots: [],
+        getClient: () => client,
+        agentType: type,
+        spawnPurpose: "probe",
+      });
+      child = result.child;
+      const answer = await Promise.race([
+        result.connection.extMethod(CLAUDE_PROVIDER_MODELS_METHOD, {
+          candidateModels: (input.candidateModels ?? []).map((id) => id.trim()).filter((id) => id.startsWith("claude-")),
+        }),
+        startupTimeout("Claude model discovery", startupTimeoutMs),
+      ]);
+      return { models: parseClaudeKnownModels(answer) };
+    } finally {
+      try {
+        client.dispose();
+      } catch (error) {
+        process.stderr.write(`[model-discovery] failed to dispose probe client: ${describeUnknownError(error)}\n`);
+      }
+      if (child) {
+        await terminateUnregisteredAgentChild(child).catch((error) => {
+          process.stderr.write(`[model-discovery] failed to terminate probe process: ${describeUnknownError(error)}\n`);
+        });
+      }
+    }
+  }
+
+  async prewarmWorker(input: {
+    type: string;
+    cwd: string;
+    model?: string | null;
+    mode?: string | null;
+    env?: Record<string, string>;
+    accountId?: string | null;
+    credentialProfile?: string | null;
+    credentialSource?: "gateway";
+    mcpServers?: acp.McpServer[];
+  }): Promise<{ ok: true; key: string; size: number; warmed: boolean }> {
+    refuseRetiredWorker(input.type, "prewarm", { workerId: `prewarm:${input.type}` });
+    const gatewayOverlay = validateClaudeGatewayRuntimeRequest(input);
+    if (!gatewayOverlay) this.applyRuntimeSettings(input.env ?? {}, { emit: false });
+    const type = input.type;
+    const cwd = input.cwd || process.cwd();
+    const requestedModel = input.model?.trim() || null;
+    const configuredAgent = this.options.config?.agents?.[type];
+    const baseEnv = this.getRuntimeEnv();
+    const mcpServers = [
+      ...normalizeMcpServers(configuredAgent?.mcpServers, `agents.${type}.mcpServers`),
+      ...normalizeMcpServers(input.mcpServers, "mcpServers"),
+    ];
+    const skillRoots: string[] = [];
+
+    const { finalEnv, agentProcessEnv, accountCredentials } = await this.buildDetachedWorkerEnv({
+      type,
+      cwd,
+      env: input.env,
+      accountId: input.accountId,
+      credentialProfile: input.credentialProfile,
+      gatewayOverlay,
+      requestedModel,
+    });
 
     const requestedMode = input.mode || configuredAgent?.mode || null;
     const poolKey = computeWorkerPoolKey({
@@ -3076,7 +3205,8 @@ export class AgentRuntimeManager {
     onSpawned?: (child: ChildProcessWithoutNullStreams) => void;
     onStderrLine?: (line: string) => void;
     agentType?: string;
-    spawnPurpose?: "run" | "prewarm";
+    /** `probe` opens the ACP connection only; no session is created. */
+    spawnPurpose?: "run" | "prewarm" | "probe";
   }) {
     const peerAttachment = attachAgentPeerToken(input.mcpServers);
     const resourceAdmission = await acquireWorkerSpawnResources({
@@ -3143,6 +3273,9 @@ export class AgentRuntimeManager {
         ]);
         if (init.protocolVersion !== acp.PROTOCOL_VERSION) {
           throw new RuntimeHttpError(400, `Unsupported ACP protocol version: ${String(init.protocolVersion)}`);
+        }
+        if (input.spawnPurpose === "probe") {
+          return { child, connection, init, session: null, peerToken: peerAttachment.peerToken };
         }
         const sessionMeta = buildSessionMeta(input.agentType, input.skillRoots);
         const sessionSetupParams = {

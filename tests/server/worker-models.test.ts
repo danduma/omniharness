@@ -254,7 +254,7 @@ describe("worker model catalog", () => {
     expect(catalog.codex).toContainEqual({ value: "gpt-6-astra", label: "GPT-6 Astra" });
   });
 
-  it("lists Claude models newest first, with Opus 5.5 as the default", async () => {
+  it("falls back to the built-in Claude list when the adapter cannot be asked", async () => {
     const catalog = await buildWorkerModelCatalog({
       runCommand: async () => "",
     });
@@ -271,21 +271,54 @@ describe("worker model catalog", () => {
     ]);
   });
 
-  it("does not resurrect retired Opus and Sonnet models from a stale catalog cache", async () => {
+  it("replaces the Claude list with what the adapter reports for the account", async () => {
+    const cursor = getEventCursor();
+    const saved: WorkerModelCatalog[] = [];
+    const manager = new WorkerModelCatalogManager({
+      loadCachedCatalog: async () => ({
+        claude: [{ value: "claude-sonnet-4", label: "Sonnet 4" }],
+      }),
+      saveCachedCatalog: async (catalog) => { saved.push(catalog); },
+      runCommand: async () => "",
+      discoverClaudeModels: async (candidates) => [
+        ...(candidates.includes("claude-fable-5-1") ? [] : [{ value: "unexpected", label: "candidates missing" }]),
+        { value: "claude-opus-5-5", label: "Opus 5.5" },
+        { value: "claude-haiku-4-5-20251001", label: "Haiku 4.5" },
+        { value: "claude-opus-4-8", label: "Opus 4.8" },
+      ],
+    });
+
+    const catalog = await manager.refreshCatalog();
+
+    expect(catalog.claude).toEqual([
+      { value: "claude-opus-5-5", label: "Opus 5.5" },
+      { value: "claude-haiku-4-5-20251001", label: "Haiku 4.5" },
+      { value: "claude-opus-4-8", label: "Opus 4.8" },
+    ]);
+    expect(saved.at(-1)?.claude).toEqual(catalog.claude);
+    const events = getNamedEventsSince(cursor).events.map((entry) => entry.event);
+    expect(events).toContainEqual({ kind: "worker.models_discovered", workerType: "claude", count: 3 });
+  });
+
+  it("keeps the last reported Claude list, plus the built-in one, when the adapter cannot be asked", async () => {
+    const cursor = getEventCursor();
     const manager = new WorkerModelCatalogManager({
       loadCachedCatalog: async () => ({
         claude: [
+          { value: "claude-opus-5-5", label: "Opus 5.5" },
           { value: "claude-opus-4-8", label: "Opus 4.8" },
-          { value: "claude-sonnet-4-6", label: "Sonnet 4.6" },
-          { value: "claude-sonnet-4", label: "Sonnet 4" },
         ],
       }),
       runCommand: async () => "",
+      discoverClaudeModels: async () => { throw new Error("adapter missing"); },
     });
 
     const snapshot = await manager.getCatalogSnapshot();
+    expect(snapshot.catalog.claude.map((model) => model.value)).toEqual(["claude-opus-5-5", "claude-opus-4-8"]);
 
-    expect(snapshot.catalog.claude.map((model) => model.value)).toEqual([
+    const catalog = await manager.refreshCatalog();
+    // The built-in list joins the cache so models added since are not lost.
+    expect(catalog.claude.map((model) => model.value)).toEqual([
       "claude-opus-5-5",
       "claude-fable-5-2",
       "claude-fable-5-1",
@@ -294,7 +327,10 @@ describe("worker model catalog", () => {
       "claude-sonnet-5-5",
       "claude-sonnet-5",
       "claude-haiku-5-5",
+      "claude-opus-4-8",
     ]);
+    const events = getNamedEventsSince(cursor).events.map((entry) => entry.event);
+    expect(events).toContainEqual({ kind: "worker.models_discovery_failed", workerType: "claude" });
   });
 
   it("drops the Claude vendor prefix from cached labels", async () => {

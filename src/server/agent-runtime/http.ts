@@ -143,6 +143,15 @@ export function createAgentRuntimeServer(options: CreateAgentRuntimeServerOption
         return;
       }
 
+      if (method === "POST" && parts.length === 2 && parts[0] === "models" && parts[1] === "claude") {
+        const body = await readJson<{ candidateModels?: unknown }>(req);
+        const candidateModels = Array.isArray(body?.candidateModels)
+          ? body.candidateModels.filter((id): id is string => typeof id === "string")
+          : [];
+        writeJson(res, 200, await manager.discoverClaudeModels({ candidateModels }));
+        return;
+      }
+
       if (method === "GET" && parts.length === 1 && parts[0] === "runtime-events") {
         await handleRuntimeEventDrain(requestUrl(req), res);
         return;

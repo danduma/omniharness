@@ -25,6 +25,8 @@ export type WorkerModelOption = {
 export type WorkerModelCatalog = Record<SupportedWorkerType | "gemini", WorkerModelOption[]>;
 
 type RunCommand = (command: string, args: string[]) => Promise<string>;
+/** Receives the model ids OmniHarness offers; returns the ones the CLI confirms plus its own. */
+type DiscoverClaudeModels = (candidateModels: string[]) => Promise<WorkerModelOption[]>;
 type LoadCachedCatalog = () => Promise<Partial<WorkerModelCatalog> | null>;
 type SaveCachedCatalog = (catalog: WorkerModelCatalog) => Promise<void>;
 
@@ -35,6 +37,12 @@ export type WorkerModelCatalogSnapshot = {
 
 type WorkerModelCatalogManagerOptions = {
   runCommand?: RunCommand;
+  /**
+   * Asks the Claude ACP adapter for the signed-in account's models. Claude
+   * has no CLI subcommand that lists them, so the agent runtime probes the
+   * adapter instead (see AgentRuntimeManager.discoverClaudeModels).
+   */
+  discoverClaudeModels?: DiscoverClaudeModels;
   env?: EnvLike;
   loadCachedCatalog?: LoadCachedCatalog;
   saveCachedCatalog?: SaveCachedCatalog;
@@ -54,6 +62,10 @@ const HARDCODED_WORKER_MODELS: WorkerModelCatalog = {
     { value: "gpt-5.6-terra", label: "GPT-5.6 Terra" },
     { value: "gpt-5.6-luna", label: "GPT-5.6 Luna" },
   ],
+  // The Claude models OmniHarness offers. Discovery sends these to the
+  // adapter, which keeps the ones Claude Code still knows next to the
+  // account's own models. Used as-is only until the adapter has been asked
+  // once, or when asking it fails. Pickers sort with the shared model order.
   claude: [
     { value: "claude-opus-5-5", label: "Opus 5.5" },
     { value: "claude-fable-5-2", label: "Fable 5.2" },
@@ -87,15 +99,6 @@ const HARDCODED_WORKER_MODELS: WorkerModelCatalog = {
 
 const DEPRECATED_WORKER_MODELS: Partial<Record<SupportedWorkerType, Set<string>>> = {
   codex: new Set(["gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"]),
-  // Claude models are not discovered from a CLI, so a catalog cache written
-  // before these were retired is the only way they can come back.
-  claude: new Set([
-    "claude-opus-4-8",
-    "claude-opus-4-7",
-    "claude-opus-4-6",
-    "claude-sonnet-4-6",
-    "claude-sonnet-4",
-  ]),
 };
 
 async function defaultRunCommand(command: string, args: string[], env: EnvLike = process.env) {
@@ -223,7 +226,12 @@ function mergeCatalogWithCache(cachedCatalog: Partial<WorkerModelCatalog> | null
   }
 
   for (const type of Object.keys(HARDCODED_WORKER_MODELS).filter((type) => type !== "gemini") as SupportedWorkerType[]) {
-    catalog[type] = mergeModelOptions(catalog[type], normalizedCache[type] ?? []);
+    // A cached Claude list is what the adapter last reported for this
+    // account, so it replaces the built-in fallback instead of extending it;
+    // otherwise models the account cannot use would stay in the picker.
+    catalog[type] = type === "claude" && normalizedCache[type]?.length
+      ? mergeModelOptions([], normalizedCache[type])
+      : mergeModelOptions(catalog[type], normalizedCache[type] ?? []);
   }
 
   return catalog;
@@ -275,6 +283,7 @@ function parseOpenCodeModels(output: string) {
 
 export class WorkerModelCatalogManager {
   private readonly runCommand: RunCommand;
+  private readonly discoverClaudeModels?: DiscoverClaudeModels;
   private readonly env: EnvLike;
   private readonly loadCachedCatalog?: LoadCachedCatalog;
   private readonly saveCachedCatalog?: SaveCachedCatalog;
@@ -285,6 +294,7 @@ export class WorkerModelCatalogManager {
   constructor(options: WorkerModelCatalogManagerOptions = {}) {
     this.env = options.env ?? process.env;
     this.runCommand = options.runCommand ?? ((command, args) => defaultRunCommand(command, args, this.env));
+    this.discoverClaudeModels = options.discoverClaudeModels;
     this.loadCachedCatalog = options.loadCachedCatalog;
     this.saveCachedCatalog = options.saveCachedCatalog;
   }
@@ -340,11 +350,27 @@ export class WorkerModelCatalogManager {
 
   private async buildFreshCatalog() {
     const baseCatalog = mergeCatalogWithCache(await this.loadCacheOnce());
-    const [codexResult, openCodeResult, antigravityResult] = await Promise.allSettled([
+    const [codexResult, openCodeResult, antigravityResult, claudeResult] = await Promise.allSettled([
       this.runCommand("codex", ["debug", "models"]).then(parseCodexModels),
       this.discoverOpenCodeModels(),
       this.runCommand(ANTIGRAVITY_COMMAND, ["models"]).then(groupAntigravityModels),
+      this.discoverClaudeModels
+        ? this.discoverClaudeModels(HARDCODED_WORKER_MODELS.claude.map((model) => model.value))
+        : Promise.reject(new Error("Claude model discovery is not configured")),
     ]);
+
+    if (claudeResult.status === "fulfilled" && claudeResult.value.length > 0) {
+      // The adapter's list is authoritative: it is what this account can run.
+      baseCatalog.claude = mergeModelOptions(claudeResult.value, []);
+      emitNamedEvent({ kind: "worker.models_discovered", workerType: "claude", count: claudeResult.value.length });
+    } else {
+      // Without an answer, the cached list may predate models added to the
+      // built-in list since, so offer both rather than freezing the cache.
+      baseCatalog.claude = mergeModelOptions(HARDCODED_WORKER_MODELS.claude, baseCatalog.claude);
+      if (this.discoverClaudeModels) {
+        emitNamedEvent({ kind: "worker.models_discovery_failed", workerType: "claude" });
+      }
+    }
 
     if (codexResult.status === "fulfilled") {
       baseCatalog.codex = mergeModelOptions(
