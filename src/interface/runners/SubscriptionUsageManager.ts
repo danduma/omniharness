@@ -64,7 +64,14 @@ export function groupSubscriptions(sources: SubscriptionSource[], links: Prefere
     }
     group.windows = [...windows.values()];
   }
-  return [...groups.values()];
+  const result = [...groups.values()];
+  // A failed first probe has no identity. Keep it available for retries on
+  // the machine, without assigning it to another machine's Claude account.
+  if (!result.some(group => group.sources[0].provider === "claude" && group.windows.length)) return result;
+  return result.filter(group => group.windows.length || !group.sources.every(source =>
+    source.provider === "claude" && source.problem === "unavailable" &&
+    source.identity === null && source.label === null && source.observedAt === null
+  ));
 }
 
 type IndicatorPreferences = Pick<Preferences, "display" | "scope">;

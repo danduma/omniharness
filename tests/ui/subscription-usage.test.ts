@@ -108,3 +108,16 @@ it("refreshes on reconnect, isolates active scope and rejects stale responses af
     manager.stop();
   }
 });
+
+it("does not show an extra Claude icon for an unidentified failed lookup on another machine", () => {
+  const missing: SubscriptionSource = {
+    ...source, provider: "claude", machine: "MMBP", key: "b", identity: null, plan: null,
+    problem: "unavailable", observedAt: null, windows: [],
+  };
+  const available: SubscriptionSource = { ...source, provider: "claude", active: false };
+  expect(groupSubscriptions([missing, available], {}, now)).toEqual(groupSubscriptions([available], {}, now));
+  expect(groupSubscriptions([missing], {}, now)).toHaveLength(1);
+  expect(groupSubscriptions([missing, source], {}, now)).toHaveLength(2);
+  expect(groupSubscriptions([{ ...missing, identity: "other" }, available], {}, now)).toHaveLength(2);
+  expect(groupSubscriptions([{ ...missing, problem: "signIn" }, available], {}, now)).toHaveLength(2);
+});
