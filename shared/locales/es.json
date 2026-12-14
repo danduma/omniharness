@@ -199,6 +199,7 @@
   "session.menu.reload": "Recargar sesión",
   "session.rename.title": "Renombrar sesión",
   "session.rename.field": "Nombre de la sesión",
+  "session.rename.failed": "No se pudo renombrar: {message}",
   "commit.status.autoCommitCreated": "Auto-commit created: {commit}",
   "commit.status.autoCommitSkipped": "Auto-commit skipped: {reason}",
   "commit.status.autoCommitFailed": "Auto-commit failed: {reason}",

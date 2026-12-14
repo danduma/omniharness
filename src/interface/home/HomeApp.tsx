@@ -58,6 +58,7 @@ import {
   resolveRepoName,
   resolveSelectedWorkerModel,
   shouldClearMissingSelectedRunFromAuthoritativeSnapshot,
+  buildInlineError,
   stripRunFailurePrefix,
   type CreatedConversationSnapshot,
 } from "./utils";
@@ -1082,6 +1083,12 @@ export function HomeApp({
 
   const { selectedRecoveryState } = useRunRecoveryState({ state, selectedRunId });
 
+  // A failed rename is reported on the rename field itself, never in the
+  // conversation's error panel, and only while that run's rename is open.
+  const renameError = renameRun.error && renamingRunId && renameRun.variables?.runId === renamingRunId
+    ? buildInlineError(renameRun.error).message
+    : null;
+
   const appErrors = useAppErrors({
     state,
     selectedRunId,
@@ -1123,7 +1130,6 @@ export function HomeApp({
     })
       ? recoverRun.error
       : null,
-    renameRunError: scopedMutationError(renameRun.error, renameRun.variables?.runId, selectedRunId),
     archiveRunError: scopedMutationError(archiveRun.error, archiveRun.variables?.runId, selectedRunId),
     deleteRunError: scopedMutationError(deleteRun.error, deleteRun.variables?.runId, selectedRunId),
     stopConversationError: scopedMutationError(
@@ -1416,6 +1422,7 @@ export function HomeApp({
     renamingRunId,
     renameValue,
     renameSource,
+    renameError,
     setRenameValue,
     movingRunId,
     moveRunProjectPath,

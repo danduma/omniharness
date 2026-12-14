@@ -16,7 +16,6 @@ interface UseAppErrorsProps {
   autoCommitChatError?: unknown;
   runPresetCommandError?: unknown;
   recoverRunError: unknown;
-  renameRunError: unknown;
   archiveRunError?: unknown;
   deleteRunError: unknown;
   stopConversationError?: unknown;
@@ -40,7 +39,6 @@ export function useAppErrors({
   autoCommitChatError,
   runPresetCommandError,
   recoverRunError,
-  renameRunError,
   archiveRunError,
   deleteRunError,
   stopConversationError,
@@ -115,13 +113,6 @@ export function useAppErrors({
       }));
     }
 
-    if (renameRunError) {
-      errors.push(buildInlineError(renameRunError, {
-        source: "Runs",
-        action: "Rename",
-      }));
-    }
-
     if (archiveRunError) {
       errors.push(buildInlineError(archiveRunError, {
         source: "Runs",
@@ -164,7 +155,6 @@ export function useAppErrors({
     deleteRunError,
     projectFilesError,
     recoverRunError,
-    renameRunError,
     runCommandError,
     sendConversationMessageError,
     settingsError,

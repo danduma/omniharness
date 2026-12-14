@@ -8,7 +8,8 @@ import { gitWorkspaceManager } from "@/interface/home/GitWorkspaceManager";
 function renderActions() {
   vi.stubGlobal("React", React);
   const mutate = vi.fn();
-  const mutation = { mutate, isPending: false, error: null };
+  const reset = vi.fn();
+  const mutation = { mutate, reset, isPending: false, error: null };
   const params: UseConversationActionsParams = {
     mutations: {
       renameRun: mutation, moveRunToProject: mutation, deleteRun: mutation,
@@ -30,7 +31,7 @@ function renderActions() {
     return null;
   }
   renderToStaticMarkup(<RuntimeApiProvider apis={createDefaultWebRuntimeAPIs()}><Harness /></RuntimeApiProvider>);
-  return { actions, mutate };
+  return { actions, mutate, reset };
 }
 
 afterEach(() => {
@@ -65,5 +66,14 @@ describe("conversation fork actions", () => {
     expect(gitWorkspaceManager.getSnapshot().activeDialog).toEqual({ kind: "fork_session_worktree", projectPath: "/project", runId: "source-run", targetMessageId: "" });
     actions.handleConfirmForkMessageIntoWorktree({ runId: "source-run", targetMessageId: "assistant-reply", mode: "new_worktree", projectPath: "/project", newBranchName: "fork", checkoutPath: "/fork", expectedHeadSha: null, expectedStatusFingerprint: "status" });
     expect(mutate.mock.calls[0]?.[0]).not.toHaveProperty("content");
+  });
+
+  it("clears a previous rename failure whenever a rename starts or is cancelled", () => {
+    const { actions, reset } = renderActions();
+    const run = { id: "source-run", title: "Old", path: "/project", status: "done", createdAt: "" } as Parameters<typeof actions.handleStartRenamingRun>[0];
+    actions.handleStartRenamingRun(run);
+    actions.handleStartTopBarRenamingRun(run);
+    actions.handleCancelRenamingRun();
+    expect(reset).toHaveBeenCalledTimes(3);
   });
 });

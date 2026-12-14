@@ -160,6 +160,7 @@ interface HomeHeaderProps {
   renamingRunId: string | null;
   renameValue: string;
   renameSource: "sidebar" | "topbar" | null;
+  renameError: string | null;
   setRenameValue: (value: string) => void;
   movingRunId: string | null;
   moveRunProjectPath: string;
@@ -250,6 +251,7 @@ const HomeHeader = memo(function HomeHeader({
   renamingRunId,
   renameValue,
   renameSource,
+  renameError,
   setRenameValue,
   movingRunId,
   moveRunProjectPath,
@@ -438,6 +440,7 @@ const HomeHeader = memo(function HomeHeader({
             renamingRunId={renamingRunId}
             renameValue={renameValue}
             renameSource={renameSource}
+            renameError={renameError}
             setRenameValue={setRenameValue}
             movingRunId={movingRunId}
             moveRunProjectPath={moveRunProjectPath}
@@ -474,6 +477,8 @@ const HomeHeader = memo(function HomeHeader({
                   value={renameValue}
                   onChange={(event) => setRenameValue(event.target.value)}
                   onKeyDown={handleTitleInputKeyDown}
+                  aria-invalid={renameError ? true : undefined}
+                  title={renameError ? t("session.rename.failed", { message: renameError }) : undefined}
                   className="h-8 w-[26rem] max-w-[calc(100vw-10rem)] rounded-md border-border/70 bg-background px-2 text-sm font-semibold"
                 />
               ) : (
@@ -617,8 +622,14 @@ const HomeHeader = memo(function HomeHeader({
                   value={renameValue}
                   onChange={(event) => setRenameValue(event.target.value)}
                   onKeyDown={handleTitleInputKeyDown}
+                  aria-invalid={renameError ? true : undefined}
                 />
               </label>
+              {renameError ? (
+                <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">
+                  {t("session.rename.failed", { message: renameError })}
+                </p>
+              ) : null}
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={cancelRenamingRun}>
                   {t("common.cancel")}

@@ -19,7 +19,7 @@ import { parseProjectList, reorderExplicitProjectPaths, type ProjectDropPlacemen
 import { useRuntimeAPIs } from "@/runtime-api/provider";
 
 type MutationsRef = {
-  renameRun: { mutate: (vars: { runId: string; title: string }) => void };
+  renameRun: { mutate: (vars: { runId: string; title: string }) => void; reset: () => void };
   moveRunToProject: { mutate: (vars: { runId: string; projectPath: string }) => void };
   deleteRun: { mutate: (vars: { runId: string }) => void };
   archiveRun: { mutate: (vars: { runId: string }) => void };
@@ -159,18 +159,21 @@ export function useConversationActions({
   };
 
   const handleStartRenamingRun = (run: SidebarRun) => {
+    mutations.renameRun.reset();
     setRenamingRunId(run.id);
     setRenameValue(run.title);
     setRenameSource("sidebar");
   };
 
   const handleStartTopBarRenamingRun = (run: SidebarRun) => {
+    mutations.renameRun.reset();
     setRenamingRunId(run.id);
     setRenameValue(run.title);
     setRenameSource("topbar");
   };
 
   const handleCancelRenamingRun = () => {
+    mutations.renameRun.reset();
     setRenamingRunId(null);
     setRenameValue("");
     setRenameSource(null);

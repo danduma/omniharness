@@ -269,6 +269,7 @@ type RunRowActions = {
   renamingRunId: string | null;
   renameValue: string;
   renameSource: "sidebar" | "topbar" | null;
+  renameError: string | null;
   setRenameValue: (value: string) => void;
   startRenamingRun: (run: SidebarRun) => void;
   startMovingRun: (run: SidebarRun) => void;
@@ -301,6 +302,7 @@ function ConversationRunRow({ run, selected, unread, openRemote, pin, machine, a
     renamingRunId,
     renameValue,
     renameSource,
+    renameError,
     setRenameValue,
     startRenamingRun,
     startMovingRun,
@@ -510,6 +512,11 @@ function ConversationRunRow({ run, selected, unread, openRemote, pin, machine, a
             </span>
           </div>
         </div>
+        {!remote && renamingRunId === run.id && renameSource !== "topbar" && renameError ? (
+          <p role="alert" className="mt-1 pl-12 text-xs text-destructive [overflow-wrap:anywhere]">
+            {t("session.rename.failed", { message: renameError })}
+          </p>
+        ) : null}
       </div>
     </div>
   );
@@ -968,6 +975,7 @@ export interface ConversationSidebarProps {
   renamingRunId: string | null;
   renameValue: string;
   renameSource: "sidebar" | "topbar" | null;
+  renameError: string | null;
   setRenameValue: (value: string) => void;
   movingRunId: string | null;
   moveRunProjectPath: string;
@@ -1029,6 +1037,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
   renamingRunId,
   renameValue,
   renameSource,
+  renameError,
   setRenameValue,
   movingRunId,
   moveRunProjectPath,
@@ -1232,6 +1241,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
       renamingRunId,
       renameValue,
       renameSource,
+      renameError,
       setRenameValue,
       startRenamingRun,
       startMovingRun,
@@ -1246,7 +1256,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
         unpinSession(run);
       },
     };
-  }, [activePinnedRunIds, activeRunnerId, archiveRun, cancelRenamingRun, commitRenamingRun, deleteRun, pins, renameSource, renameValue, renamingRunId, runnerControlsMode, selectRun, setRenameValue, startMovingRun, startRenamingRun]);
+  }, [activePinnedRunIds, activeRunnerId, archiveRun, cancelRenamingRun, commitRenamingRun, deleteRun, pins, renameError, renameSource, renameValue, renamingRunId, runnerControlsMode, selectRun, setRenameValue, startMovingRun, startRenamingRun]);
   const visibleProjectItems = useMemo(
     () => [...pinnedProjectItems, ...listItems],
     [listItems, pinnedProjectItems],
