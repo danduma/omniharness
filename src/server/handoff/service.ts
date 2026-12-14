@@ -250,7 +250,9 @@ const unlockedHandoffCoordinator = createHandoffCoordinator({
     await validateTargetLaunchOptions(target);
     const available = isSpawnableWorkerType(target.workerType);
     if (!available.ok) throw new HandoffCoordinatorError("handoff_target_unavailable", available.reason ?? "The target CLI is unavailable.");
-    if (await isWorkerTypeQuotaBlocked(target.workerType)) throw new HandoffCoordinatorError("handoff_target_unavailable", "The target CLI is currently quota-blocked.");
+    // A user-requested handoff always launches; only automatic quota failover
+    // avoids targets that are already known to be exhausted.
+    if (context.reason === "quota_exhausted" && await isWorkerTypeQuotaBlocked(target.workerType)) throw new HandoffCoordinatorError("handoff_target_unavailable", "The target CLI is currently quota-blocked.");
     if (target.accountId) await validateExplicitWorkerAccount({ workerType: target.workerType, accountId: target.accountId });
     if (context.reason === "quota_exhausted") {
       let cursor: string | null = source.run.id;

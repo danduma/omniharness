@@ -77,6 +77,12 @@ function newestRecoveryIncident(incidents: RecoveryIncidentRecord[]) {
   })[0] ?? null;
 }
 
+// A cred-exhausted worker whose newest quota incident was resolved (for
+// example, the user stopped the conversation) is leftover state, not a block.
+function isOpenQuotaIncident(incident: RecoveryIncidentRecord): boolean {
+  return (OPEN_QUOTA_INCIDENT_STATUSES as readonly string[]).includes(incident.status);
+}
+
 function isResumeAtPast(resumeAt: Date | null, now: Date): boolean {
   return resumeAt !== null && resumeAt.getTime() <= now.getTime();
 }
@@ -122,6 +128,7 @@ export async function isWorkerTypeQuotaBlocked(
       const incidentForWorker = newestRecoveryIncident(
         recentIncidents.filter((incident) => incident.workerId === worker.id),
       );
+      if (incidentForWorker && !isOpenQuotaIncident(incidentForWorker)) continue;
       if (!incidentForWorker) {
         legacyBlocked = true;
         const accountId = await allocatedAccountIdForWorker(worker.id);
@@ -237,6 +244,7 @@ export async function quotaBlockedTypes(
     const incidentForWorker = newestRecoveryIncident(
       credIncidents.filter((incident) => incident.workerId === worker.id),
     );
+    if (incidentForWorker && !isOpenQuotaIncident(incidentForWorker)) continue;
     const details = parseDetails(incidentForWorker?.details);
     const resumeAt = readResumeAt(details);
     if (isResumeAtPast(resumeAt, now)) {

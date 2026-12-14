@@ -143,6 +143,15 @@ describe("isWorkerTypeQuotaBlocked", () => {
     expect(await isWorkerTypeQuotaBlocked("codex", { now })).toBe(false);
   });
 
+  it("ignores a cred-exhausted worker whose newest quota incident is resolved", async () => {
+    const runId = await insertRun();
+    await insertAccount("claude");
+    const workerId = await insertWorker(runId, "claude", "cred-exhausted");
+    await insertIncident(runId, workerId, "resolved", null);
+    expect(await isWorkerTypeQuotaBlocked("claude", { now })).toBe(false);
+    expect((await quotaBlockedTypes(["claude"], { now })).has("claude")).toBe(false);
+  });
+
   it("returns false when there are no exhausted workers or incidents", async () => {
     const runId = await insertRun();
     await insertWorker(runId, "claude", "working");

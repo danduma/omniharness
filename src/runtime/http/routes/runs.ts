@@ -1,5 +1,5 @@
 import fs from "fs";
-import { eq, lt, sql, type SQL } from "drizzle-orm";
+import { and, eq, lt, sql, type SQL } from "drizzle-orm";
 import { db } from "@/server/db";
 import { cancelAgent, cancelAgentTerminalProcess } from "@/server/bridge-client";
 import { errorResponse } from "@/server/api-errors";
@@ -268,6 +268,10 @@ async function settleRunRecoveryAfterUserStop(runId: string) {
       details: { reason: "user_stopped" },
     });
   }
+  // A stopped conversation must not leave quota-exhausted workers behind:
+  // they would keep the whole CLI type quota-blocked indefinitely.
+  await db.update(workers).set({ status: "stopped", updatedAt: new Date() })
+    .where(and(eq(workers.runId, runId), eq(workers.status, "cred-exhausted")));
 }
 
 async function markRunRead(runId: string, run: typeof runs.$inferSelect) {
