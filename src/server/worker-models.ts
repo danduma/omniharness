@@ -108,7 +108,8 @@ async function defaultRunCommand(command: string, args: string[], env: EnvLike =
 
   const result = await execFileAsync(executable, args, {
     env: managedEnv as NodeJS.ProcessEnv,
-    timeout: 5_000,
+    // agy fetches the signed-in account’s models over the network.
+    timeout: command === ANTIGRAVITY_COMMAND ? 30_000 : 5_000,
     maxBuffer: 8 * 1024 * 1024,
   });
 
