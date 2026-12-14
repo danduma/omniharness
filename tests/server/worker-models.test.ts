@@ -133,7 +133,24 @@ describe("worker model catalog", () => {
 
     expect(catalog.antigravity.map((model) => model.value)).toEqual([
       "gemini-3.1-pro",
-      "gemini-4-neon-xhigh",
+      "gemini-4-neon",
+    ]);
+  });
+
+  it("groups the CLI variants and preserves effort metadata in snapshots", async () => {
+    const manager = new WorkerModelCatalogManager({
+      runCommand: async command => command === "agy" ? [
+        "gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)",
+        "gemini-4-neon-low\tGemini 4 Neon (Low)",
+        "gemini-pro-orchestrator-neon",
+        "gemini-pro-orchestrator-argon",
+      ].join("\n") : "",
+    });
+    await manager.refreshCatalog();
+    expect((await manager.getCatalogSnapshot()).catalog.antigravity).toEqual([
+      { value: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["xhigh", "low"] },
+      { value: "gemini-pro-orchestrator-neon", label: "gemini-pro-orchestrator-neon", efforts: [] },
+      { value: "gemini-pro-orchestrator-argon", label: "gemini-pro-orchestrator-argon", efforts: [] },
     ]);
   });
 
@@ -158,7 +175,7 @@ describe("worker model catalog", () => {
         return output;
       },
     });
-    expect((await manager.refreshCatalog()).antigravity.map((model) => model.value)).toEqual(["gemini-4-neon-high"]);
+    expect((await manager.refreshCatalog()).antigravity.map((model) => model.value)).toEqual(["gemini-4-neon"]);
     expect((await manager.getCatalogSnapshot()).catalog.antigravity).toHaveLength(1);
 
     output = "";

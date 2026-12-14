@@ -6,6 +6,7 @@ import { getLatestUnresolvedWorkerStuckEvent } from "@/lib/worker-stuck-events";
 import { sortModelOptions } from "@/shared/model-order";
 import { normalizeReasoningEffort } from "@/shared/reasoning-effort";
 import { SUPPORTED_WORKER_TYPES, type SupportedWorkerType } from "@/shared/worker-types";
+import { splitAntigravityModel } from "@/shared/antigravity-model";
 import { DEFAULT_COMPOSER_EFFORT, EFFORT_OPTIONS, RUN_PATH_PATTERN, WORKER_OPTIONS, FALLBACK_WORKER_MODEL_OPTIONS } from "./constants";
 import type { AgentSnapshot, EventStreamState, ExecutionEventRecord, MessageRecord, PlanRecord, QueuedConversationMessageRecord, RunRecord, WorkerModelCatalog, WorkerModelOption, WorkerType } from "./types";
 
@@ -1008,6 +1009,7 @@ function isClaudeDisplayLabel(normalizedLower: string, bareLabel: string) {
 const OPENAI_NAMED_VARIANT_PATTERN = /^gpt-(?:5\.6-(?:sol|terra|luna)|6-(?:sol|luna)|6\.1-(?:sol|terra)|6\.2-(?:sol|astra)|6\.3-astra)$/;
 
 export function resolveSelectedWorkerModel(workerType: WorkerType, selectedModel: string) {
+  if (workerType === "antigravity") return splitAntigravityModel(selectedModel.trim()).model;
   const normalized = selectedModel.trim();
   if (!normalized) {
     return normalized;
@@ -1091,8 +1093,20 @@ export function resolveComposerEffortForPair(savedEffort: string | null | undefi
   return EFFORT_OPTIONS.includes(normalized) ? normalized : getDefaultComposerEffort(worker);
 }
 
+export function modelEffortOptions(options: WorkerModelOption[], model: string) {
+  const levels = options.find(option => option.value === model)?.efforts;
+  return levels ? EFFORT_OPTIONS.filter(label => levels.includes(resolveComposerEffortValue(label))) : EFFORT_OPTIONS;
+}
+
+export function effortForModel(options: WorkerModelOption[], model: string, selected: string) {
+  const choices = modelEffortOptions(options, model);
+  const current = choices.find(label => normalizeReasoningEffort(label) === normalizeReasoningEffort(selected));
+  return current ?? (choices.includes(DEFAULT_COMPOSER_EFFORT) ? DEFAULT_COMPOSER_EFFORT : choices[0] ?? "");
+}
+
 export function resolveComposerEffortValue(selectedEffort: string) {
-  return normalizeReasoningEffort(selectedEffort) ?? DEFAULT_COMPOSER_EFFORT.toLowerCase();
+  // An empty picker means this model has no configurable effort.
+  return normalizeReasoningEffort(selectedEffort) ?? "";
 }
 
 export function getWorkerModelOptions(catalog: Partial<WorkerModelCatalog> | undefined, workerType: WorkerType) {

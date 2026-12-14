@@ -7,7 +7,7 @@ import { BranchWorkspaceButton } from "@/components/home/BranchWorkspaceButton";
 import { ComposerModelPicker } from "@/components/composer/ComposerModelPicker";
 import { ComposerSelect } from "@/components/composer/ComposerSelect";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { EFFORT_OPTIONS } from "@/interface/home/constants";
+import { modelEffortOptions } from "@/interface/home/utils";
 import type { ComposerWorkerOption, WorkerModelOption } from "@/interface/home/types";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -115,16 +115,16 @@ export function getMobileComposerSettingDescriptors({
       disabled,
       onChange: setSelectedModel,
     },
-    {
-      key: "effort",
-      kind: "select",
+    ...(selectedEffort ? [{
+      key: "effort" as const,
+      kind: "select" as const,
       label: t("conversation.composer.settings.effort"),
       ariaLabel: t("conversation.composer.settings.effort"),
       value: selectedEffort,
-      options: EFFORT_OPTIONS.map((effort) => ({ value: effort, label: effort })),
+      options: modelEffortOptions(activeWorkerModelOptions, selectedModel).map((effort) => ({ value: effort, label: effort })),
       disabled,
       onChange: setSelectedEffort,
-    },
+    }] : []),
     ...(permissionMode && permissionMode.options.length > 1 ? [{
       key: "permissionMode" as const,
       kind: "select" as const,
@@ -198,7 +198,7 @@ function getMobileSettingsSummary({
     ? lockedDirectWorkerLabel
     : composerWorkerOptions.find((option) => option.value === selectedCliAgent)?.label ?? selectedCliAgent;
   const selectedModelLabel = activeWorkerModelOptions.find((option) => option.value === selectedModel)?.label ?? selectedModel;
-  return `${selectedHarnessLabel} · ${selectedModelLabel} · ${selectedEffort}`;
+  return [selectedHarnessLabel, selectedModelLabel, selectedEffort].filter(Boolean).join(" · ");
 }
 
 export function MobileComposerSettings({

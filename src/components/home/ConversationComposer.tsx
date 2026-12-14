@@ -6,7 +6,7 @@ import { WorkerLaunchControls } from "@/components/composer/WorkerLaunchControls
 import { MobileComposerSettings } from "@/components/composer/MobileComposerSettings";
 import { QueuedMessageDrawer } from "./QueuedMessageDrawer";
 import { BranchWorkspaceButton } from "./BranchWorkspaceButton";
-import { EFFORT_OPTIONS } from "@/interface/home/constants";
+import { modelEffortOptions } from "@/interface/home/utils";
 import { isManualStopCommand, resolveBusyMessageActionForSubmitAction, type BusyComposerBehavior, type BusyMessageAction } from "@/interface/home/busy-message-behavior";
 import { getComposerSubmitShortcutLabel, isAppleComposerShortcutPlatform, shouldInterruptQueuedMessageKeyDown, shouldSubmitComposerKeyDown, shouldUseAlternateComposerSubmitKeyDown } from "@/interface/home/composer-keyboard";
 import type { ComposerWorkerOption, QueuedConversationMessageRecord, WorkerModelOption } from "@/interface/home/types";
@@ -95,7 +95,6 @@ class ComposerUiManager extends StateManager<{ fileDragDepth: number; mobileSett
 }
 
 const composerUiManager = new ComposerUiManager();
-const COMPOSER_EFFORT_OPTIONS = EFFORT_OPTIONS.map((effort) => ({ value: effort, label: effort }));
 
 /**
  * The permission-mode picker for the CLI the composer will launch. A mode left
@@ -627,7 +626,7 @@ function ConversationComposerInner({
               }}
               account={{ value: selectedWorkerAccountId, options: composerAccountOptions, onChange: setSelectedWorkerAccountId }}
               model={{ value: selectedModel, options: activeWorkerModelOptions, onChange: setSelectedModel }}
-              effort={{ value: selectedEffort, options: COMPOSER_EFFORT_OPTIONS, onChange: setSelectedEffort }}
+              effort={{ value: selectedEffort, options: modelEffortOptions(activeWorkerModelOptions, selectedModel).map(value => ({ value, label: value })), onChange: setSelectedEffort }}
               permissionMode={permissionModeControl}
             />
           </div>

@@ -6,7 +6,7 @@ describe("startup checks", () => {
   it.each([
     ["darwin", "/repo", "/repo/scripts/ensure-interface-build.mjs"],
     ["win32", "C:\\repo", "C:\\repo\\scripts\\ensure-interface-build.mjs"],
-  ])("never installs or refreshes agents during %s startup", (platform, root, script) => {
+  ] as const)("never installs or refreshes agents during %s startup", (platform, root, script) => {
     expect(buildStartupCommands({ root, platform })).toEqual([
       { command: process.execPath, args: [script, "--prefer-existing"] },
     ]);

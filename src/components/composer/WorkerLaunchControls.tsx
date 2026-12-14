@@ -82,14 +82,14 @@ export function WorkerLaunchControls({
         disabled={disabled}
       />
 
-      <ComposerSelect
+      {effort.options.length > 0 && <ComposerSelect
         ariaLabel={t("conversation.composer.settings.effort")}
         value={effort.value}
         options={effort.options}
         onChange={effort.onChange}
         themeMode={themeMode}
         disabled={disabled}
-      />
+      />}
 
       {permissionMode && permissionMode.options.length > 1 ? (
         <ComposerSelect

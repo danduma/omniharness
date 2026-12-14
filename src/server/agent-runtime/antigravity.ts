@@ -1,4 +1,5 @@
 import type { ClientSideConnection } from "@agentclientprotocol/sdk";
+import { splitAntigravityModel } from "@/shared/antigravity-model";
 import { getAppDataPath } from "@/server/app-root";
 import { t } from "@/lib/i18n-core";
 import { emitNamedEvent } from "@/server/events/named-events";
@@ -130,7 +131,22 @@ export function parseAntigravityModels(output: string): Array<{ value: string; l
 
   for (const line of text.split(/\r?\n/)) {
     const token = line.trim().replace(/^[-*•]\s*/, "").split(/\s+/)[0]?.replace(/[,:]$/, "");
-    add(token);
+    add(token, line.trim().split(/\t+/)[1]);
   }
   return models;
+}
+
+export function groupAntigravityModels(output: string) {
+  const grouped = new Map<string, { value: string; label: string; efforts: string[] }>();
+  for (const { value, label } of parseAntigravityModels(output)) {
+    const { model, effort } = splitAntigravityModel(value);
+    const entry = grouped.get(model) ?? {
+      value: model,
+      label: label === value ? model : label.replace(/\s*\((low|medium|high|xhigh)\)$/i, ""),
+      efforts: [],
+    };
+    if (effort) entry.efforts.push(effort);
+    grouped.set(model, entry);
+  }
+  return [...grouped.values()];
 }

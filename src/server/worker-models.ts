@@ -11,7 +11,7 @@ import {
   withManagedPath,
   type EnvLike,
 } from "@/server/agent-runtime/tool-env";
-import { ANTIGRAVITY_COMMAND, parseAntigravityModels } from "@/server/agent-runtime/antigravity";
+import { ANTIGRAVITY_COMMAND, groupAntigravityModels } from "@/server/agent-runtime/antigravity";
 
 const execFileAsync = promisify(execFile);
 
@@ -19,6 +19,7 @@ export type WorkerModelOption = {
   value: string;
   label: string;
   source?: "gateway";
+  efforts?: string[];
 };
 
 export type WorkerModelCatalog = Record<SupportedWorkerType | "gemini", WorkerModelOption[]>;
@@ -108,7 +109,8 @@ async function defaultRunCommand(command: string, args: string[], env: EnvLike =
 
   const result = await execFileAsync(executable, args, {
     env: managedEnv as NodeJS.ProcessEnv,
-    timeout: 5_000,
+    // agy fetches the signed-in account’s models over the network.
+    timeout: command === ANTIGRAVITY_COMMAND ? 30_000 : 5_000,
     maxBuffer: 8 * 1024 * 1024,
   });
 
@@ -129,6 +131,7 @@ function mergeModelOptions(base: WorkerModelOption[], discovered: WorkerModelOpt
     merged.push({
       value,
       label: normalizeLabel(value, model.label),
+      ...(model.efforts ? { efforts: model.efforts } : {}),
       ...(model.source ? { source: model.source } : {}),
     });
   }
@@ -199,6 +202,7 @@ function normalizeCachedCatalog(catalog: Partial<WorkerModelCatalog> | null | un
       return [{
         value,
         label: normalizeLabel(value, label),
+        ...(model.efforts ? { efforts: model.efforts } : {}),
       }];
     });
 
@@ -339,7 +343,7 @@ export class WorkerModelCatalogManager {
     const [codexResult, openCodeResult, antigravityResult] = await Promise.allSettled([
       this.runCommand("codex", ["debug", "models"]).then(parseCodexModels),
       this.discoverOpenCodeModels(),
-      this.runCommand(ANTIGRAVITY_COMMAND, ["models"]).then(parseAntigravityModels),
+      this.runCommand(ANTIGRAVITY_COMMAND, ["models"]).then(groupAntigravityModels),
     ]);
 
     if (codexResult.status === "fulfilled") {

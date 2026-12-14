@@ -1,5 +1,5 @@
 import { StateManager } from "@/lib/state-manager";
-import { getWorkerModelOptions, resolveDefaultWorkerModel } from "@/interface/home/utils";
+import { effortForModel, getWorkerModelOptions, resolveDefaultWorkerModel } from "@/interface/home/utils";
 import { runtimeErrorMessage } from "@/runtime-api/request";
 import type { RuntimeAPIs } from "@/runtime-api/types";
 import type { WorkerModelCatalog } from "@/shared/home-types";
@@ -40,9 +40,11 @@ export class HandoffManager extends StateManager<HandoffManagerState> {
   configure(api: RuntimeAPIs["handoffs"]) { this.api = api; }
   configureTargetModels(targetModels: Partial<WorkerModelCatalog> | undefined) { this.targetModels = targetModels; }
   private getTargetDefaults(targetWorkerType: SupportedWorkerType) {
+    const options = getWorkerModelOptions(this.targetModels, targetWorkerType);
+    const model = resolveDefaultWorkerModel(options, targetWorkerType);
     return {
-      model: resolveDefaultWorkerModel(getWorkerModelOptions(this.targetModels, targetWorkerType), targetWorkerType),
-      effort: "High",
+      model,
+      effort: effortForModel(options, model, "High"),
       accountId: "",
     };
   }
@@ -80,7 +82,13 @@ export class HandoffManager extends StateManager<HandoffManagerState> {
     this.editRevisions.accountId += 1;
     this.patch({ targetWorkerType: value, ...this.getTargetDefaults(value), handoff: null, error: null });
   }
-  setModel(value: string) { this.editRevisions.model += 1; this.patch({ model: value, handoff: null }); }
+  setModel(value: string) {
+    this.editRevisions.model += 1;
+    this.editRevisions.effort += 1;
+    const state = this.getSnapshot();
+    const options = getWorkerModelOptions(this.targetModels, state.targetWorkerType);
+    this.patch({ model: value, effort: effortForModel(options, value, state.effort), handoff: null });
+  }
   setEffort(value: string) { this.editRevisions.effort += 1; this.patch({ effort: value, handoff: null }); }
   setAccountId(value: string) { this.editRevisions.accountId += 1; this.patch({ accountId: value, handoff: null }); }
   async prepare() {
