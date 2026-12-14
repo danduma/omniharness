@@ -58,23 +58,35 @@ type ConversationSidebarSurface = "desktop" | "mobile";
  */
 const MOBILE_DRAWER_SAFE_AREA_CLASS = "pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)]";
 
+type SavedSidebarScroll = {
+  /** The server whose list the offset was measured against. */
+  runnerId: string | null;
+  scrollTop: number;
+};
+
+/**
+ * HomeApp remounts on a server switch while this manager lives on, so a saved
+ * offset remembers which server's list it belongs to. An offset from another
+ * server is meaningless against the new list.
+ */
 class ConversationSidebarScrollManager extends StateManager<{
-  scrollTopBySurface: Partial<Record<ConversationSidebarSurface, number>>;
+  scrollBySurface: Partial<Record<ConversationSidebarSurface, SavedSidebarScroll>>;
 }> {
   constructor() {
-    super({ scrollTopBySurface: {} });
+    super({ scrollBySurface: {} });
   }
 
-  getScrollTop(surface: ConversationSidebarSurface) {
-    return this.getSnapshot().scrollTopBySurface[surface];
+  getScroll(surface: ConversationSidebarSurface) {
+    return this.getSnapshot().scrollBySurface[surface];
   }
 
-  setScrollTop(surface: ConversationSidebarSurface, scrollTop: number) {
-    this.setKey("scrollTopBySurface", (current) => (
-      current[surface] === scrollTop
+  setScrollTop(surface: ConversationSidebarSurface, runnerId: string | null, scrollTop: number) {
+    this.setKey("scrollBySurface", (current) => {
+      const saved = current[surface];
+      return saved && saved.runnerId === runnerId && saved.scrollTop === scrollTop
         ? current
-        : { ...current, [surface]: scrollTop }
-    ));
+        : { ...current, [surface]: { runnerId, scrollTop } };
+    });
   }
 }
 
@@ -1269,6 +1281,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
     () => conversationSidebarHydrationManager.getSnapshot(),
   );
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const pinnedSectionRef = useRef<HTMLElement>(null);
   const scrollSettledRef = useRef(false);
   const programmaticScrollTopRef = useRef<number | null>(null);
   const handleSidebarPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
@@ -1308,7 +1321,12 @@ const ConversationSidebar = memo(function ConversationSidebar({
       return;
     }
     const saveScrollPosition = () => {
-      conversationSidebarScrollManager.setScrollTop(runnerControlsMode, viewport.scrollTop);
+      // Until the list has settled, the offset belongs to whatever the list
+      // looked like before this server's conversations arrived.
+      if (!scrollSettledRef.current) {
+        return;
+      }
+      conversationSidebarScrollManager.setScrollTop(runnerControlsMode, activeRunnerId, viewport.scrollTop);
     };
     const handleScroll = () => {
       const programmaticScrollTop = programmaticScrollTopRef.current;
@@ -1323,7 +1341,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
       saveScrollPosition();
       viewport.removeEventListener("scroll", handleScroll);
     };
-  }, [getScrollViewport, mounted, runnerControlsMode]);
+  }, [activeRunnerId, getScrollViewport, mounted, runnerControlsMode]);
 
   useLayoutEffect(() => {
     if (!mounted || scrollSettledRef.current) {
@@ -1364,16 +1382,37 @@ const ConversationSidebar = memo(function ConversationSidebar({
         cancelAnimationFrame(frame);
       };
     }
-    const savedScrollTop = conversationSidebarScrollManager.getScrollTop(runnerControlsMode);
-    if (savedScrollTop !== undefined) {
-      applyScrollTop(clampScrollTop(savedScrollTop, viewport.scrollHeight, viewport.clientHeight));
+    const saved = conversationSidebarScrollManager.getScroll(runnerControlsMode);
+    if (saved && saved.runnerId !== activeRunnerId) {
+      // A server switch: the pinned section stays the same across servers, so
+      // landing at the very top would show only pinned items. Start at this
+      // server's own projects instead, once they have loaded.
+      if (isHydratingConversations) {
+        return;
+      }
+      const localStart = conversationSidebarTab === "projects" && listItems.length > 0
+        ? pinnedSectionRef.current?.nextElementSibling ?? null
+        : null;
+      applyScrollTop(localStart instanceof HTMLElement
+        ? clampScrollTop(
+          localStart.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop,
+          viewport.scrollHeight,
+          viewport.clientHeight,
+        )
+        : 0);
+      scrollSettledRef.current = true;
+      conversationSidebarScrollManager.setScrollTop(runnerControlsMode, activeRunnerId, viewport.scrollTop);
+      return;
+    }
+    if (saved !== undefined) {
+      applyScrollTop(clampScrollTop(saved.scrollTop, viewport.scrollHeight, viewport.clientHeight));
     }
     if (runnerControlsMode !== "mobile" || !selectedRunId) {
       scrollSettledRef.current = true;
     }
     // A mobile drawer whose selected row has not rendered yet stays unsettled so
     // that centring still runs once the run streams into the list.
-  }, [getScrollViewport, mounted, runnerControlsMode, selectedRunId, sidebarContentKey]);
+  }, [activeRunnerId, conversationSidebarTab, getScrollViewport, isHydratingConversations, listItems.length, mounted, runnerControlsMode, selectedRunId, sidebarContentKey]);
 
   useEffect(() => {
     conversationSidebarHydrationManager.markMounted();
@@ -1558,6 +1597,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
 
           {hasPinnedItems ? (
             <section
+              ref={pinnedSectionRef}
               aria-label={t("conversation.sidebar.pinned")}
               className="space-y-1 border-b border-border/60 pb-2"
             >
