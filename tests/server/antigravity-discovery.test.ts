@@ -18,5 +18,5 @@ vi.mock("child_process", async (importOriginal) => ({
 
 it("allows a slow Antigravity account lookup to populate the local catalog", async () => {
   const catalog = await buildWorkerModelCatalog();
-  expect(catalog.antigravity.map(({ value }) => value)).toEqual(["gemini-4-neon-high"]);
+  expect(catalog.antigravity.map(({ value }) => value)).toEqual(["gemini-4-neon"]);
 });

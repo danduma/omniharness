@@ -1,3 +1,4 @@
+import { normalizeReasoningEffort } from "@/shared/reasoning-effort";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -48,19 +49,17 @@ const HANDOFF_EFFORTS: Record<HandoffTargetSelection["workerType"], ReadonlySet<
   codex: new Set(["none", "minimal", "low", "medium", "high", "extra high", "extra-high", "xhigh", "max", "ultra"]),
   claude: new Set(["low", "medium", "high", "extra high", "extra-high", "xhigh", "max"]),
   opencode: new Set(["low", "medium", "high", "extra high", "extra-high", "xhigh", "max", "ultra"]),
-  // Antigravity puts the thinking level in the model slug (e.g.
-  // `gemini-4-neon-xhigh`), so effort is not a separate launch setting.
-  antigravity: new Set(["medium", "high"]),
+  antigravity: new Set(["low", "medium", "high", "extra high", "extra-high", "xhigh"]),
 };
 const CLAUDE_MODEL_ALIASES = new Set(["default", "opus", "sonnet", "haiku", "fable"]);
 
-async function readCachedWorkerModels(workerType: HandoffTargetSelection["workerType"]): Promise<string[]> {
+async function readCachedWorkerModels(workerType: HandoffTargetSelection["workerType"]) {
   const cached = await db.select({ value: settings.value }).from(settings).where(eq(settings.key, "__WORKER_MODEL_CATALOG_CACHE")).get();
   if (!cached?.value) return [];
   try {
     const parsed = JSON.parse(cached.value) as { catalog?: Partial<WorkerModelCatalog> } | Partial<WorkerModelCatalog>;
     const catalog = "catalog" in parsed ? parsed.catalog : parsed;
-    return (catalog?.[workerType] ?? []).map((option) => option.value?.trim()).filter((value): value is string => Boolean(value));
+    return catalog?.[workerType] ?? [];
   } catch {
     return [];
   }
@@ -72,9 +71,16 @@ export async function validateTargetLaunchOptions(target: HandoffTargetSelection
   }
   const model = target.model?.trim();
   if (!model) return;
+  const cachedModels = await readCachedWorkerModels(target.workerType);
+  if (target.workerType === "antigravity" && target.effort) {
+    const levels = cachedModels.find(option => option.value === model)?.efforts;
+    if (levels && !levels.includes(normalizeReasoningEffort(target.effort) ?? "")) {
+      throw new HandoffCoordinatorError("handoff_target_unavailable", `Reasoning effort "${target.effort}" is not supported.`);
+    }
+  }
   const knownModels = new Set([
     ...getBuiltInWorkerModelOptions(target.workerType).map((option) => option.value),
-    ...await readCachedWorkerModels(target.workerType),
+    ...cachedModels.map(option => option.value?.trim()),
   ]);
   const knownAlias = target.workerType === "claude" && CLAUDE_MODEL_ALIASES.has(model.toLowerCase());
   const knownGatewayModel = target.workerType === "claude" && decodeClaudeGatewayModel(model) !== null;

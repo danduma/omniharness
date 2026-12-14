@@ -5,10 +5,9 @@ import { ComposerSelect } from "@/components/composer/ComposerSelect";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { EFFORT_OPTIONS } from "@/interface/home/constants";
 import { handoffManager } from "@/interface/home/HandoffManager";
 import { formatAccountOptionLabel } from "@/interface/home/account-labels";
-import { getWorkerModelOptions } from "@/interface/home/utils";
+import { getWorkerModelOptions, modelEffortOptions } from "@/interface/home/utils";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import type { AccountRecord, WorkerModelCatalog } from "@/shared/home-types";
@@ -29,7 +28,7 @@ export function CrossCliHandoffDialog({ onCompleted, workerModels, accounts, the
   const busy = state.preparing || state.launching || state.revising;
   const controlsDisabled = busy || Boolean(packet);
   const modelOptions = getWorkerModelOptions(workerModels, state.targetWorkerType);
-  const effortOptions = (state.targetWorkerType === "antigravity" ? EFFORT_OPTIONS.filter((effort) => effort === "Medium" || effort === "High") : EFFORT_OPTIONS)
+  const effortOptions = modelEffortOptions(modelOptions, state.model)
     .map((effort) => ({ value: effort, label: effort }));
   const accountOptions = [
     { value: "", label: t("conversation.composer.account.auto") },
@@ -68,10 +67,10 @@ export function CrossCliHandoffDialog({ onCompleted, workerModels, accounts, the
               <Label>{t("handoff.dialog.model")}</Label>
               <ComposerModelPicker value={state.model} options={modelOptions} onChange={(value) => handoffManager.setModel(value)} themeMode={themeMode} disabled={controlsDisabled} fullWidth className={controlClassName} />
             </div>
-            <div className="grid gap-1.5">
+            {effortOptions.length > 0 && <div className="grid gap-1.5">
               <Label>{t("handoff.dialog.effort")}</Label>
               <ComposerSelect value={state.effort} options={effortOptions} onChange={(value) => handoffManager.setEffort(value)} themeMode={themeMode} ariaLabel={t("handoff.dialog.effort")} disabled={controlsDisabled} fullWidth className={controlClassName} />
-            </div>
+            </div>}
           </div>
           {packet ? (
             <div data-handoff-packet-preview="true" className="hidden rounded-lg border bg-muted/25 p-4 sm:block">

@@ -4,6 +4,8 @@ import {
   resolveComposerLaunchSelection,
 } from "@/interface/home/composer-launch-selection";
 
+import { effortForModel, modelEffortOptions } from "@/interface/home/utils";
+
 const CLAUDE_MODELS = ["claude-opus-5", "claude-fable-5-1", "claude-sonnet-5"];
 
 function resolve(overrides: Partial<Parameters<typeof resolveComposerLaunchSelection>[0]> = {}) {
@@ -20,6 +22,18 @@ function resolve(overrides: Partial<Parameters<typeof resolveComposerLaunchSelec
 }
 
 describe("composer launch selection", () => {
+  it("only offers reported levels and sends Antigravity model and effort separately", () => {
+    const options = [
+      { value: "gemini-4-neon", label: "Neon", efforts: ["xhigh", "low", "high"] },
+      { value: "gemini-pro-orchestrator", label: "Orchestrator", efforts: [] },
+    ];
+    expect(modelEffortOptions(options, "gemini-4-neon")).toEqual(["Low", "High", "Extra High"]);
+    expect(effortForModel(options, "gemini-4-neon", "Max")).toBe("High");
+    expect(effortForModel(options, "gemini-pro-orchestrator", "High")).toBe("");
+    expect(resolve({ selectedCliAgent: "antigravity", selectedModel: "gemini-4-neon", selectedEffort: "Extra High" }))
+      .toMatchObject({ model: "gemini-4-neon", effort: "xhigh" });
+  });
+
   it("carries the model the composer is showing", () => {
     expect(resolve()).toMatchObject({
       workerType: "claude",

@@ -57,11 +57,13 @@ import {
   resolveComposerModelAfterWorkerChange,
   resolveRepoName,
   resolveSelectedWorkerModel,
+  effortForModel,
   shouldClearMissingSelectedRunFromAuthoritativeSnapshot,
   buildInlineError,
   stripRunFailurePrefix,
   type CreatedConversationSnapshot,
 } from "./utils";
+import { splitAntigravityModel } from "@/shared/antigravity-model";
 import { useAppErrors } from "./useAppErrors";
 import { useHomeLifecycle } from "./useHomeLifecycle";
 import { shallowEqualRecord, useManagerSelector, useManagerSnapshot } from "@/lib/use-manager-snapshot";
@@ -685,6 +687,11 @@ export function HomeApp({
     [activeWorkerModelOptions],
   );
 
+  const legacyAgy = vm.activeWorkerModelType === "antigravity" ? splitAntigravityModel(selectedModel) : null;
+  const composerEffort = legacyAgy
+    ? effortForModel(activeWorkerModelOptions, legacyAgy.model, legacyAgy.effort ?? selectedEffort)
+    : selectedEffort;
+
   // Mutations
   const mutations = useHomeMutations({
     state,
@@ -693,7 +700,7 @@ export function HomeApp({
     selectedCliAgent,
     selectedWorkerAccountId: effectiveSelectedWorkerAccountId,
     selectedModel,
-    selectedEffort,
+    selectedEffort: composerEffort,
     selectedPermissionMode,
     autoSelectedWorkerType,
     activeAllowedWorkerTypes,
@@ -881,6 +888,9 @@ export function HomeApp({
     const resolved = resolveSelectedWorkerModel(vm.activeWorkerModelType, selectedModel);
     if (activeWorkerModelOptions.some((o) => o.value === resolved)) {
       if (resolved !== selectedModel) {
+        if (vm.activeWorkerModelType === "antigravity") {
+          homeUiStateManager.setComposerSelectionField("effort", composerEffort, { userEdited: false });
+        }
         homeUiStateManager.setComposerSelectionField("model", resolved, { userEdited: false });
       }
       return;
@@ -888,7 +898,7 @@ export function HomeApp({
     // Discovery may be a fallback list or an in-progress refresh. Even a
     // complete catalog is evidence that the saved choice is unavailable, not
     // permission to silently replace it with the first unrelated model.
-  }, [activeWorkerModelOptions, vm.activeWorkerModelType, selectedModel]);
+  }, [activeWorkerModelOptions, vm.activeWorkerModelType, selectedModel, composerEffort]);
 
   const composerModelOptions = useMemo(() => {
     if (vm.activeWorkerModelType === "antigravity" && activeWorkerModelOptions.length === 0) {
@@ -1313,7 +1323,7 @@ export function HomeApp({
       selectedModel={selectedModel}
       setSelectedModel={setSelectedModel}
       activeWorkerModelOptions={composerModelOptions}
-      selectedEffort={selectedEffort}
+      selectedEffort={composerEffort}
       setSelectedEffort={setSelectedEffort}
       permissionModeWorkerType={effectiveComposerWorkerType ?? null}
       selectedPermissionMode={selectedPermissionMode}

@@ -95,6 +95,7 @@ import {
 import type { ResolvedAccountCredentials } from "@/server/accounts/account-resolver";
 import { t } from "@/lib/i18n-core";
 import { selectOpenCodeModel } from "./opencode-model";
+import { splitAntigravityModel } from "@/shared/antigravity-model";
 import { ANTIGRAVITY_COMMAND, buildAntigravityArgs, readAntigravityModel, selectAntigravityModel } from "./antigravity";
 import { bridgeOpenCodeCredentials } from "./opencode-credentials";
 
@@ -1574,7 +1575,8 @@ export class AgentRuntimeManager {
     }
 
     const requestedModel = input.model?.trim() || null;
-    const requestedEffort = normalizeReasoningEffort(input.effort);
+    const agySelection = type === "antigravity" && requestedModel ? splitAntigravityModel(requestedModel) : null;
+    const requestedEffort = agySelection?.effort ?? normalizeReasoningEffort(input.effort);
     const configuredAgent = this.options.config?.agents?.[type];
     const baseEnv = this.getRuntimeEnv();
     const skillRoots = [
@@ -1836,7 +1838,11 @@ export class AgentRuntimeManager {
         connection,
         sessionId,
         workerId: name,
-        requestedModel,
+        // Legacy saved ids already include the level. ACP accepts the CLI id
+        // and returns the base model and thought_level for verification.
+        requestedModel: agySelection && requestedEffort && !requestedModel.startsWith("gemini-pro-orchestrator")
+          ? `${agySelection.model}-${requestedEffort}`
+          : requestedModel,
         configOptions: sessionConfigOptions,
       });
     }
@@ -1991,7 +1997,8 @@ export class AgentRuntimeManager {
       }
     }
 
-    const effortConfig = findSessionConfigOption(sessionConfigOptions, "effort")
+    const effortConfig = (type === "antigravity" ? findSessionConfigOption(sessionConfigOptions, "thought_level") : null)
+      ?? findSessionConfigOption(sessionConfigOptions, "effort")
       ?? findSessionConfigOption(sessionConfigOptions, "reasoning_effort");
     const effortConfigId = asNonEmptyString(effortConfig?.id);
     let effectiveEffort = effortConfigId

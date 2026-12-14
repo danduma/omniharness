@@ -4,6 +4,7 @@ import { conversationMainManager } from "@/components/component-state-managers";
 import { getRunLatestUnreadTimestamp } from "@/lib/conversation-state";
 import type { AgentSnapshot, ComposerWorkerOption, MessageRecord, RunRecord, WorkerModelCatalog, WorkerType } from "./types";
 import { homeUiStateManager, readLastUsedWorkerModel } from "./HomeUiStateManager";
+import { splitAntigravityModel } from "@/shared/antigravity-model";
 import { getDefaultComposerEffort, getWorkerModelOptions, parseWorkerType, resolveComposerEffortLabel, resolveComposerModelAfterWorkerChange, resolveComposerModelValue, resolveDefaultWorkerModel } from "./utils";
 import { useRuntimeAPIs } from "@/runtime-api/provider";
 
@@ -167,11 +168,13 @@ export function resolveRunComposerSelection(args: {
   // and the send was rightly refused.
   const worker: ComposerWorkerOption = preferredWorker ?? "auto";
   const modelWorker = preferredWorker ?? args.activeAllowedWorkerTypes[0] ?? "codex";
+  const savedModel = args.run.preferredWorkerModel?.trim();
+  const agy = modelWorker === "antigravity" && savedModel ? splitAntigravityModel(savedModel) : null;
   return {
     worker,
-    model: resolveComposerModelValue(args.run.preferredWorkerModel)
+    model: agy?.model ?? resolveComposerModelValue(savedModel)
       ?? resolveDefaultWorkerModel(getWorkerModelOptions(undefined, modelWorker), modelWorker),
-    effort: resolveComposerEffortLabel(args.run.preferredWorkerEffort) ?? getDefaultComposerEffort(modelWorker),
+    effort: resolveComposerEffortLabel(agy?.effort ?? args.run.preferredWorkerEffort) ?? getDefaultComposerEffort(modelWorker),
     accountId: args.run.preferredWorkerAccountId?.trim() || "auto",
     permissionMode: args.run.preferredWorkerPermissionMode?.trim() || "",
   };

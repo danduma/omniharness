@@ -11,7 +11,7 @@ import {
   withManagedPath,
   type EnvLike,
 } from "@/server/agent-runtime/tool-env";
-import { ANTIGRAVITY_COMMAND, parseAntigravityModels } from "@/server/agent-runtime/antigravity";
+import { ANTIGRAVITY_COMMAND, groupAntigravityModels } from "@/server/agent-runtime/antigravity";
 
 const execFileAsync = promisify(execFile);
 
@@ -19,6 +19,7 @@ export type WorkerModelOption = {
   value: string;
   label: string;
   source?: "gateway";
+  efforts?: string[];
 };
 
 export type WorkerModelCatalog = Record<SupportedWorkerType | "gemini", WorkerModelOption[]>;
@@ -130,6 +131,7 @@ function mergeModelOptions(base: WorkerModelOption[], discovered: WorkerModelOpt
     merged.push({
       value,
       label: normalizeLabel(value, model.label),
+      ...(model.efforts ? { efforts: model.efforts } : {}),
       ...(model.source ? { source: model.source } : {}),
     });
   }
@@ -200,6 +202,7 @@ function normalizeCachedCatalog(catalog: Partial<WorkerModelCatalog> | null | un
       return [{
         value,
         label: normalizeLabel(value, label),
+        ...(model.efforts ? { efforts: model.efforts } : {}),
       }];
     });
 
@@ -340,7 +343,7 @@ export class WorkerModelCatalogManager {
     const [codexResult, openCodeResult, antigravityResult] = await Promise.allSettled([
       this.runCommand("codex", ["debug", "models"]).then(parseCodexModels),
       this.discoverOpenCodeModels(),
-      this.runCommand(ANTIGRAVITY_COMMAND, ["models"]).then(parseAntigravityModels),
+      this.runCommand(ANTIGRAVITY_COMMAND, ["models"]).then(groupAntigravityModels),
     ]);
 
     if (codexResult.status === "fulfilled") {

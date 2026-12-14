@@ -18,6 +18,17 @@ function createRun(overrides: Partial<RunRecord> = {}): RunRecord {
 }
 
 describe("resolveRunComposerSelection", () => {
+  it("restores the actual thinking level from older combined Antigravity ids", () => {
+    expect(resolveRunComposerSelection({
+      run: createRun({
+        preferredWorkerType: "antigravity",
+        preferredWorkerModel: "gemini-4-neon-xhigh",
+        preferredWorkerEffort: "high",
+      }),
+      activeAllowedWorkerTypes: ["antigravity"],
+    })).toMatchObject({ model: "gemini-4-neon", effort: "Extra High" });
+  });
+
   it("restores the account saved on a reopened conversation", () => {
     const selection = resolveRunComposerSelection({
       run: createRun({

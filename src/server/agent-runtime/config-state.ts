@@ -68,15 +68,16 @@ export function applyProviderConfigOptions(
     }
   }
 
+  const effortIds = record.type === "antigravity" ? ["thought_level"] : ["effort", "reasoning_effort"];
   const effortOptionPresent = options.some((option) => {
     const id = stringValue(recordOption(option)?.id)?.toLowerCase();
-    return id === "effort" || id === "reasoning_effort";
+    return effortIds.includes(id ?? "");
   });
   if (effortOptionPresent && (!operation || operation.setting === "effort")) {
     const operationOwnsEffort = operationOwnsSetting(record, operation, "effort");
     if (operationOwnsEffort === false) return;
     const requestedEffort = record.pendingEffort ?? record.requestedEffort;
-    const effort = normalizeReasoningEffort(providerConfigValue(options, ["effort", "reasoning_effort"]));
+    const effort = normalizeReasoningEffort(providerConfigValue(options, effortIds));
     record.effectiveEffort = effort;
     const confirmed = Boolean(requestedEffort && effort === requestedEffort);
     if (record.pendingEffort && operationOwnsEffort === null && !confirmed) {

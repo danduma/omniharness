@@ -77,7 +77,7 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-async function runWorker(options: { mode: string; model?: string }) {
+async function runWorker(options: { mode: string; model?: string; effort?: string }) {
   const directory = mkdtempSync(join(tmpdir(), "omni-antigravity-"));
   directories.push(directory);
   const executable = join(directory, "provider.mjs");
@@ -99,6 +99,7 @@ async function runWorker(options: { mode: string; model?: string }) {
       name: "agy-worker",
       cwd: directory,
       mode: options.mode,
+      effort: options.effort,
       ...(options.model ? { model: options.model } : {}),
     });
     if (options.mode === "full-access") {
@@ -163,6 +164,14 @@ describe("Antigravity worker type", () => {
     const permissionReply = result.frames.find((frame) => frame.id === "perm-1" && !frame.method);
     expect(permissionReply?.result?.outcome).toMatchObject({ outcome: "selected", optionId: "allow" });
     expect(result.events).toContainEqual(expect.objectContaining({ kind: "worker.model_pinned", selectedModel: requestedModel }));
+  });
+
+  it("changes only the thinking level on an already selected model before prompting", async () => {
+    const result = await runWorker({ mode: "full-access", model: "gemini-4-neon", effort: "Low" });
+    const change = result.frames.findIndex(frame => frame.method === "session/set_config_option");
+    expect(result.frames[change].params).toMatchObject({ configId: "agy_model", value: "gemini-4-neon-low" });
+    expect(result.frames.findIndex(frame => frame.method === "session/prompt")).toBeGreaterThan(change);
+    expect(result.status).toMatchObject({ effectiveModel: "gemini-4-neon", effectiveEffort: "low" });
   });
 
   it("starts in manual mode without sending session/set_mode or switching models", async () => {
