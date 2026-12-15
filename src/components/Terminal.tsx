@@ -3,6 +3,7 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { ALargeSmall, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, LoaderCircle, Menu } from "lucide-react";
 import { incomingAgentCommunication, parsePeerMessageEnvelope } from "@/lib/agent-communication";
+import { dropResolvedAuthFailureEntries } from "@/lib/resolved-auth-failure-entries";
 import { AgentCommunicationCard } from "@/components/terminal/AgentCommunicationCard";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { ProjectFileContextMenu } from "@/components/ProjectFileContextMenu";
@@ -2759,7 +2760,7 @@ export function Terminal({
     // through to the agent activity builder as plain messages.
     const usingUnifiedStream = Array.isArray(entries) && entries.length > 0;
     const visibleEntries = usingUnifiedStream
-      ? (entries ?? []).filter((entry) => shouldRenderUnifiedStreamEntry(entry, suppressAcceptedPlanRows))
+      ? dropResolvedAuthFailureEntries((entries ?? []).filter((entry) => shouldRenderUnifiedStreamEntry(entry, suppressAcceptedPlanRows)))
       : undefined;
     const bridgeEntries = usingUnifiedStream
       ? (visibleEntries ?? [])
