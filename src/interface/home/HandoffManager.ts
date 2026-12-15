@@ -26,10 +26,13 @@ type HandoffManagerState = {
   revising: boolean;
   editObjective: string;
   editRemaining: string;
+  editorTab: HandoffEditorTab;
   error: string | null;
 };
 
-const INITIAL: HandoffManagerState = { request: null, targetWorkerType: "claude", model: "", effort: "", accountId: "", handoff: null, preparing: false, launching: false, revising: false, editObjective: "", editRemaining: "", error: null };
+export type HandoffEditorTab = "objective" | "remaining";
+
+const INITIAL: HandoffManagerState = { request: null, targetWorkerType: "claude", model: "", effort: "", accountId: "", handoff: null, preparing: false, launching: false, revising: false, editObjective: "", editRemaining: "", editorTab: "objective", error: null };
 
 export class HandoffManager extends StateManager<HandoffManagerState> {
   private api: RuntimeAPIs["handoffs"] | null = null;
@@ -111,6 +114,7 @@ export class HandoffManager extends StateManager<HandoffManagerState> {
     }
   }
   setEditObjective(value: string) { this.editRevisions.editObjective += 1; this.setKey("editObjective", value); }
+  setEditorTab(tab: HandoffEditorTab) { this.setKey("editorTab", tab); }
   setEditRemaining(value: string) { this.editRevisions.editRemaining += 1; this.setKey("editRemaining", value); }
   async saveRevision() {
     const state = this.getSnapshot();
