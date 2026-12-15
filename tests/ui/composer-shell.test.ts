@@ -22,6 +22,7 @@ const pageSource = [
   "src/components/home/WorkersSidebar.tsx",
   "src/components/WorkerCard.tsx",
 ].map((relativePath) => fs.readFileSync(path.resolve(process.cwd(), relativePath), "utf8")).join("\n");
+const workerTypesSource = fs.readFileSync(path.resolve(process.cwd(), "src/shared/worker-types.ts"), "utf8");
 const mobileComposerSettingsPath = path.resolve(process.cwd(), "src/components/composer/MobileComposerSettings.tsx");
 const mobileComposerSettingsSource = fs.existsSync(mobileComposerSettingsPath)
   ? fs.readFileSync(mobileComposerSettingsPath, "utf8")
@@ -60,11 +61,12 @@ test("composer uses a filled textarea shell with inline cli agent, model, and ef
   expect(composerModelPickerSource).toContain("<select");
   expect(composerModelPickerSource).toContain('aria-label={t("conversation.composer.workerModelAria")}');
   expect(composerModelPickerSource).toContain("selectedLabel");
-  expect(pageSource).toContain("const WORKER_OPTIONS: Array<{ value: WorkerType; label: string }> = [");
+  expect(pageSource).toContain("const WORKER_OPTIONS: Array<{ value: WorkerType; label: string }> = DEFAULT_WORKER_TYPES.map((value) => ({");
+  expect(pageSource).toContain("value, label: WORKER_TYPE_LABELS[value],");
   expect(pageSource).toContain('const COMPOSER_WORKER_OPTIONS: Array<{ value: ComposerWorkerOption; label: string }> = [');
   expect(pageSource).toContain('{ value: "auto", label: "Auto" }');
-  expect(pageSource).toContain('{ value: "codex", label: "Codex" }');
-  expect(pageSource).toContain('{ value: "claude", label: "Claude Code" }');
+  expect(workerTypesSource).toContain('codex: "Codex",');
+  expect(workerTypesSource).toContain('claude: "Claude Code",');
   expect(pageSource).toContain("const FALLBACK_WORKER_MODEL_OPTIONS: WorkerModelCatalog = {");
   expect(pageSource).toContain('workerModels?: Partial<WorkerModelCatalog>');
   expect(pageSource).toContain('const EFFORT_OPTIONS = ["Low", "Medium", "High", "Extra High", "Max"]');
@@ -143,7 +145,7 @@ test("composer never sends an account that belongs to a different worker type", 
 });
 
 test("direct mode requires an explicit cli agent and tightens dropdown alignment", () => {
-  expect(pageSource).toContain("return WORKER_OPTIONS.filter((option) => allowedSet.has(option.value));");
+  expect(pageSource).toContain("const options = WORKER_OPTIONS.filter((option) => allowedSet.has(option.value));");
   expect(pageSource).toContain('const current = args.selectedCliAgent === "auto" ? fallbackWorker : args.selectedCliAgent;');
   // The worker the composer is coerced onto owns the model picker, or a new
   // session comes up as "Codex · claude-opus-5 (unavailable)".
