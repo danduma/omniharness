@@ -960,5 +960,13 @@
   "conversation.agentCommunication.failed": "Message to {peer} failed",
   "conversation.agentCommunication.received": "Received from {peer}",
   "conversation.agentCommunication.unknownAgent": "Unknown agent",
-  "conversation.agentCommunication.details": "Technical details"
+  "conversation.agentCommunication.details": "Technical details",
+  "settings.agents.claudeAuth.linkHelp": "If the sign-in page opens without a way back, copy the link and open it in your browser instead. Copy the code Claude shows, then come back here and paste it below.",
+  "settings.agents.claudeAuth.openLink": "Open sign-in page",
+  "settings.agents.claudeAuth.copyLink": "Copy link",
+  "settings.agents.claudeAuth.linkCopied": "Link copied",
+  "settings.agents.claudeAuth.codeLabel": "Code from Claude",
+  "settings.agents.claudeAuth.codePlaceholder": "Paste the code here",
+  "settings.agents.claudeAuth.pasteCode": "Paste from clipboard",
+  "settings.agents.claudeAuth.submitCode": "Submit code"
 }

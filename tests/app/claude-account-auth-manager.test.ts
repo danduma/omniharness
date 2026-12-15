@@ -271,4 +271,44 @@ describe("ClaudeAccountAuthManager", () => {
     expect(accounts.remove).toHaveBeenCalledWith({ accountId: "account-a" });
     expect(manager.getSnapshot().removeAccountId).toBeNull();
   });
+
+  it("types a pasted code into the sign-in terminal, then presses Enter", async () => {
+    const manager = new ClaudeAccountAuthManager(api(), async () => undefined);
+    manager.configureScope("runner-a");
+    await manager.begin();
+    manager.setSignInUrl("terminal-account-a", "https://claude.ai/oauth/authorize?code=true");
+    manager.setSignInUrl("terminal-other", "https://example.com/oauth/authorize?stale=1");
+    manager.setCodeDraft("  abc#def  ");
+    const send = vi.fn().mockResolvedValue({});
+
+    await expect(manager.submitCode(send)).resolves.toBe(true);
+
+    expect(send.mock.calls).toEqual([
+      ["terminal-account-a", "abc#def"],
+      ["terminal-account-a", "\r"],
+    ]);
+    expect(manager.getSnapshot()).toMatchObject({
+      signInUrl: "https://claude.ai/oauth/authorize?code=true",
+      codeDraft: "",
+      codeSubmitting: false,
+    });
+  });
+
+  it("forgets the sign-in link when a retry attaches a new terminal", async () => {
+    const accounts = api({
+      actOnAuthOperation: vi.fn().mockResolvedValue({
+        ...operation("account-a"),
+        operation: { ...operation("account-a").operation, terminal: { id: "terminal-retry" } },
+      }),
+    });
+    const manager = new ClaudeAccountAuthManager(accounts, async () => undefined);
+    manager.configureScope("runner-a");
+    await manager.begin();
+    manager.setSignInUrl("terminal-account-a", "https://claude.ai/oauth/authorize?code=true");
+    manager.setCodeDraft("half-typed");
+
+    await manager.retry();
+
+    expect(manager.getSnapshot()).toMatchObject({ terminalId: "terminal-retry", signInUrl: null, codeDraft: "" });
+  });
 });

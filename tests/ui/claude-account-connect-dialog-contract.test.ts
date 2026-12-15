@@ -26,6 +26,10 @@ describe("Claude account connect UI", () => {
       "settings.agents.claudeAuth.cancelSignIn",
       "settings.agents.claudeAuth.purgeTitle",
       "settings.agents.claudeAuth.terminalExited",
+      "settings.agents.claudeAuth.openLink",
+      "settings.agents.claudeAuth.copyLink",
+      "settings.agents.claudeAuth.codeLabel",
+      "settings.agents.claudeAuth.submitCode",
     ]) {
       expect(messages[key], key).toBeTruthy();
     }

@@ -960,5 +960,13 @@
   "conversation.agentCommunication.failed": "Nachricht an {peer} fehlgeschlagen",
   "conversation.agentCommunication.received": "Von {peer} empfangen",
   "conversation.agentCommunication.unknownAgent": "Unbekannter Agent",
-  "conversation.agentCommunication.details": "Technische Details"
+  "conversation.agentCommunication.details": "Technische Details",
+  "settings.agents.claudeAuth.linkHelp": "Wenn sich die Anmeldeseite ohne Zurück-Option öffnet, kopiere den Link und öffne ihn stattdessen in deinem Browser. Kopiere den Code, den Claude anzeigt, und füge ihn dann hier unten ein.",
+  "settings.agents.claudeAuth.openLink": "Anmeldeseite öffnen",
+  "settings.agents.claudeAuth.copyLink": "Link kopieren",
+  "settings.agents.claudeAuth.linkCopied": "Link kopiert",
+  "settings.agents.claudeAuth.codeLabel": "Code von Claude",
+  "settings.agents.claudeAuth.codePlaceholder": "Code hier einfügen",
+  "settings.agents.claudeAuth.pasteCode": "Aus Zwischenablage einfügen",
+  "settings.agents.claudeAuth.submitCode": "Code senden"
 }

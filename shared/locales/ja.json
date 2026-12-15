@@ -960,5 +960,13 @@
   "conversation.agentCommunication.failed": "{peer} への送信に失敗しました",
   "conversation.agentCommunication.received": "{peer} から受信",
   "conversation.agentCommunication.unknownAgent": "不明なエージェント",
-  "conversation.agentCommunication.details": "技術的な詳細"
+  "conversation.agentCommunication.details": "技術的な詳細",
+  "settings.agents.claudeAuth.linkHelp": "サインインページが戻れない状態で開いた場合は、リンクをコピーしてブラウザで開いてください。Claude に表示されたコードをコピーし、ここに戻って下に貼り付けます。",
+  "settings.agents.claudeAuth.openLink": "サインインページを開く",
+  "settings.agents.claudeAuth.copyLink": "リンクをコピー",
+  "settings.agents.claudeAuth.linkCopied": "リンクをコピーしました",
+  "settings.agents.claudeAuth.codeLabel": "Claude のコード",
+  "settings.agents.claudeAuth.codePlaceholder": "ここにコードを貼り付け",
+  "settings.agents.claudeAuth.pasteCode": "クリップボードから貼り付け",
+  "settings.agents.claudeAuth.submitCode": "コードを送信"
 }

@@ -46,6 +46,12 @@ export type ClaudeAccountAuthState = {
   operationId: string | null;
   phase: ClaudeAccountAuthPhase;
   terminalId: string | null;
+  /** Latest sign-in URL the CLI printed in the terminal, for the open/copy shortcuts. */
+  signInUrl: string | null;
+  /** Code pasted into the dialog's own field, sent to the terminal on submit. */
+  codeDraft: string;
+  codeSubmitting: boolean;
+  linkCopied: boolean;
   error: unknown;
   operationError: AccountAuthOperation["error"];
   pending: boolean;
@@ -65,6 +71,10 @@ const INITIAL_STATE: ClaudeAccountAuthState = {
   operationId: null,
   phase: "idle",
   terminalId: null,
+  signInUrl: null,
+  codeDraft: "",
+  codeSubmitting: false,
+  linkCopied: false,
   error: null,
   operationError: null,
   pending: false,
@@ -120,6 +130,55 @@ export class ClaudeAccountAuthManager extends StateManager<ClaudeAccountAuthStat
 
   setOpen(open: boolean) {
     this.setKey("open", open);
+  }
+
+  setSignInUrl(terminalId: string, url: string) {
+    const state = this.getSnapshot();
+    if (state.terminalId !== terminalId || state.signInUrl === url) return;
+    this.patch({ signInUrl: url, linkCopied: false });
+  }
+
+  async copySignInUrl(write: (text: string) => Promise<void>) {
+    const url = this.getSnapshot().signInUrl;
+    if (!url) return false;
+    try {
+      await write(url);
+      if (this.getSnapshot().signInUrl === url) this.setKey("linkCopied", true);
+      return true;
+    } catch (error) {
+      this.setKey("error", error);
+      return false;
+    }
+  }
+
+  setCodeDraft(code: string) {
+    this.setKey("codeDraft", code);
+  }
+
+  /**
+   * Types the pasted code into the CLI prompt. The code and the Enter key go as
+   * two writes: Ink treats a single chunk ending in "\r" as pasted text rather
+   * than a submit.
+   */
+  async submitCode(send: (terminalId: string, data: string) => Promise<unknown>) {
+    const { terminalId, codeDraft, codeSubmitting } = this.getSnapshot();
+    const code = codeDraft.trim();
+    if (!terminalId || !code || codeSubmitting) return false;
+    this.patch({ codeSubmitting: true, error: null });
+    try {
+      await send(terminalId, code);
+      await this.wait(150);
+      await send(terminalId, "\r");
+      if (this.getSnapshot().terminalId === terminalId) {
+        this.patch({ codeSubmitting: false, codeDraft: "" });
+      }
+      return true;
+    } catch (error) {
+      if (this.getSnapshot().terminalId === terminalId) {
+        this.patch({ codeSubmitting: false, error });
+      }
+      return false;
+    }
   }
 
   async begin() {
@@ -272,12 +331,15 @@ export class ClaudeAccountAuthManager extends StateManager<ClaudeAccountAuthStat
       const response = parseResponse(await request());
       if (!this.isCurrent(token)) return false;
       const operation = response.operation ?? null;
+      const terminalId = operation?.terminal?.id ?? null;
+      const terminalChanged = terminalId !== this.getSnapshot().terminalId;
       this.patch({
+        ...(terminalChanged ? { signInUrl: null, codeDraft: "", codeSubmitting: false, linkCopied: false } : {}),
         open: optimistic.open ?? this.getSnapshot().open,
         accountId: response.account?.id ?? operation?.accountId ?? optimistic.accountId ?? this.getSnapshot().accountId,
         operationId: operation?.id ?? null,
         phase: operation?.phase ?? this.phaseFromAccountStatus(response.account?.status),
-        terminalId: operation?.terminal?.id ?? null,
+        terminalId,
         operationError: operation?.error ?? null,
         error: null,
         pending: false,

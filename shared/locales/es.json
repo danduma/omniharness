@@ -960,5 +960,13 @@
   "conversation.agentCommunication.failed": "Error al enviar el mensaje a {peer}",
   "conversation.agentCommunication.received": "Recibido de {peer}",
   "conversation.agentCommunication.unknownAgent": "Agente desconocido",
-  "conversation.agentCommunication.details": "Detalles técnicos"
+  "conversation.agentCommunication.details": "Detalles técnicos",
+  "settings.agents.claudeAuth.linkHelp": "Si la página de inicio de sesión se abre sin forma de volver, copia el enlace y ábrelo en tu navegador. Copia el código que muestra Claude, vuelve aquí y pégalo abajo.",
+  "settings.agents.claudeAuth.openLink": "Abrir página de inicio de sesión",
+  "settings.agents.claudeAuth.copyLink": "Copiar enlace",
+  "settings.agents.claudeAuth.linkCopied": "Enlace copiado",
+  "settings.agents.claudeAuth.codeLabel": "Código de Claude",
+  "settings.agents.claudeAuth.codePlaceholder": "Pega el código aquí",
+  "settings.agents.claudeAuth.pasteCode": "Pegar desde el portapapeles",
+  "settings.agents.claudeAuth.submitCode": "Enviar código"
 }

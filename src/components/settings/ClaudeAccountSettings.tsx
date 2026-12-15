@@ -1,10 +1,12 @@
 "use client";
 
 import { lazy, Suspense, useCallback, type ReactNode } from "react";
-import { CheckCircle2, LogIn, LogOut, RefreshCw, Plus, Trash2 } from "lucide-react";
+import { Check, CheckCircle2, ClipboardPaste, Copy, ExternalLink, LogIn, LogOut, RefreshCw, Plus, Trash2 } from "lucide-react";
 import type { AccountRecord } from "@/interface/home/types";
 import type { ClaudeAccountAuthManager } from "@/interface/home/ClaudeAccountAuthManager";
 import { useManagerSnapshot } from "@/lib/use-manager-snapshot";
+import { useRuntimeAPIs } from "@/runtime-api/provider";
+import { openSignInPopup } from "@/lib/open-sign-in-popup";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { buildInlineError } from "@/interface/home/utils";
 import { cn } from "@/lib/utils";
@@ -61,6 +63,8 @@ export function ClaudeAccountSettings({
   const purgeAccount = isolatedAccounts.find((account) => account.id === state.purgeAccountId) ?? null;
   const removeAccount = isolatedAccounts.find((account) => account.id === state.removeAccountId) ?? null;
   const active = state.phase === "authenticating" || state.phase === "verifying";
+  const runtimeApis = useRuntimeAPIs();
+  const canReadClipboard = typeof navigator !== "undefined" && typeof navigator.clipboard?.readText === "function";
 
   const refreshAccounts = useCallback(async () => {
     await onRefreshAccounts();
@@ -68,6 +72,28 @@ export function ClaudeAccountSettings({
   const handleTerminalExit = useCallback(() => {
     void manager.refreshAfterTerminalExit().then(refreshAccounts);
   }, [manager, refreshAccounts]);
+  const terminalId = state.terminalId;
+  const handleSignInUrl = useCallback((url: string) => {
+    if (terminalId) manager.setSignInUrl(terminalId, url);
+  }, [manager, terminalId]);
+  const openSignInUrl = useCallback(() => {
+    const url = manager.getSnapshot().signInUrl;
+    if (!url) return;
+    if (runtimeApis.native?.openExternal) {
+      void runtimeApis.native.openExternal({ url });
+    } else {
+      openSignInPopup(url);
+    }
+  }, [manager, runtimeApis.native]);
+  const copySignInUrl = useCallback(() => {
+    void manager.copySignInUrl((text) => navigator.clipboard.writeText(text));
+  }, [manager]);
+  const pasteCodeFromClipboard = useCallback(() => {
+    void navigator.clipboard.readText().then((text) => manager.setCodeDraft(text.trim())).catch(() => undefined);
+  }, [manager]);
+  const submitCode = useCallback(() => {
+    void manager.submitCode((id, data) => runtimeApis.terminals.input({ terminalId: id, body: { data } }));
+  }, [manager, runtimeApis.terminals]);
   const runAndRefresh = useCallback(async (action: () => Promise<boolean>) => {
     const completed = await action();
     if (completed) await refreshAccounts();
@@ -161,7 +187,7 @@ export function ClaudeAccountSettings({
       ) : null}
 
       <Dialog open={state.open} onOpenChange={(open) => manager.setOpen(open)}>
-        <DialogContent className="flex max-h-[min(760px,calc(100dvh-2rem))] flex-col overflow-y-auto sm:max-w-2xl max-md:top-[var(--omni-viewport-offset-top,0px)] max-md:h-[var(--omni-viewport-height,100dvh)] max-md:max-h-none max-md:max-w-none max-md:translate-y-0 max-md:rounded-none max-md:pt-[max(1.25rem,env(safe-area-inset-top))] max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <DialogContent className="flex max-h-[min(760px,calc(100dvh-2rem))] flex-col overflow-y-auto sm:max-w-2xl max-md:[&>[data-slot=dialog-close]]:top-[calc(env(safe-area-inset-top)+0.5rem)] max-md:top-[var(--omni-viewport-offset-top,0px)] max-md:h-[var(--omni-viewport-height,100dvh)] max-md:max-h-none max-md:max-w-none max-md:translate-y-0 max-md:rounded-none max-md:pt-[max(1.25rem,env(safe-area-inset-top))] max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <DialogHeader>
             <DialogTitle>{t("settings.agents.claudeAuth.title")}</DialogTitle>
             <DialogDescription>{t("settings.agents.claudeAuth.description")}</DialogDescription>
@@ -222,8 +248,59 @@ export function ClaudeAccountSettings({
               {state.terminalId ? (
                 <div className="h-[min(360px,45dvh)] overflow-hidden rounded-lg border border-border/60 bg-black p-1">
                   <Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-white/60">{t("settings.agents.claudeAuth.loadingTerminal")}</div>}>
-                    <ManagedTerminalViewport terminalId={state.terminalId} className="h-full" onExit={handleTerminalExit} />
+                    <ManagedTerminalViewport terminalId={state.terminalId} className="h-full" onExit={handleTerminalExit} onSignInUrl={handleSignInUrl} />
                   </Suspense>
+                </div>
+              ) : null}
+
+              {state.terminalId && active ? (
+                <div className="space-y-3 rounded-lg border border-border/60 p-3">
+                  {state.signInUrl ? (
+                    <div className="space-y-2">
+                      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{t("settings.agents.claudeAuth.linkHelp")}</p>
+                      <div className="flex flex-wrap gap-2 max-md:[&_button]:min-h-11">
+                        <Button type="button" size="sm" onClick={openSignInUrl}>
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          {t("settings.agents.claudeAuth.openLink")}
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" onClick={copySignInUrl}>
+                          {state.linkCopied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+                          {state.linkCopied ? t("settings.agents.claudeAuth.linkCopied") : t("settings.agents.claudeAuth.copyLink")}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                  <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); submitCode(); }}>
+                    <Label htmlFor="claude-auth-code">{t("settings.agents.claudeAuth.codeLabel")}</Label>
+                    <div className="flex gap-2 max-md:[&_button]:min-h-11 max-md:[&_input]:min-h-11">
+                      <Input
+                        id="claude-auth-code"
+                        autoComplete="off"
+                        autoCapitalize="off"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        className="min-w-0 flex-1 font-mono max-md:text-base"
+                        value={state.codeDraft}
+                        placeholder={t("settings.agents.claudeAuth.codePlaceholder")}
+                        onChange={(event) => manager.setCodeDraft(event.currentTarget.value)}
+                      />
+                      {canReadClipboard ? (
+                        <Button type="button" size="icon" variant="outline" onClick={pasteCodeFromClipboard} aria-label={t("settings.agents.claudeAuth.pasteCode")} title={t("settings.agents.claudeAuth.pasteCode")}>
+                          <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      ) : null}
+                      <Button type="submit" disabled={state.codeSubmitting || !state.codeDraft.trim()}>
+                        {state.codeSubmitting ? <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                        {t("settings.agents.claudeAuth.submitCode")}
+                      </Button>
+                    </div>
+                  </form>
+                  {state.error ? (
+                    <ErrorNotice error={buildInlineError(state.error, {
+                      source: t("settings.agents.claudeAuth.errorSource"),
+                      action: t("settings.agents.claudeAuth.errorAction"),
+                    })} />
+                  ) : null}
                 </div>
               ) : null}
 

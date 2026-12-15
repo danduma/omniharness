@@ -960,5 +960,13 @@
   "conversation.agentCommunication.failed": "发送给 {peer} 的消息失败",
   "conversation.agentCommunication.received": "收到来自 {peer} 的消息",
   "conversation.agentCommunication.unknownAgent": "未知智能体",
-  "conversation.agentCommunication.details": "技术详情"
+  "conversation.agentCommunication.details": "技术详情",
+  "settings.agents.claudeAuth.linkHelp": "如果登录页面打开后无法返回，请复制链接并在浏览器中打开。复制 Claude 显示的代码，然后回到这里粘贴到下方。",
+  "settings.agents.claudeAuth.openLink": "打开登录页面",
+  "settings.agents.claudeAuth.copyLink": "复制链接",
+  "settings.agents.claudeAuth.linkCopied": "链接已复制",
+  "settings.agents.claudeAuth.codeLabel": "Claude 代码",
+  "settings.agents.claudeAuth.codePlaceholder": "在此粘贴代码",
+  "settings.agents.claudeAuth.pasteCode": "从剪贴板粘贴",
+  "settings.agents.claudeAuth.submitCode": "提交代码"
 }
