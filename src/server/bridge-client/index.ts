@@ -299,6 +299,7 @@ function normalizeModelForWorkerType(type: string, model?: string) {
   if (normalizedType === "codex") {
     if (normalizedModel.startsWith("openai/gpt-")) return normalizedModel.slice("openai/".length);
     if (normalizedModel === "anthropic/claude-sonnet-4") return "claude-sonnet-4";
+    if (normalizedModel === "anthropic/claude-sonnet-5-6") return "claude-sonnet-5-6";
     if (normalizedModel === "anthropic/claude-sonnet-5-5") return "claude-sonnet-5-5";
     if (normalizedModel === "anthropic/claude-sonnet-5") return "claude-sonnet-5";
   }
@@ -306,6 +307,7 @@ function normalizeModelForWorkerType(type: string, model?: string) {
   if (normalizedType === "opencode") {
     if (normalizedModel.startsWith("gpt-")) return `openai/${normalizedModel}`;
     if (normalizedModel === "claude-sonnet-4") return "anthropic/claude-sonnet-4";
+    if (normalizedModel === "claude-sonnet-5-6") return "anthropic/claude-sonnet-5-6";
     if (normalizedModel === "claude-sonnet-5-5") return "anthropic/claude-sonnet-5-5";
     if (normalizedModel === "claude-sonnet-5") return "anthropic/claude-sonnet-5";
   }

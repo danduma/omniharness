@@ -67,11 +67,13 @@ const HARDCODED_WORKER_MODELS: WorkerModelCatalog = {
   // account's own models. Used as-is only until the adapter has been asked
   // once, or when asking it fails. Pickers sort with the shared model order.
   claude: [
+    { value: "claude-opus-5-6", label: "Opus 5.6" },
     { value: "claude-opus-5-5", label: "Opus 5.5" },
     { value: "claude-fable-5-2", label: "Fable 5.2" },
     { value: "claude-fable-5-1", label: "Fable 5.1" },
     { value: "claude-fable-5", label: "Fable 5" },
     { value: "claude-opus-5", label: "Opus 5" },
+    { value: "claude-sonnet-5-6", label: "Sonnet 5.6" },
     { value: "claude-sonnet-5-5", label: "Sonnet 5.5" },
     { value: "claude-sonnet-5", label: "Sonnet 5" },
     { value: "claude-haiku-5-5", label: "Haiku 5.5" },
@@ -90,6 +92,7 @@ const HARDCODED_WORKER_MODELS: WorkerModelCatalog = {
     { value: "openai/gpt-5.4", label: "GPT-5.4" },
     { value: "openai/gpt-5.4-mini", label: "GPT-5.4 Mini" },
     { value: "openai/gpt-5.3-codex", label: "GPT-5.3 Codex" },
+    { value: "anthropic/claude-sonnet-5-6", label: "Sonnet 5.6" },
     { value: "anthropic/claude-sonnet-5-5", label: "Sonnet 5.5" },
     { value: "anthropic/claude-sonnet-5", label: "Sonnet 5" },
   ],

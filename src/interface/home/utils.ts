@@ -1036,6 +1036,7 @@ export function resolveSelectedWorkerModel(workerType: WorkerType, selectedModel
     if (selectedModel === "GPT-5.4 Mini" || normalizedLower === "gpt-5.4-mini") return "openai/gpt-5.4-mini";
     if (selectedModel === "GPT-5.3 Codex" || normalizedLower === "gpt-5.3-codex") return "openai/gpt-5.3-codex";
     if (isClaudeDisplayLabel(normalizedLower, "sonnet 4") || normalizedLower === "claude-sonnet-4") return "anthropic/claude-sonnet-4";
+    if (isClaudeDisplayLabel(normalizedLower, "sonnet 5.6") || normalizedLower === "claude-sonnet-5-6") return "anthropic/claude-sonnet-5-6";
     if (isClaudeDisplayLabel(normalizedLower, "sonnet 5.5") || normalizedLower === "claude-sonnet-5-5") return "anthropic/claude-sonnet-5-5";
     if (isClaudeDisplayLabel(normalizedLower, "sonnet 5") || normalizedLower === "claude-sonnet-5") return "anthropic/claude-sonnet-5";
   }
@@ -1043,6 +1044,7 @@ export function resolveSelectedWorkerModel(workerType: WorkerType, selectedModel
   if (workerType === "codex") {
     if (OPENAI_NAMED_VARIANT_PATTERN.test(openAiModel)) return openAiModel;
     if (isClaudeDisplayLabel(normalizedLower, "sonnet 4") || normalizedLower === "anthropic/claude-sonnet-4") return "claude-sonnet-4";
+    if (isClaudeDisplayLabel(normalizedLower, "sonnet 5.6") || normalizedLower === "anthropic/claude-sonnet-5-6") return "claude-sonnet-5-6";
     if (isClaudeDisplayLabel(normalizedLower, "sonnet 5.5") || normalizedLower === "anthropic/claude-sonnet-5-5") return "claude-sonnet-5-5";
     if (isClaudeDisplayLabel(normalizedLower, "sonnet 5") || normalizedLower === "anthropic/claude-sonnet-5") return "claude-sonnet-5";
   }
@@ -1064,6 +1066,9 @@ export function resolveComposerModelValue(preferredModel: string | null | undefi
   }
   if (normalized === "claude-sonnet-4" || normalized === "anthropic/claude-sonnet-4") {
     return preferredModel.includes("/") ? "anthropic/claude-sonnet-4" : "claude-sonnet-4";
+  }
+  if (normalized === "claude-sonnet-5-6" || normalized === "anthropic/claude-sonnet-5-6") {
+    return preferredModel.includes("/") ? "anthropic/claude-sonnet-5-6" : "claude-sonnet-5-6";
   }
   if (normalized === "claude-sonnet-5-5" || normalized === "anthropic/claude-sonnet-5-5") {
     return preferredModel.includes("/") ? "anthropic/claude-sonnet-5-5" : "claude-sonnet-5-5";

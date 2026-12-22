@@ -99,13 +99,14 @@ describe("useHomeViewModel", () => {
     expect(viewModel.autoSelectedWorkerType).not.toBe("gemini");
   });
 
-  it("offers Claude Opus 5.5 as the frontend fallback default while listing families in order", () => {
+  it("offers Claude Opus 5.6 as the frontend fallback default while listing families in order", () => {
     const options = getWorkerModelOptions(undefined, "claude");
-    expect(resolveDefaultWorkerModel(options, "claude")).toBe("claude-opus-5-5");
-    expect(options.slice(0, 5)).toEqual([
+    expect(resolveDefaultWorkerModel(options, "claude")).toBe("claude-opus-5-6");
+    expect(options.slice(0, 6)).toEqual([
       { value: "claude-fable-5-2", label: "Fable 5.2" },
       { value: "claude-fable-5-1", label: "Fable 5.1" },
       { value: "claude-fable-5", label: "Fable 5" },
+      { value: "claude-opus-5-6", label: "Opus 5.6" },
       { value: "claude-opus-5-5", label: "Opus 5.5" },
       { value: "claude-opus-5", label: "Opus 5" },
     ]);
