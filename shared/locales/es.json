@@ -968,5 +968,6 @@
   "settings.agents.claudeAuth.codeLabel": "Código de Claude",
   "settings.agents.claudeAuth.codePlaceholder": "Pega el código aquí",
   "settings.agents.claudeAuth.pasteCode": "Pegar desde el portapapeles",
-  "settings.agents.claudeAuth.submitCode": "Enviar código"
+  "settings.agents.claudeAuth.submitCode": "Enviar código",
+  "errors.dismiss": "Descartar"
 }

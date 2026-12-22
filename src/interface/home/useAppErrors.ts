@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { type AppErrorDescriptor, isAppErrorInScope, mergeAppErrors } from "@/lib/app-errors";
+import { type AppErrorDescriptor, appErrorKey, isAppErrorInScope, mergeAppErrors } from "@/lib/app-errors";
 import type { EventStreamState } from "./types";
 import { buildInlineError } from "./utils";
 
@@ -7,6 +7,10 @@ interface UseAppErrorsProps {
   state: EventStreamState;
   selectedRunId: string | null;
   runtimeErrors: AppErrorDescriptor[];
+  dismissedErrorKeys?: ReadonlySet<string>;
+  /** Epoch ms of the selected conversation's latest observed activity. */
+  selectedRunActivityAt?: number | null;
+  hasStuckWorker?: boolean;
   projectFilesError: unknown;
   settingsError: unknown;
   commitWorkflowSettingsError?: unknown;
@@ -30,6 +34,9 @@ export function useAppErrors({
   state,
   selectedRunId,
   runtimeErrors,
+  dismissedErrorKeys,
+  selectedRunActivityAt,
+  hasStuckWorker,
   projectFilesError,
   settingsError,
   commitWorkflowSettingsError,
@@ -48,7 +55,17 @@ export function useAppErrors({
     const errors: AppErrorDescriptor[] = [];
 
     errors.push(...(state.frontendErrors ?? []).map((error) => buildInlineError(error)));
-    errors.push(...runtimeErrors);
+    // A conversation error retires once that conversation shows activity
+    // after it: the worker is working again, so the failure is history. It
+    // stays only while a worker is stuck, when it may explain why.
+    errors.push(...runtimeErrors.filter((error) => !(
+      !hasStuckWorker
+      && error.runId
+      && error.runId === selectedRunId
+      && error.occurredAt !== undefined
+      && selectedRunActivityAt != null
+      && selectedRunActivityAt > error.occurredAt
+    )));
 
     if (projectFilesError) {
       errors.push(buildInlineError(projectFilesError, {
@@ -144,9 +161,15 @@ export function useAppErrors({
     // A conversation's failure belongs to that conversation. Errors tagged
     // with a `runId` are dropped everywhere else instead of trailing the user
     // through every session they open afterwards.
-    return mergeAppErrors([], errors).filter((error) => isAppErrorInScope(error, selectedRunId));
+    return mergeAppErrors([], errors).filter((error) => (
+      isAppErrorInScope(error, selectedRunId)
+      && !dismissedErrorKeys?.has(appErrorKey(error))
+    ));
   }, [
     selectedRunId,
+    dismissedErrorKeys,
+    selectedRunActivityAt,
+    hasStuckWorker,
     autoCommitChatError,
     runPresetCommandError,
     archiveRunError,

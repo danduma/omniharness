@@ -83,6 +83,7 @@ interface ConversationMainProps {
   onSelectWelcomeProject: (projectPath: string) => void;
   isDirectConversation: boolean;
   appErrors: AppErrorDescriptor[];
+  onDismissAppError?: (key: string) => void;
   conversationFailure: NoticeDescriptor | null;
   onCredentialReauthenticate?: () => void;
   directConversationMessages: TerminalUserMessage[];
@@ -198,6 +199,7 @@ const ConversationMain = memo(function ConversationMain({
   onSelectWelcomeProject,
   isDirectConversation,
   appErrors,
+  onDismissAppError,
   conversationFailure,
   onCredentialReauthenticate,
   directConversationMessages,
@@ -658,7 +660,7 @@ const ConversationMain = memo(function ConversationMain({
           {appErrors.length > 0 ? (
             <div className="space-y-3">
               {appErrors.map((error) => (
-                <ErrorNotice key={appErrorKey(error)} error={error} />
+                <ErrorNotice key={appErrorKey(error)} error={error} onDismiss={onDismissAppError ? () => onDismissAppError(appErrorKey(error)) : undefined} />
               ))}
             </div>
           ) : null}
@@ -701,7 +703,7 @@ const ConversationMain = memo(function ConversationMain({
         {appErrors.length > 0 ? (
           <div className="mx-auto mb-6 w-full max-w-3xl space-y-3 px-6 text-left">
             {appErrors.map((error) => (
-              <ErrorNotice key={appErrorKey(error)} error={error} />
+              <ErrorNotice key={appErrorKey(error)} error={error} onDismiss={onDismissAppError ? () => onDismissAppError(appErrorKey(error)) : undefined} />
             ))}
           </div>
         ) : null}

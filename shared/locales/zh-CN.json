@@ -968,5 +968,6 @@
   "settings.agents.claudeAuth.codeLabel": "Claude 代码",
   "settings.agents.claudeAuth.codePlaceholder": "在此粘贴代码",
   "settings.agents.claudeAuth.pasteCode": "从剪贴板粘贴",
-  "settings.agents.claudeAuth.submitCode": "提交代码"
+  "settings.agents.claudeAuth.submitCode": "提交代码",
+  "errors.dismiss": "关闭"
 }

@@ -266,6 +266,7 @@ export function HomeApp({
     pairRedeemError,
     pairRedeemAttempted,
     runtimeErrors,
+    dismissedErrorKeys,
     settingsDiagnostics,
     conversationSidebarTab,
     showExternalSessionsPicker,
@@ -1099,10 +1100,22 @@ export function HomeApp({
     ? buildInlineError(renameRun.error).message
     : null;
 
+  const selectedRunActivityAt = useMemo(() => {
+    const stamps = [
+      selectedRun?.lastActivityAt,
+      selectedRunExecutionEvents[0]?.createdAt,
+      ...conversationAgents.map((agent) => agent.updatedAt),
+    ].map((value) => (value ? Date.parse(value) : Number.NaN)).filter(Number.isFinite);
+    return stamps.length > 0 ? Math.max(...stamps) : null;
+  }, [conversationAgents, selectedRun?.lastActivityAt, selectedRunExecutionEvents]);
+
   const appErrors = useAppErrors({
     state,
     selectedRunId,
     runtimeErrors,
+    dismissedErrorKeys,
+    selectedRunActivityAt,
+    hasStuckWorker,
     projectFilesError: projectFilesQuery.error,
     settingsError: settingsQuery.error,
     commitWorkflowSettingsError: commitWorkflowSettings.error,
@@ -1535,6 +1548,7 @@ export function HomeApp({
           onSelectWelcomeProject={actions.beginConversationInProject}
           isDirectConversation={isDirectConversation}
           appErrors={appErrors}
+          onDismissAppError={homeUiSetters.dismissAppError}
           conversationFailure={conversationFailure}
           onCredentialReauthenticate={hasCredentialReauthFailure ? handleCredentialReauthenticate : undefined}
           directConversationMessages={directConversationMessages}

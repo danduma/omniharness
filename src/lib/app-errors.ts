@@ -13,6 +13,11 @@ export interface AppErrorDescriptor {
    * for the rest of the page's life.
    */
   runId?: string | null;
+  /**
+   * Epoch ms when the error was raised. Lets a conversation-scoped error
+   * retire itself once the conversation shows activity after it.
+   */
+  occurredAt?: number;
 }
 
 export class AppRequestError extends Error {

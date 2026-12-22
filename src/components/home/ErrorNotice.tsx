@@ -1,4 +1,5 @@
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, X } from "lucide-react";
+import { t, useI18nSnapshot } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { NoticeDescriptor } from "@/interface/home/types";
 
@@ -18,9 +19,13 @@ function ProgressDots() {
 
 export function ErrorNotice({
   error,
+  onDismiss,
 }: {
   error: NoticeDescriptor;
+  /** When set, the notice shows a close button. */
+  onDismiss?: () => void;
 }) {
+  useI18nSnapshot();
   const tone = error.tone ?? "error";
 
   if (tone === "progress") {
@@ -89,6 +94,17 @@ export function ErrorNotice({
             </div>
           ) : null}
         </div>
+        {onDismiss ? (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label={t("errors.dismiss")}
+            title={t("errors.dismiss")}
+            className="-my-0.5 -mr-1 shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
       </div>
     </div>
   );

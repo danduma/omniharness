@@ -1,5 +1,5 @@
 import { chatAttachmentKindFromMimeType, type PendingChatAttachment } from "@/lib/chat-attachments";
-import type { AppErrorDescriptor } from "@/lib/app-errors";
+import { type AppErrorDescriptor, appErrorKey } from "@/lib/app-errors";
 import { getBrowserLocalStorage, safeSetBrowserStorageItem } from "@/lib/browser-storage";
 import { StateManager, type StateUpdate } from "@/lib/state-manager";
 import { goalPlanManager } from "./GoalPlanManager";
@@ -132,6 +132,8 @@ export type HomeUiState = {
   pairRedeemError: string | null;
   pairRedeemAttempted: boolean;
   runtimeErrors: AppErrorDescriptor[];
+  /** Keys (`appErrorKey`) of errors the user closed; they stay hidden. */
+  dismissedErrorKeys: Set<string>;
   settingsDiagnostics: AppErrorDescriptor[];
   composerDraftsByRun: Record<string, ComposerDraft>;
   conversationSidebarTab: ConversationSidebarTab;
@@ -193,6 +195,7 @@ const initialHomeUiState: HomeUiState = {
   pairRedeemError: null,
   pairRedeemAttempted: false,
   runtimeErrors: [],
+  dismissedErrorKeys: new Set(),
   settingsDiagnostics: [],
   composerDraftsByRun: {},
   conversationSidebarTab: "projects",
@@ -665,6 +668,43 @@ export class HomeUiStateManager extends StateManager<HomeUiState> {
     });
   }
 
+  /**
+   * Runtime errors are stamped with `occurredAt` when first added. A fresh
+   * occurrence of an error the user previously closed shows again, because it
+   * is a new failure rather than the one they dismissed.
+   */
+  setRuntimeErrors(value: StateUpdate<AppErrorDescriptor[]>) {
+    this.update((current) => {
+      const next = typeof value === "function" ? value(current.runtimeErrors) : value;
+      const now = Date.now();
+      let dismissedErrorKeys = current.dismissedErrorKeys;
+      const runtimeErrors = next.map((error) => {
+        if (error.occurredAt !== undefined) {
+          return error;
+        }
+        const key = appErrorKey(error);
+        if (dismissedErrorKeys.has(key)) {
+          dismissedErrorKeys = new Set(dismissedErrorKeys);
+          dismissedErrorKeys.delete(key);
+        }
+        return { ...error, occurredAt: now };
+      });
+      return { ...current, runtimeErrors, dismissedErrorKeys };
+    });
+  }
+
+  dismissAppError(key: string) {
+    this.update((current) => {
+      const dismissedErrorKeys = new Set(current.dismissedErrorKeys);
+      dismissedErrorKeys.add(key);
+      return {
+        ...current,
+        dismissedErrorKeys,
+        runtimeErrors: current.runtimeErrors.filter((error) => appErrorKey(error) !== key),
+      };
+    });
+  }
+
   createSetter<TKey extends keyof HomeUiState>(key: TKey) {
     return (value: StateUpdate<HomeUiState[TKey]>) => {
       this.setKey(key, value);
@@ -750,7 +790,8 @@ export const homeUiSetters = {
   setAuthError: homeUiStateManager.createSetter("authError"),
   setPairRedeemError: homeUiStateManager.createSetter("pairRedeemError"),
   setPairRedeemAttempted: homeUiStateManager.createSetter("pairRedeemAttempted"),
-  setRuntimeErrors: homeUiStateManager.createSetter("runtimeErrors"),
+  setRuntimeErrors: (value: StateUpdate<AppErrorDescriptor[]>) => homeUiStateManager.setRuntimeErrors(value),
+  dismissAppError: (key: string) => homeUiStateManager.dismissAppError(key),
   setSettingsDiagnostics: homeUiStateManager.createSetter("settingsDiagnostics"),
   setConversationSidebarTab: homeUiStateManager.createSetter("conversationSidebarTab"),
   setDeletingRun: homeUiStateManager.createSetter("deletingRun"),

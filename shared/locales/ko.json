@@ -968,5 +968,6 @@
   "settings.agents.claudeAuth.codeLabel": "Claude 코드",
   "settings.agents.claudeAuth.codePlaceholder": "여기에 코드 붙여넣기",
   "settings.agents.claudeAuth.pasteCode": "클립보드에서 붙여넣기",
-  "settings.agents.claudeAuth.submitCode": "코드 제출"
+  "settings.agents.claudeAuth.submitCode": "코드 제출",
+  "errors.dismiss": "닫기"
 }

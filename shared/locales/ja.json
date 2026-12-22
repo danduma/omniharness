@@ -968,5 +968,6 @@
   "settings.agents.claudeAuth.codeLabel": "Claude のコード",
   "settings.agents.claudeAuth.codePlaceholder": "ここにコードを貼り付け",
   "settings.agents.claudeAuth.pasteCode": "クリップボードから貼り付け",
-  "settings.agents.claudeAuth.submitCode": "コードを送信"
+  "settings.agents.claudeAuth.submitCode": "コードを送信",
+  "errors.dismiss": "閉じる"
 }
