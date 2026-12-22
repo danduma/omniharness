@@ -1,3 +1,4 @@
+import { parseAgentPeerSender } from "@/shared/agent-peers";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
@@ -203,6 +204,7 @@ function serializeQueuedConversationMessage(record: typeof queuedConversationMes
     targetWorkerId: record.targetWorkerId,
     action: record.action as BusyMessageAction,
     content: record.content,
+    peerSender: parseAgentPeerSender(record.peerSenderJson),
     status: record.status as "pending" | "delivering" | "delivered" | "cancelled" | "failed",
     lastError: record.lastError,
     attachments: normalizeChatAttachments(record.attachmentsJson ? JSON.parse(record.attachmentsJson) : []),

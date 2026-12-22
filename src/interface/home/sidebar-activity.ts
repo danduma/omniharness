@@ -68,6 +68,8 @@ type QueuedMessageInput = {
   createdAt: string;
   updatedAt: string;
   deliveredAt?: string | null;
+  /** Set when another agent sent it, which is not user input. */
+  peerSender?: unknown;
 };
 
 /**
@@ -116,6 +118,7 @@ export function buildSidebarActivityIndex(args: {
   }
 
   for (const queued of args.queuedMessages) {
+    if (queued.peerSender) continue;
     keepLater(
       latestUserInputAtByRunId,
       queued.runId,

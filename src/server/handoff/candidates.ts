@@ -1,5 +1,5 @@
 import path from "node:path";
-import { and, asc, desc, eq, inArray, lte } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte } from "drizzle-orm";
 import { db } from "@/server/db";
 import { messages, queuedConversationMessages, runs, workers } from "@/server/db/schema";
 import { parseGitBaselineJson } from "@/server/git/auto-commit";
@@ -458,11 +458,12 @@ export async function gatherHandoffCandidates(args: {
     .where(and(
       eq(messages.runId, args.runId),
       eq(messages.role, "user"),
+      isNull(messages.peerSenderJson),
       ...(boundaryCreatedAt ? [lte(messages.createdAt, boundaryCreatedAt)] : []),
     ))
     .orderBy(asc(messages.createdAt), asc(messages.id))
     .limit(1).get();
-  const userMessages = boundedMessages.filter((message) => message.role === "user" && !message.supersededAt);
+  const userMessages = boundedMessages.filter((message) => message.role === "user" && !message.peerSenderJson && !message.supersededAt);
   const assistantMessages = boundedMessages.filter((message) => message.role === "assistant" && !message.supersededAt);
   const pendingQueued = await db.select().from(queuedConversationMessages)
     .where(and(

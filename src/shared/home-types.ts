@@ -1,3 +1,4 @@
+import type { AgentPeerSender } from "@/shared/agent-peers";
 import type { AppErrorDescriptor } from "@/lib/app-errors";
 import type { ConversationWorkerRecord } from "@/lib/conversation-workers";
 import type { ChatAttachment } from "@/lib/chat-attachments";
@@ -80,6 +81,8 @@ export type MessageRecord = {
   role: string;
   kind?: string | null;
   content: string;
+  /** Set when another agent session sent this; absent for the user's own messages. */
+  peerSender?: AgentPeerSender | null;
   workerId?: string | null;
   attachments?: ChatAttachment[];
   attachmentsJson?: string | null;
@@ -101,6 +104,8 @@ export type QueuedConversationMessageRecord = {
   targetWorkerId?: string | null;
   action: BusyMessageAction;
   content: string;
+  /** Set when another agent session sent this; absent for the user's own messages. */
+  peerSender?: AgentPeerSender | null;
   status: "pending" | "delivering" | "delivered" | "cancelled" | "failed";
   lastError?: string | null;
   attachments?: ChatAttachment[];

@@ -282,6 +282,20 @@ describe("queued conversation message interrupt", () => {
     expect(stored?.status).toBe("delivered");
   });
 
+  it("does not treat another agent's waiting message as something the user queued", async () => {
+    const runId = await createRun("direct");
+    const workerId = await createBusyWorker(runId);
+    const queued = await createQueuedConversationMessage({
+      runId, targetWorkerId: workerId, action: "queue", content: "From a peer", peerSender: { conversationId: "peer-run" },
+    });
+
+    await expect(interruptAndSendNextQueuedConversationMessage({ runId })).rejects.toMatchObject({ status: 409 });
+
+    expect(mockAskAgent).not.toHaveBeenCalled();
+    const stored = await db.select().from(queuedConversationMessages).where(eq(queuedConversationMessages.id, queued.id)).get();
+    expect(stored?.status).toBe("pending");
+  });
+
   it("creates exactly one queued row from a draft and delivers that same id", async () => {
     const runId = await createRun("direct");
     const workerId = await createBusyWorker(runId);

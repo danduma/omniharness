@@ -10,6 +10,7 @@ import { reconcileRunRecovery } from "@/server/runs/recovery-reconciler";
 import { isAgentBusyError } from "@/server/bridge-client/retry";
 import { appendAttachmentContext, normalizeChatAttachments, resolveImageAttachments, serializeChatAttachments, type ChatAttachment } from "@/lib/chat-attachments";
 import { getAppDataPath } from "@/server/app-root";
+import type { AgentPeerSender } from "@/shared/agent-peers";
 import { serializeMessageRecord } from "./message-records";
 import { appendUserInputOnDelivery } from "@/server/workers/stream-writer";
 import { appendAskResponseFallbackEntry } from "@/server/workers/response-fallback";
@@ -538,6 +539,7 @@ export async function reclaimOrphanedDeliveringMessages() {
           attachmentsJson: record.attachmentsJson,
           deliveryStatus: "delivered",
           operationFingerprint: record.operationFingerprint,
+          peerSenderJson: record.peerSenderJson,
           createdAt: record.createdAt,
         }).onConflictDoNothing();
         const persisted = await db.select().from(messages).where(eq(messages.id, record.id)).get();
@@ -631,6 +633,7 @@ async function createQueuedConversationMessageUnlocked({
   attachments = [],
   clientMessageId = null,
   operationFingerprint = null,
+  peerSender = null,
 }: {
   runId: string;
   targetWorkerId?: string | null;
@@ -644,6 +647,8 @@ async function createQueuedConversationMessageUnlocked({
    */
   clientMessageId?: string | null;
   operationFingerprint?: string | null;
+  /** The agent session that sent this, when it was not the user. */
+  peerSender?: AgentPeerSender | null;
 }) {
   await assertRunNotHandoffFenced(runId);
   const trimmedContent = content.trim();
@@ -684,6 +689,7 @@ async function createQueuedConversationMessageUnlocked({
     content: trimmedContent,
     attachmentsJson,
     operationFingerprint,
+    peerSenderJson: peerSender ? JSON.stringify(peerSender) : null,
     status: "pending",
     lastError: null,
     createdAt: now,
@@ -727,7 +733,7 @@ async function cancelQueuedConversationMessageUnlocked({
   }
 
   if (record.status === "cancelled") {
-    return serializeQueuedConversationMessage(record);
+    return { queuedMessage: serializeQueuedConversationMessage(record), newlyCancelled: false };
   }
 
   const now = new Date();
@@ -741,15 +747,31 @@ async function cancelQueuedConversationMessageUnlocked({
   }, record.targetWorkerId);
   notifyEventStreamSubscribers();
 
-  return serializeQueuedConversationMessage({
-    ...record,
-    status: "cancelled",
-    updatedAt: now,
-  });
+  return {
+    queuedMessage: serializeQueuedConversationMessage({
+      ...record,
+      status: "cancelled",
+      updatedAt: now,
+    }),
+    newlyCancelled: true,
+  };
 }
 
-export function cancelQueuedConversationMessage(args: Parameters<typeof cancelQueuedConversationMessageUnlocked>[0]) {
-  return runConversationMutation(args.runId, () => cancelQueuedConversationMessageUnlocked(args));
+export async function cancelQueuedConversationMessage(args: Parameters<typeof cancelQueuedConversationMessageUnlocked>[0]) {
+  const { queuedMessage, newlyCancelled } = await runConversationMutation(
+    args.runId,
+    () => cancelQueuedConversationMessageUnlocked(args),
+  );
+  const { peerSender } = queuedMessage;
+  // A dismissed notice ends the exchange; answering it would start a loop.
+  if (newlyCancelled && peerSender && !peerSender.notice) {
+    // Runs on its own so a slow or stopped sender never holds up the dismissal.
+    void trackConversationBackgroundTask((async () => {
+      const { notifyAgentPeerMessageDismissed } = await import("@/server/agent-peers/service");
+      await notifyAgentPeerMessageDismissed({ sender: peerSender, targetRunId: args.runId, queuedMessageId: args.messageId });
+    })(), { runId: peerSender.conversationId });
+  }
+  return queuedMessage;
 }
 
 async function deliverQueuedWorkerSteering(args: {
@@ -760,6 +782,8 @@ async function deliverQueuedWorkerSteering(args: {
   content: string;
   userText: string;
   attachments: ChatAttachment[];
+  /** Another agent's message must never answer a question asked of the user. */
+  fromPeer?: boolean;
   onUserInputAppended?: () => void;
 }) {
   await runWorkerTurn(args.worker.id, async () => {
@@ -800,7 +824,7 @@ async function deliverQueuedWorkerSteering(args: {
       notifyEventStreamSubscribers();
       return;
     }
-    if (await answerPendingWorkerElicitation({
+    if (!args.fromPeer && await answerPendingWorkerElicitation({
       run: args.run,
       worker: args.worker,
       snapshot: snapshotBeforeAsk,
@@ -876,6 +900,7 @@ async function continueQueuedWorkerSteering(args: {
   content: string;
   userText: string;
   attachments: ChatAttachment[];
+  fromPeer?: boolean;
 }) {
   let userInputAppended = false;
   try {
@@ -1069,6 +1094,7 @@ export async function sendQueuedConversationMessageNowUnlocked({
     content: record.content,
     attachmentsJson: record.attachmentsJson,
     operationFingerprint: record.operationFingerprint,
+    peerSenderJson: record.peerSenderJson,
     createdAt: startedAt,
   };
 
@@ -1099,6 +1125,7 @@ export async function sendQueuedConversationMessageNowUnlocked({
     content: workerContent,
     userText: record.content,
     attachments: normalizedAttachments,
+    fromPeer: Boolean(record.peerSenderJson),
   }), { runId }).catch((error) => {
     console.error("Queued message immediate steering failed:", error);
   });
@@ -1206,7 +1233,17 @@ async function drainQueuedWorkerMessagesUnlocked({
   const records = await pendingQueueRecords(runId, workerId);
   let deliveredCount = 0;
 
+  const holdForPendingQuestion = (record: typeof queuedConversationMessages.$inferSelect) => {
+    emitNamedEvent({ kind: "queue.peer_message_held", runId, workerId, queuedMessageId: record.id, reason: "pending_elicitation" });
+  };
+
   for (const record of records) {
+    // An open question is the user's to answer. Another agent's message stays
+    // queued until it is, then goes out as an ordinary turn.
+    if (record.peerSenderJson && selectPendingWorkerElicitation(snapshot ?? null)) {
+      holdForPendingQuestion(record);
+      continue;
+    }
     const normalizedAttachments = normalizeChatAttachments(record.attachmentsJson ? JSON.parse(record.attachmentsJson) : []);
     const workerContent = appendAttachmentContext(record.content, normalizedAttachments, {
       resolvePath: (storagePath) => getAppDataPath(storagePath),
@@ -1225,6 +1262,7 @@ async function drainQueuedWorkerMessagesUnlocked({
       content: record.content,
       attachmentsJson: record.attachmentsJson,
       operationFingerprint: record.operationFingerprint,
+      peerSenderJson: record.peerSenderJson,
       createdAt: startedAt,
     };
     const claimed = await db.update(queuedConversationMessages).set({
@@ -1298,7 +1336,16 @@ async function drainQueuedWorkerMessagesUnlocked({
     }
 
     try {
+      let heldForQuestion = false;
       const turnDelivered = await runWorkerTurn(workerId, async () => {
+        // Waiting for the turn gate can outlast the snapshot, so look again.
+        if (
+          record.peerSenderJson
+          && selectPendingWorkerElicitation(await Promise.resolve(getAgent(workerId)).catch(() => null))
+        ) {
+          heldForQuestion = true;
+          return false;
+        }
         const workerClaimed = await db.update(workers).set({
           status: "working",
           updatedAt: startedAt,
@@ -1320,7 +1367,7 @@ async function drainQueuedWorkerMessagesUnlocked({
         }
         const snapshotBeforeAsk = snapshot ?? await Promise.resolve(getAgent(workerId)).catch(() => null);
         const deliveredAt = new Date();
-        if (await answerPendingWorkerElicitation({
+        if (!record.peerSenderJson && await answerPendingWorkerElicitation({
           run,
           worker,
           snapshot: snapshotBeforeAsk,
@@ -1418,6 +1465,10 @@ async function drainQueuedWorkerMessagesUnlocked({
           eq(queuedConversationMessages.id, record.id),
           eq(queuedConversationMessages.status, "delivering"),
         ));
+        if (heldForQuestion) {
+          holdForPendingQuestion(record);
+          continue;
+        }
         await insertQueueExecutionEvent(runId, "queued_message_superseded", {
           summary: `Requeued ${record.id} because a newer worker turn took over before delivery.`,
           queuedMessageId: record.id,

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "crypto";
+import type { AgentPeerSender } from "@/shared/agent-peers";
 import { and, asc, eq } from "drizzle-orm";
 import { askAgent, cancelAgent, getAgent, respondElicitation, setWorkerMode, spawnAgent } from "@/server/bridge-client";
 import { canonicalPermissionMode, isPermissionModeForWorker } from "@/shared/worker-permission-modes";
@@ -1233,6 +1234,8 @@ type SendConversationMessageArgs = {
   preferredWorkerAccountId?: string | null;
   allowedWorkerTypes?: string[] | string | null;
   preferencePatch?: WorkerPreferencePatch;
+  /** The agent session that sent this, when it was not the user. Requires `busyAction: "queue"`. */
+  peerSender?: AgentPeerSender | null;
 };
 
 const CLIENT_MESSAGE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1897,6 +1900,7 @@ async function sendConversationMessageUnlocked(args: SendConversationMessageArgs
     clientMessageId = null,
     attachments = [],
     busyAction = null,
+    peerSender = null,
   } = args;
   const preferencePatch: WorkerPreferencePatch = args.preferencePatch ?? {
     ...(args.preferredWorkerType?.trim() ? { workerType: { operation: "set", value: args.preferredWorkerType } as const } : {}),
@@ -1954,7 +1958,8 @@ async function sendConversationMessageUnlocked(args: SendConversationMessageArgs
   }
 
   let preferenceApplication: Awaited<ReturnType<typeof applyWorkerPreferenceForMessage>> | null = null;
-  if (!retryableAcceptedMessage) {
+  // Only the user's words may change the conversation's worker settings.
+  if (!retryableAcceptedMessage && !peerSender) {
     preferenceApplication = await applyWorkerPreferenceForMessage({
       run,
       content: trimmedContent,
@@ -1977,6 +1982,7 @@ async function sendConversationMessageUnlocked(args: SendConversationMessageArgs
       attachments: normalizedAttachments,
       clientMessageId: userMessageId,
       operationFingerprint,
+      peerSender,
     });
     // `busyAction` is the client's intent for *if* the worker is busy, and the
     // client decides that from a snapshot that may already be stale by the time

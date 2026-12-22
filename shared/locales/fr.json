@@ -490,6 +490,8 @@
   "conversation.composer.interruptQueuedAria": "Interrompre et envoyer",
   "conversation.composer.interruptQueuedTitle": "Appuyez sur Échap pour arrêter le tour en cours et envoyer",
   "queued.message.cancelAria": "Cancel queued message",
+  "queued.message.peerWaiting": "Message en attente de {peer}",
+  "queued.message.peerDismissAria": "Ignorer le message de {peer}",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",
   "workers.sidebar.finishedTab": "Finished ({count})",

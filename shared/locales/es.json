@@ -490,6 +490,8 @@
   "conversation.composer.interruptQueuedAria": "Interrumpir y enviar",
   "conversation.composer.interruptQueuedTitle": "Pulsa Escape para detener el turno actual y enviar",
   "queued.message.cancelAria": "Cancel queued message",
+  "queued.message.peerWaiting": "Mensaje en espera de {peer}",
+  "queued.message.peerDismissAria": "Descartar el mensaje de {peer}",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",
   "workers.sidebar.finishedTab": "Finished ({count})",

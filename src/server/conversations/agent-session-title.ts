@@ -289,6 +289,7 @@ async function titleFromFirstUserMessage(runId: string) {
     .where(and(
       eq(messages.runId, runId),
       eq(messages.role, "user"),
+      isNull(messages.peerSenderJson),
       isNull(messages.supersededAt),
       or(
         isNull(messages.kind),

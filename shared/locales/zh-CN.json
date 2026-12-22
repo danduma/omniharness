@@ -490,6 +490,8 @@
   "conversation.composer.interruptQueuedAria": "中断并发送",
   "conversation.composer.interruptQueuedTitle": "按 Esc 停止当前回合并发送",
   "queued.message.cancelAria": "Cancel queued message",
+  "queued.message.peerWaiting": "来自 {peer} 的待处理消息",
+  "queued.message.peerDismissAria": "忽略来自 {peer} 的消息",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",
   "workers.sidebar.finishedTab": "Finished ({count})",

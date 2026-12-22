@@ -153,7 +153,8 @@ async function selectOldestPendingRecord(runId: string): Promise<QueuedRecord> {
     .from(queuedConversationMessages)
     .where(eq(queuedConversationMessages.runId, runId))
     .orderBy(asc(queuedConversationMessages.createdAt), asc(queuedConversationMessages.id));
-  const pending = records.find((record) => record.status === "pending");
+  // Escape sends what the user queued; another agent's message is not that.
+  const pending = records.find((record) => record.status === "pending" && !record.peerSenderJson);
   if (!pending) {
     emitNamedEvent({
       kind: "queue.interrupt_refused",
@@ -308,6 +309,7 @@ async function tryInjectSteer(args: {
     kind: "checkpoint" as const,
     content: record.content,
     attachmentsJson: record.attachmentsJson,
+    peerSenderJson: record.peerSenderJson,
     createdAt: deliveredAt,
   };
   try {
@@ -573,6 +575,7 @@ async function interruptAndDeliver(args: {
     kind: "checkpoint" as const,
     content: record.content,
     attachmentsJson: record.attachmentsJson,
+    peerSenderJson: record.peerSenderJson,
     createdAt: startedAt,
   };
 
@@ -628,6 +631,7 @@ async function deliverInterruptedQueuedMessage(args: {
     kind: "checkpoint";
     content: string;
     attachmentsJson: string | null;
+    peerSenderJson: string | null;
     createdAt: Date;
   };
   workerContent: string;

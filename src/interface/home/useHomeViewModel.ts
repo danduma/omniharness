@@ -203,7 +203,7 @@ export function useHomeViewModel({
       readMarkers,
       workers: (state.workers || []) as Array<{ id: string; runId: string; status: string; updatedAt?: string }>,
       agents: (state.agents || []) as Array<{ name: string; state: string; updatedAt?: string; lastText?: string; currentText?: string; displayText?: string }>,
-      queuedMessages: (state.queuedMessages || []) as Array<{ runId: string; createdAt: string; updatedAt: string; deliveredAt?: string | null }>,
+      queuedMessages: (state.queuedMessages || []) as Array<{ runId: string; createdAt: string; updatedAt: string; deliveredAt?: string | null; peerSender?: unknown }>,
       workerOutputObservedAtByRunId,
       nowMs: activeFilterNowMs,
       selectedRunId,

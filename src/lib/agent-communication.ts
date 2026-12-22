@@ -1,3 +1,5 @@
+import type { AgentPeerSender } from "@/shared/agent-peers";
+
 /** Presentation projections of provider communication; never invent delivery receipts. */
 export interface AgentCommunication {
   peer: string | null;
@@ -98,4 +100,12 @@ export function parsePeerMessageEnvelope(text: string): PeerMessageEnvelope | un
   const fromConversation = attribute("from_conversation");
   if (!fromConversation) return;
   return { fromConversation, fromAgent: attribute("from_agent"), fromTitle: attribute("from_title"), body: match[2].trim() };
+}
+
+/** Recovers the sender of a message whose row did not record it. */
+export function peerSenderFromEnvelope(text: string): AgentPeerSender | null {
+  const envelope = parsePeerMessageEnvelope(text);
+  return envelope
+    ? { conversationId: envelope.fromConversation, agent: envelope.fromAgent, title: envelope.fromTitle }
+    : null;
 }

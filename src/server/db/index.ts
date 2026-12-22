@@ -1,3 +1,4 @@
+import { peerSenderFromEnvelope } from "@/lib/agent-communication";
 import { drizzle } from 'drizzle-orm/libsql';
 import { createClient } from '@libsql/client';
 import * as schema from './schema';
@@ -280,6 +281,7 @@ CREATE TABLE IF NOT EXISTS messages (
   edited_from_message_id text,
   delivery_status text NOT NULL DEFAULT 'delivered',
   operation_fingerprint text,
+  peer_sender_json text,
   delivery_options_json text,
   created_at integer NOT NULL,
   FOREIGN KEY (run_id) REFERENCES runs(id) ON UPDATE no action ON DELETE no action,
@@ -302,6 +304,7 @@ CREATE TABLE IF NOT EXISTS queued_conversation_messages (
   content text NOT NULL,
   attachments_json text,
   operation_fingerprint text,
+  peer_sender_json text,
   status text NOT NULL,
   last_error text,
   created_at integer NOT NULL,
@@ -964,6 +967,25 @@ if (!messageColumnNames.has("delivery_options_json")) {
 const queuedMessageColumnNames = await tableColumns(client, "queued_conversation_messages");
 if (!queuedMessageColumnNames.has("operation_fingerprint")) {
   await client.execute("ALTER TABLE queued_conversation_messages ADD COLUMN operation_fingerprint text;");
+}
+
+// Peer messages sent before the sender had its own column only carry it in
+// their envelope, so read it back from there when the column is added.
+for (const [table, columns] of [
+  ["messages", messageColumnNames],
+  ["queued_conversation_messages", queuedMessageColumnNames],
+] as const) {
+  if (columns.has("peer_sender_json")) continue;
+  await client.execute(`ALTER TABLE ${table} ADD COLUMN peer_sender_json text;`);
+  const { rows } = await client.execute(`SELECT id, content FROM ${table} WHERE content LIKE '<peer-message %';`);
+  for (const row of rows) {
+    const sender = peerSenderFromEnvelope(String(row.content));
+    if (!sender) continue;
+    await client.execute({
+      sql: `UPDATE ${table} SET peer_sender_json = ? WHERE id = ?;`,
+      args: [JSON.stringify(sender), String(row.id)],
+    });
+  }
 }
 
 // ── runs.last_activity_at ──────────────────────────────────────────

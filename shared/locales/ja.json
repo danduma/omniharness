@@ -490,6 +490,8 @@
   "conversation.composer.interruptQueuedAria": "中断して送信",
   "conversation.composer.interruptQueuedTitle": "Esc キーで現在のターンを止めて送信します",
   "queued.message.cancelAria": "Cancel queued message",
+  "queued.message.peerWaiting": "{peer} からの待機中メッセージ",
+  "queued.message.peerDismissAria": "{peer} からのメッセージを破棄",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",
   "workers.sidebar.finishedTab": "Finished ({count})",

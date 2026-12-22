@@ -123,6 +123,15 @@ describe("getSidebarRunLastActivityAt", () => {
     expect(result).toBe(RECENT);
   });
 
+  it("ignores messages queued by another agent", () => {
+    const result = getSidebarRunLastActivityAt({
+      ...BASE_ARGS,
+      run: makeRun(),
+      queuedMessages: [{ ...makeQueuedMsg({ deliveredAt: RECENT }), peerSender: { conversationId: "peer" } }],
+    });
+    expect(result).toBeNull();
+  });
+
   it("returns live worker output observation", () => {
     const result = getSidebarRunLastActivityAt({
       ...BASE_ARGS,

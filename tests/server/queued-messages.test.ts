@@ -318,6 +318,72 @@ describe("queued conversation messages", () => {
     expect(stored?.status).toBe("delivered");
   });
 
+  it("holds another agent's message while the user has an open question, then delivers it with its sender", async () => {
+    const runId = await createRun("direct");
+    const workerId = randomUUID();
+    const now = new Date();
+    await db.insert(workers).values({
+      id: workerId, runId, type: "claude", status: "working", cwd: "/workspace/app",
+      outputLog: "", outputEntriesJson: "[]", currentText: "", lastText: "", createdAt: now, updatedAt: now,
+    });
+    const sender = { conversationId: "peer-run", agent: "claude", title: "Peer side" };
+    const queued = await createQueuedConversationMessage({
+      runId, targetWorkerId: workerId, action: "queue", content: "Are you done with the phone?", peerSender: sender,
+    });
+    expect(queued.peerSender).toEqual(sender);
+    const answer = await createQueuedConversationMessage({
+      runId, targetWorkerId: workerId, action: "queue", content: "yes fix",
+    });
+    const asking = {
+      name: workerId, type: "claude", cwd: "/workspace/app", state: "working", outputEntries: [],
+      pendingElicitations: [{
+        requestId: 42, requestedAt: now.toISOString(), sessionId: "s", toolCallId: "q", message: "Should I fix it?",
+        requestedSchema: { type: "object" as const, properties: { customAnswer: { type: "string" as const } } },
+      }],
+      renderedOutput: null, lastText: "", currentText: "", stderrBuffer: [], stopReason: null,
+    };
+    const status = async (id: string) => (await db.select().from(queuedConversationMessages)
+      .where(eq(queuedConversationMessages.id, id)).get())?.status;
+
+    // The user's own message answers; the peer's, though older, does not.
+    await expect(drainQueuedWorkerMessages({ runId, workerId, snapshot: asking })).resolves.toBe(1);
+    expect(mockRespondElicitation).toHaveBeenCalledTimes(1);
+    expect(mockRespondElicitation).toHaveBeenCalledWith(workerId, { action: "accept", content: { customAnswer: "yes fix" } });
+    expect(await status(answer.id)).toBe("delivered");
+    expect(await status(queued.id)).toBe("pending");
+
+    // Same when the question only shows up once the drain holds the turn.
+    mockGetAgent.mockResolvedValue(asking);
+    await expect(drainQueuedWorkerMessages({ runId, workerId })).resolves.toBe(0);
+    expect(mockRespondElicitation).toHaveBeenCalledTimes(1);
+    expect(mockAskAgent).not.toHaveBeenCalled();
+    expect(await status(queued.id)).toBe("pending");
+
+    mockGetAgent.mockResolvedValue({ ...asking, state: "idle", pendingElicitations: [] });
+    await expect(drainQueuedWorkerMessages({ runId, workerId })).resolves.toBe(1);
+    expect(mockAskAgent).toHaveBeenCalledWith(workerId, "Are you done with the phone?");
+    const stored = await db.select().from(messages).where(eq(messages.id, queued.id)).get();
+    expect(JSON.parse(stored?.peerSenderJson ?? "null")).toEqual(sender);
+  });
+
+  it("does not let another agent's message change the conversation's worker", async () => {
+    const { sendConversationMessage } = await import("@/server/conversations/send-message");
+    const runId = await createRun("direct");
+    const now = new Date();
+    await db.insert(workers).values({
+      id: randomUUID(), runId, type: "claude", status: "working", cwd: "/workspace/app",
+      outputLog: "", outputEntriesJson: "[]", currentText: "", lastText: "", createdAt: now, updatedAt: now,
+    });
+    const preferredWorker = async () => (await db.select().from(runs).where(eq(runs.id, runId)).get())?.preferredWorkerType;
+    const send = { runId, content: "Please switch the worker to codex", busyAction: "queue" as const };
+
+    // Read as the user's words this is a request to switch CLIs.
+    await expect(sendConversationMessage(send)).rejects.toThrow("Changing the CLI from claude to codex");
+    await expect(sendConversationMessage({ ...send, peerSender: { conversationId: "peer-run" } }))
+      .resolves.toMatchObject({ queuedMessage: { status: "pending", peerSender: { conversationId: "peer-run" } } });
+    expect(await preferredWorker()).toBeNull();
+  });
+
   it("keeps direct worker queue messages out of the conversation until delivery succeeds", async () => {
     const runId = await createRun("direct");
     const workerId = randomUUID();

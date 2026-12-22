@@ -22,7 +22,10 @@ export function QueuedMessageDrawer({
   onCancel: (messageId: string) => void;
 }) {
   useI18nSnapshot();
-  const visibleMessages = messages.filter((message) => message.status === "pending" || message.status === "delivering");
+  // Other agents' messages are not the user's queue; WaitingAgentMessages shows those.
+  const visibleMessages = messages.filter((message) => (
+    !message.peerSender && (message.status === "pending" || message.status === "delivering")
+  ));
   if (visibleMessages.length === 0) {
     return null;
   }

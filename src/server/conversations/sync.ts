@@ -415,14 +415,17 @@ function isWorkerQueueDrainableStatus(status: string) {
 }
 
 async function pendingWorkerQueueCount(runId: string, workerId: string) {
-  const records = await db.select({ id: queuedConversationMessages.id })
+  const records = await db.select({ peerSenderJson: queuedConversationMessages.peerSenderJson })
     .from(queuedConversationMessages)
     .where(and(
       eq(queuedConversationMessages.runId, runId),
       eq(queuedConversationMessages.targetWorkerId, workerId),
       eq(queuedConversationMessages.status, "pending"),
     ));
-  return records.length;
+  return {
+    pendingCount: records.length,
+    fromUserCount: records.filter((record) => !record.peerSenderJson).length,
+  };
 }
 
 async function recordQueueDrainDecision(args: {
@@ -468,19 +471,24 @@ export async function drainQueuedWorkerMessagesWithObservation(args: {
   source: string;
   snapshot?: ReturnType<typeof normalizeAgentRecord> | null;
 }) {
-  const pendingCount = await pendingWorkerQueueCount(args.runId, args.workerId);
+  const { pendingCount, fromUserCount } = await pendingWorkerQueueCount(args.runId, args.workerId);
   if (pendingCount === 0) {
     return 0;
   }
 
   const snapshot = args.snapshot ?? null;
   const hasPendingElicitation = hasPendingElicitationSignal(snapshot);
-  const drainable = hasPendingElicitation || isWorkerQueueDrainableStatus(args.workerStatus);
+  // Only the user can answer an open question, so other agents' messages wait.
+  const heldForQuestion = hasPendingElicitation && fromUserCount === 0;
+  const drainable = !heldForQuestion
+    && (hasPendingElicitation || isWorkerQueueDrainableStatus(args.workerStatus));
   await recordQueueDrainDecision({
     ...args,
     pendingCount,
     decision: drainable ? "drain" : "skip",
-    reason: hasPendingElicitation
+    reason: heldForQuestion
+      ? "peer_messages_held_for_question"
+      : hasPendingElicitation
       ? "pending_elicitation"
       : drainable
         ? "worker_drainable"

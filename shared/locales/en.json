@@ -518,6 +518,8 @@
   "conversation.composer.interruptQueuedAria": "Interrupt and send",
   "conversation.composer.interruptQueuedTitle": "Press Escape to stop the current turn and send",
   "queued.message.cancelAria": "Cancel queued message",
+  "queued.message.peerWaiting": "Waiting message from {peer}",
+  "queued.message.peerDismissAria": "Dismiss message from {peer}",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",
   "workers.sidebar.finishedTab": "Finished ({count})",

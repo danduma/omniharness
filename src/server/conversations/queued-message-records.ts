@@ -1,3 +1,4 @@
+import { parseAgentPeerSender } from "@/shared/agent-peers";
 import { normalizeChatAttachments } from "@/lib/chat-attachments";
 import type { queuedConversationMessages } from "@/server/db/schema";
 
@@ -13,6 +14,7 @@ export function serializeQueuedConversationMessage(record: QueuedConversationMes
     targetWorkerId: record.targetWorkerId,
     action: record.action as BusyMessageAction,
     content: record.content,
+    peerSender: parseAgentPeerSender(record.peerSenderJson),
     status: record.status as QueuedConversationMessageStatus,
     lastError: record.lastError,
     attachments: normalizeChatAttachments(record.attachmentsJson ? JSON.parse(record.attachmentsJson) : []),

@@ -242,6 +242,8 @@ export const messages = sqliteTable('messages', {
   editedFromMessageId: text('edited_from_message_id'),
   deliveryStatus: text('delivery_status').notNull().default('delivered'),
   operationFingerprint: text('operation_fingerprint'),
+  // Set when another agent session sent this; null means the user did.
+  peerSenderJson: text('peer_sender_json'),
   deliveryOptionsJson: text('delivery_options_json'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
 });
@@ -261,6 +263,8 @@ export const queuedConversationMessages = sqliteTable('queued_conversation_messa
   content: text('content').notNull(),
   attachmentsJson: text('attachments_json'),
   operationFingerprint: text('operation_fingerprint'),
+  // Set when another agent session sent this; null means the user did.
+  peerSenderJson: text('peer_sender_json'),
   status: text('status').notNull(),
   lastError: text('last_error'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),

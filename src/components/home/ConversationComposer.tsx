@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { WorkerLaunchControls } from "@/components/composer/WorkerLaunchControls";
 import { MobileComposerSettings } from "@/components/composer/MobileComposerSettings";
 import { QueuedMessageDrawer } from "./QueuedMessageDrawer";
+import { WaitingAgentMessages } from "./WaitingAgentMessages";
 import { BranchWorkspaceButton } from "./BranchWorkspaceButton";
 import { modelEffortOptions } from "@/interface/home/utils";
 import { isManualStopCommand, resolveBusyMessageActionForSubmitAction, type BusyComposerBehavior, type BusyMessageAction } from "@/interface/home/busy-message-behavior";
@@ -257,6 +258,11 @@ function ConversationComposerInner({
       }}
       className="group relative mx-auto max-w-3xl"
     >
+      <WaitingAgentMessages
+        messages={queuedMessages}
+        cancellingMessageIds={cancellingQueuedMessageIds}
+        onDismiss={onCancelQueuedMessage}
+      />
       <QueuedMessageDrawer
         messages={queuedMessages}
         cancellingMessageIds={cancellingQueuedMessageIds}
@@ -451,7 +457,7 @@ function ConversationComposerInner({
               isComposing: e.nativeEvent.isComposing,
             })) {
               const hasDraft = Boolean(trimmedCommand || hasAttachments);
-              const hasPendingQueued = queuedMessages.some((message) => message.status === "pending");
+              const hasPendingQueued = queuedMessages.some((message) => message.status === "pending" && !message.peerSender);
               const canInterrupt = Boolean(selectedRunId)
                 && isConversationStoppable
                 && !showMentionPicker

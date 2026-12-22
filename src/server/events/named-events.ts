@@ -902,6 +902,13 @@ export type ConversationEvent =
   // Escape / force-send interruption control plane. See
   // docs/architecture/lifecycle-observability-and-testing.md.
   | {
+      kind: "queue.peer_message_held";
+      runId: string;
+      workerId: string;
+      queuedMessageId: string;
+      reason: "pending_elicitation";
+    }
+  | {
       kind: "queue.interrupt_requested";
       runId: string;
       workerId: string | null;

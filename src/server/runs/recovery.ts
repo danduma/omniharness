@@ -1,6 +1,7 @@
 import fs from "fs";
 import { randomUUID } from "crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
+import { peerSenderFromEnvelope } from "@/lib/agent-communication";
 import { db } from "@/server/db";
 import {
   clarifications,
@@ -1271,6 +1272,7 @@ async function forkDirectRun(args: {
         kind: message.kind,
         content: message.content,
         attachmentsJson: message.attachmentsJson,
+        peerSenderJson: message.peerSenderJson,
         createdAt: message.createdAt,
       });
     }
@@ -1444,6 +1446,7 @@ async function restoreUserMessageFromWorkerStream(
     }
 
     const createdAt = new Date(entry.timestamp);
+    const peerSender = peerSenderFromEnvelope(content);
     const restored: typeof messages.$inferInsert = {
       id: messageId,
       runId: run.id,
@@ -1457,6 +1460,7 @@ async function restoreUserMessageFromWorkerStream(
         size: attachment.sizeBytes,
         storagePath: attachment.storagePath,
       })))),
+      peerSenderJson: peerSender ? JSON.stringify(peerSender) : null,
       // It never reached the agent; recovery is what delivers it now.
       deliveryStatus: "failed",
       createdAt: Number.isNaN(createdAt.getTime()) ? new Date() : createdAt,

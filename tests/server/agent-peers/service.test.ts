@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { inArray } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/server/db";
-import { plans, runs, workers } from "@/server/db/schema";
+import { executionEvents, plans, queuedConversationMessages, runs, workers } from "@/server/db/schema";
+import { cancelQueuedConversationMessage, createQueuedConversationMessage } from "@/server/conversations/queued-messages";
+import { waitForConversationBackgroundTasksForTests } from "@/server/conversations/worker-turn-gate";
 import {
   AgentPeerError,
   listAgentPeers,
@@ -52,7 +54,7 @@ async function createConversation(options: {
 }
 
 describe("agent peer messaging", () => {
-  const sent: Array<{ runId: string; content: string; busyAction: string }> = [];
+  const sent: Array<{ runId: string; content: string; busyAction: string; peerSender?: unknown }> = [];
   let liveAgents: Array<{ name: string; state: string }> = [];
   let tokens: Record<string, string> = {};
 
@@ -81,6 +83,8 @@ describe("agent peer messaging", () => {
   afterEach(async () => {
     setAgentPeerDependenciesForTests(null);
     if (createdRunIds.length > 0) {
+      await db.delete(executionEvents).where(inArray(executionEvents.runId, createdRunIds));
+      await db.delete(queuedConversationMessages).where(inArray(queuedConversationMessages.runId, createdRunIds));
       await db.delete(workers).where(inArray(workers.runId, createdRunIds));
       await db.delete(runs).where(inArray(runs.id, createdRunIds));
       createdRunIds.length = 0;
@@ -121,7 +125,11 @@ describe("agent peer messaging", () => {
       .resolves.toEqual({ to: codex.runId, title: null });
 
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ runId: codex.runId, busyAction: "queue" });
+    expect(sent[0]).toMatchObject({
+      runId: codex.runId,
+      busyAction: "queue",
+      peerSender: { conversationId: self.runId, agent: "claude", title: "Claude side" },
+    });
     expect(parsePeerMessageEnvelope(sent[0].content)).toEqual({
       fromConversation: self.runId,
       fromAgent: "claude",
@@ -134,6 +142,37 @@ describe("agent peer messaging", () => {
       targetRunId: codex.runId,
       queuedMessageId: "queued-1",
     }));
+  });
+
+  it("tells the sender once when the user dismisses its message", async () => {
+    const sender = await createConversation({ projectPath: "/work/app", title: "Sender" });
+    const target = await createConversation({ projectPath: "/work/app", title: "Target" });
+    const queue = (peerSender: Parameters<typeof createQueuedConversationMessage>[0]["peerSender"]) => createQueuedConversationMessage({
+      runId: target.runId, targetWorkerId: target.workerId, action: "queue", content: "hello", peerSender,
+    });
+    const dismiss = async (messageId: string) => {
+      await cancelQueuedConversationMessage({ runId: target.runId, messageId });
+      await waitForConversationBackgroundTasksForTests();
+    };
+
+    const message = await queue({ conversationId: sender.runId });
+    await dismiss(message.id);
+    await dismiss(message.id);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      runId: sender.runId,
+      peerSender: { conversationId: target.runId, title: "Target", notice: "dismissed" },
+    });
+
+    // Neither the user's own messages nor a notice produce another notice.
+    await dismiss((await queue(null)).id);
+    await dismiss((await queue({ conversationId: sender.runId, notice: "dismissed" })).id);
+    expect(sent).toHaveLength(1);
+
+    // A session the user stopped is left stopped.
+    await db.update(runs).set({ status: "cancelled" }).where(inArray(runs.id, [sender.runId]));
+    await dismiss((await queue({ conversationId: sender.runId })).id);
+    expect(sent).toHaveLength(1);
   });
 
   it("accepts a worker id as the address", async () => {

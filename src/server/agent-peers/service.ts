@@ -5,7 +5,7 @@ import { runs, workers } from "@/server/db/schema";
 import { formatPeerMessageEnvelope } from "@/lib/agent-communication";
 import { emitNamedEvent } from "@/server/events/named-events";
 import type { AgentPeerRefusalCode } from "@/server/events/agent-peer-events";
-import { AGENT_PEER_MESSAGE_MAX_LENGTH } from "@/shared/agent-peers";
+import { AGENT_PEER_MESSAGE_MAX_LENGTH, type AgentPeerSender } from "@/shared/agent-peers";
 
 /**
  * Peer messaging between concurrent agent sessions of one project.
@@ -41,7 +41,7 @@ export type AgentPeer = {
 type Dependencies = {
   resolveToken: (token: string) => Promise<string | null>;
   listLiveAgents: () => Promise<Array<{ name: string; state: string }>>;
-  sendConversationMessage: (args: { runId: string; content: string; busyAction: "queue" }) => Promise<unknown>;
+  sendConversationMessage: (args: { runId: string; content: string; busyAction: "queue"; peerSender: AgentPeerSender }) => Promise<unknown>;
 };
 
 const LIVE_AGENT_STATES = new Set(["starting", "idle", "working"]);
@@ -184,7 +184,12 @@ export async function sendAgentPeerMessage(caller: AgentPeerCaller, input: { to?
   });
   let result: unknown;
   try {
-    result = await dependencies.sendConversationMessage({ runId: target.id, content, busyAction: "queue" });
+    result = await dependencies.sendConversationMessage({
+      runId: target.id,
+      content,
+      busyAction: "queue",
+      peerSender: { conversationId: caller.runId, agent: caller.workerType, title: caller.runTitle ?? undefined },
+    });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     emitNamedEvent({ kind: "agent_peer.delivery_failed", runId: caller.runId, workerId: caller.workerId, targetRunId: target.id, reason });
@@ -210,4 +215,53 @@ export async function sendAgentPeerMessage(caller: AgentPeerCaller, input: { to?
     length: body.length,
   });
   return { to: target.id, title: target.title?.trim() || null };
+}
+
+/** Tells the sending session that the user dismissed its message unread. */
+export async function notifyAgentPeerMessageDismissed(args: {
+  sender: AgentPeerSender;
+  targetRunId: string;
+  queuedMessageId: string;
+}) {
+  const { sender, targetRunId, queuedMessageId } = args;
+  const skip = (reason: string) => emitNamedEvent({
+    kind: "agent_peer.dismissal_notice_skipped",
+    runId: sender.conversationId,
+    targetRunId,
+    queuedMessageId,
+    reason,
+  });
+  const senderRun = await db.select().from(runs).where(eq(runs.id, sender.conversationId)).get();
+  if (!senderRun || senderRun.archivedAt) return skip("sender_gone");
+  // A session the user stopped, or that failed, must not be restarted by this.
+  if (["cancelled", "canceled", "failed"].includes(senderRun.status)) return skip("sender_stopped");
+
+  const target = await db.select().from(runs).where(eq(runs.id, targetRunId)).get();
+  const title = target?.title?.trim() || undefined;
+  try {
+    await dependencies.sendConversationMessage({
+      runId: senderRun.id,
+      content: formatPeerMessageEnvelope({
+        fromConversation: targetRunId,
+        fromTitle: title,
+        body: "The user dismissed your message to this conversation before its agent received it, so no reply is coming.",
+      }),
+      busyAction: "queue",
+      peerSender: { conversationId: targetRunId, title, notice: "dismissed" },
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    skip(reason);
+    emitNamedEvent({
+      kind: "error.surfaced",
+      code: "agent_peer.delivery_failed",
+      message: `Could not tell conversation ${senderRun.id} that its message was dismissed: ${reason}`,
+      surface: "log",
+      runId: senderRun.id,
+      conversationId: senderRun.id,
+      cause: error instanceof Error ? { name: error.name, message: error.message } : null,
+    });
+    return;
+  }
+  emitNamedEvent({ kind: "agent_peer.dismissal_notified", runId: senderRun.id, targetRunId, queuedMessageId });
 }
