@@ -115,6 +115,22 @@ describe("human-input responses that the runtime no longer holds", () => {
     expect(res.status).toBe(409);
   });
 
+  it("treats a runtime that no longer has the worker (not_found) as a dead question", async () => {
+    const { runId, workerId } = await seedWorkerWithOpenRequest("elicitation", 4);
+    mockRespondElicitation.mockRejectedValue(
+      Object.assign(new Error("Respond elicitation failed: not_found"), { status: 404 }),
+    );
+
+    const res = await handleAgentElicitationRequest(
+      jsonRequest(`http://localhost/api/agents/${workerId}/elicitation`, { requestId: 4, action: "accept" }),
+      ctx(workerId),
+    );
+
+    expect(res.status).toBe(409);
+    const rows = (await readWorkerOutputEntries(runId, workerId)).filter((entry) => entry.type === "elicitation");
+    expect(rows.at(-1)?.status).toBe("cancelled");
+  });
+
   it("closes the orphaned stream row so the question stops being re-offered", async () => {
     const { runId, workerId } = await seedWorkerWithOpenRequest("elicitation", 2);
     mockRespondElicitation.mockRejectedValue(conflict("Respond elicitation failed: no_pending_elicitations"));

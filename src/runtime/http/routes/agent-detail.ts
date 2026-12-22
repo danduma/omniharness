@@ -28,11 +28,13 @@ function isMissingAgentError(error: unknown) {
  * Human-input responses race the runtime: by the time the user clicks, the
  * request may already have been answered elsewhere or torn down with the turn.
  * That is a 409 from the runtime, and the client renders it very differently
- * from a genuine failure — so don't flatten it into a 500.
+ * from a genuine failure — so don't flatten it into a 500. A runtime 404
+ * (`not_found`: it no longer has that worker at all) is just as stale and is
+ * reported the same way.
  */
 function humanInputErrorStatus(error: unknown) {
   const status = (error as { status?: unknown } | null)?.status;
-  return status === 409 ? 409 : 500;
+  return status === 409 || status === 404 || isMissingAgentError(error) ? 409 : 500;
 }
 
 type WorkerOutputEntry = NonNullable<AgentRecord["outputEntries"]>[number];

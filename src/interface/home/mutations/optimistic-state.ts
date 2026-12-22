@@ -309,7 +309,7 @@ export function applyElicitationOptimisticUpdate(
 export function isAlreadyResolvedHumanInputError(error: unknown) {
   const descriptor = buildInlineError(error);
   return descriptor.status === 409
-    || /\bno_pending_(?:elicitations|permissions)\b/i.test(descriptor.message);
+    || /\bno_pending_(?:elicitations|permissions)\b|\bfailed: not_found\b/i.test(descriptor.message);
 }
 
 export function applyPermissionOptimisticUpdate(
