@@ -140,6 +140,41 @@ install_claude_acp() {
   return 1
 }
 
+# New Claude models reach OmniHarness through the Claude Agent SDK, which ships
+# the Claude Code binary. The adapter pins one exact SDK version and the SDK
+# often releases first, so an adapter that is "current" can still lack a model.
+# Move the adapter's own SDK to the newest release its pin's caret range
+# allows (same 0.x minor); the next adapter release replaces it wholesale.
+refresh_claude_agent_sdk() {
+  local sdk="@anthropic-ai/claude-agent-sdk"
+  local npm_root adapter_dir pinned installed latest
+  have_command npm && have_command node || return 0
+  npm_root="$(npm root -g 2>/dev/null || true)"
+  adapter_dir="$npm_root/@agentclientprotocol/claude-agent-acp"
+  [ -f "$adapter_dir/package.json" ] || return 0
+  pinned="$(node -e 'const v=(require(process.argv[1]).dependencies||{})[process.argv[2]]||"";process.stdout.write(v.replace(/^[\^~=]/,""))' "$adapter_dir/package.json" "$sdk" 2>/dev/null || true)"
+  installed="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$adapter_dir/node_modules/$sdk/package.json" 2>/dev/null || true)"
+  [ -n "$pinned" ] && [ -n "$installed" ] || return 0
+  latest="$(npm view "$sdk@^$pinned" version --json 2>/dev/null \
+    | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const v=JSON.parse(s);process.stdout.write(String(Array.isArray(v)?v.at(-1):v))}catch{}})' 2>/dev/null || true)"
+  if [ -z "$latest" ] || [ "$latest" = "$installed" ]; then
+    echo "  -> bundled \`$sdk\` $installed is current"
+    return 0
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  -> would move bundled \`$sdk\` from $installed to $latest"
+    return 0
+  fi
+  echo "  -> moving bundled \`$sdk\` from $installed to $latest"
+  if (cd "$adapter_dir" && npm install "$sdk@$latest" --save-exact --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund); then
+    # npm leaves empty scope folders for the omitted dev packages.
+    find "$adapter_dir/node_modules" -mindepth 1 -maxdepth 1 -type d -empty -delete 2>/dev/null || true
+    return 0
+  fi
+  echo "  -> failed to update bundled \`$sdk\`" >&2
+  return 1
+}
+
 installed_npm_package_version() {
   local package_name="$1"
   local package_json
@@ -817,6 +852,10 @@ else
     echo "claude: not detected; installing the Claude ACP adapter and bundled SDK"
   fi
   try_install install_claude_acp "@agentclientprotocol/claude-agent-acp"
+fi
+
+if [ "$INSTALL_MISSING" -eq 0 ] && have_command claude-agent-acp; then
+  try_install refresh_claude_agent_sdk
 fi
 
 

@@ -45,6 +45,51 @@ describe("install-agent-acp.sh", () => {
     expect(fs.readFileSync(npmLogPath, "utf8")).toContain("install -g @agentclientprotocol/claude-agent-acp");
   });
 
+  it.each([
+    { latest: "0.3.355", expectInstall: true },
+    { latest: "0.3.353", expectInstall: false },
+  ])("moves the adapter's bundled Claude Agent SDK to the newest compatible release ($latest)", ({ latest, expectInstall }) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
+    tempDirs.push(tempDir);
+    const binDir = path.join(tempDir, "bin");
+    const npmRoot = path.join(tempDir, "global");
+    const adapterDir = path.join(npmRoot, "@agentclientprotocol", "claude-agent-acp");
+    const sdkDir = path.join(adapterDir, "node_modules", "@anthropic-ai", "claude-agent-sdk");
+    fs.mkdirSync(binDir);
+    fs.mkdirSync(sdkDir, { recursive: true });
+    fs.writeFileSync(path.join(adapterDir, "package.json"), JSON.stringify({
+      version: "0.119.0", dependencies: { "@anthropic-ai/claude-agent-sdk": "0.3.353" },
+    }));
+    fs.writeFileSync(path.join(sdkDir, "package.json"), JSON.stringify({ version: "0.3.353" }));
+    const npmLogPath = path.join(tempDir, "npm.log");
+    createFakeBin("codex-acp", binDir);
+    createFakeBin("claude-agent-acp", binDir);
+    createFakeBin("npm", binDir, `#!/bin/sh
+echo "$PWD: $@" >> "${npmLogPath}"
+case "$1 $2" in
+  "root -g") echo "${npmRoot}" ;;
+  "view @agentclientprotocol/claude-agent-acp") echo "0.119.0" ;;
+  "view @anthropic-ai/claude-agent-sdk@^0.3.353") echo '["0.3.353","0.3.354","${latest}"]' ;;
+esac
+exit 0
+`);
+    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--ensure-only"], {
+      env: { ...process.env, HOME: tempDir, CARGO_HOME: path.join(tempDir, ".cargo"),
+        PATH: `${binDir}:${path.dirname(process.execPath)}:/usr/bin:/bin` },
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(0);
+    const installs = fs.readFileSync(npmLogPath, "utf8").split("\n").filter((line) => line.includes(": install "));
+    if (expectInstall) {
+      expect(installs).toEqual([
+        `${adapterDir}: install @anthropic-ai/claude-agent-sdk@0.3.355 --save-exact --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund`,
+      ]);
+    } else {
+      expect(installs).toEqual([]);
+      expect(result.stdout).toContain("bundled `@anthropic-ai/claude-agent-sdk` 0.3.353 is current");
+    }
+  });
+
   it("checks installed adapters without registry access in install-missing mode", () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
     tempDirs.push(tempDir);

@@ -190,6 +190,48 @@ function Install-ClaudeAcp {
   Write-Host "  -> installed `@agentclientprotocol/claude-agent-acp`"
 }
 
+# New Claude models arrive in the Claude Agent SDK, which the adapter pins to
+# one exact version and which often releases first. Move the adapter's own SDK
+# to the newest release its pin's caret range allows (same 0.x minor).
+function Update-ClaudeAgentSdk {
+  $sdk = "@anthropic-ai/claude-agent-sdk"
+  if (-not (Test-Command "npm")) { return }
+  $npmRoot = (npm root -g 2>$null)
+  if (-not $npmRoot) { return }
+  $adapterDir = Join-Path $npmRoot.Trim() "@agentclientprotocol\claude-agent-acp"
+  $adapterJson = Join-Path $adapterDir "package.json"
+  $sdkJson = Join-Path $adapterDir "node_modules\$sdk\package.json"
+  if (-not (Test-Path -LiteralPath $adapterJson -PathType Leaf) -or -not (Test-Path -LiteralPath $sdkJson -PathType Leaf)) { return }
+  $pinned = (Get-Content -Raw -LiteralPath $adapterJson | ConvertFrom-Json).dependencies.$sdk
+  if (-not $pinned) { return }
+  $pinned = $pinned -replace '^[\^~=]', ''
+  $installed = (Get-Content -Raw -LiteralPath $sdkJson | ConvertFrom-Json).version
+  try {
+    $versions = npm view "$sdk@^$pinned" version --json 2>$null | Out-String | ConvertFrom-Json
+  } catch {
+    return
+  }
+  $latest = @($versions)[-1]
+  if (-not $latest -or $latest -eq $installed) {
+    Write-Host "  -> bundled $sdk $installed is current"
+    return
+  }
+  if ($DryRun) {
+    Write-Host "  -> would move bundled $sdk from $installed to $latest"
+    return
+  }
+  Write-Host "  -> moving bundled $sdk from $installed to $latest"
+  Push-Location -LiteralPath $adapterDir
+  try {
+    npm install "$sdk@$latest" --save-exact --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+    if ($LASTEXITCODE -ne 0) { throw "Updating bundled $sdk failed (exit $LASTEXITCODE)" }
+    # npm leaves empty scope folders for the omitted dev packages.
+    Get-ChildItem -LiteralPath "node_modules" -Directory | Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force) } | Remove-Item -Force
+  } finally {
+    Pop-Location
+  }
+}
+
 function Add-InstallDirToUserPath {
   $currentPath = [Environment]::GetEnvironmentVariable("Path", "User")
   $parts = @()
@@ -266,6 +308,10 @@ if (Test-Command "claude-agent-acp") {
 } else {
   Write-Host "claude: not detected; installing the Claude ACP adapter and bundled SDK"
   Install-ClaudeAcp
+}
+
+if (Test-Command "claude-agent-acp") {
+  Update-ClaudeAgentSdk
 }
 
 if ($AddToPath) {
