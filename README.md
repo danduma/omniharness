@@ -154,8 +154,11 @@ Start the runner directly with `pnpm runner`. Use `--no-static` for a supported
 API-only deployment, or `--static-dir <path>` for an explicit interface
 artifact. Production starts, including the in-app **Restart server** action,
 check `dist/interface/.build-state.json` and rebuild the web interface only
-when the artifact is missing, incomplete, or stale. Development mode uses Vite
-and does not run this production rebuild gate.
+when the artifact is missing, incomplete, or stale, so a restart after
+`git pull` serves the pulled interface. If that rebuild fails while a complete
+earlier build exists, the runner starts on the earlier build and logs the
+failure; run `pnpm build` to see the error. Development mode uses Vite and does
+not run this production rebuild gate.
 
 ## Reach it from your phone or another Mac
 

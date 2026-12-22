@@ -8,7 +8,7 @@ describe("startup checks", () => {
     ["win32", "C:\\repo", "C:\\repo\\scripts\\ensure-interface-build.mjs"],
   ] as const)("never installs or refreshes agents during %s startup", (platform, root, script) => {
     expect(buildStartupCommands({ root, platform })).toEqual([
-      { command: process.execPath, args: [script, "--prefer-existing"] },
+      { command: process.execPath, args: [script, "--fallback-to-existing"] },
     ]);
   });
 
@@ -24,7 +24,7 @@ describe("startup checks", () => {
       },
     });
     expect(status).toBe(0);
-    expect(calls).toEqual([`${process.execPath} /repo/scripts/ensure-interface-build.mjs --prefer-existing`]);
+    expect(calls).toEqual([`${process.execPath} /repo/scripts/ensure-interface-build.mjs --fallback-to-existing`]);
   });
 
   it("propagates a failed local interface check", () => {

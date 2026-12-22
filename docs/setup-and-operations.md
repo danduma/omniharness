@@ -247,8 +247,8 @@ the next scheduled check.
 
 Update output is appended to `~/.omniharness/agent-updates/agent-updates.log`.
 Named `agent.update_*` events (and `error.surfaced` on failure) are available in
-`GET /api/events/log`. Automatic startup serves the existing built interface;
-run `pnpm build` or the setup launcher to publish interface source changes.
+`GET /api/events/log`. Starts and restarts rebuild the interface when its
+source changed, falling back to the previous build if that rebuild fails.
 Force an immediate refresh with:
 
 ```bash

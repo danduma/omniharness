@@ -11,7 +11,7 @@ const helper = await import(pathToFileURL(
 ).href) as {
   ensureInterfaceBuild: (options: {
     root: string;
-    preferExisting?: boolean;
+    fallbackToExisting?: boolean;
     run: (command: string, args: string[]) => { status: number | null };
   }) => number;
 };
@@ -21,29 +21,45 @@ describe("production interface start freshness", () => {
     expect(packageJson.scripts.prestart).toBe("node ./scripts/ensure-startup.mjs");
   });
 
-  it("checks only existing compiled assets for automatic startup", () => {
+  it("rebuilds a stale interface on startup so pulled source changes are served", () => {
     const actions: string[][] = [];
     expect(helper.ensureInterfaceBuild({
       root: "/repo",
-      preferExisting: true,
-      run: (_command, args) => { actions.push(args); return { status: 0 }; },
-    })).toBe(0);
-    expect(actions).toEqual([["/repo/scripts/interface-build-state.mjs", "--check-output"]]);
-  });
-
-  it("repairs missing compiled assets even when startup prefers existing output", () => {
-    const actions: string[][] = [];
-    expect(helper.ensureInterfaceBuild({
-      root: "/repo",
-      preferExisting: true,
+      fallbackToExisting: true,
       run: (_command, args) => {
         actions.push(args);
-        return { status: args.includes("--check-output") ? 10 : 0 };
+        return { status: args.includes("--check") ? 10 : 0 };
       },
     })).toBe(0);
-    expect(actions[0]).toContain("--check-output");
+    expect(actions[0]).toEqual(["/repo/scripts/interface-build-state.mjs", "--check"]);
     expect(actions[1]).toContain("build");
     expect(actions[2]).toContain("--write");
+  });
+
+  it("keeps serving the previous build when a startup rebuild fails", () => {
+    const actions: string[][] = [];
+    expect(helper.ensureInterfaceBuild({
+      root: "/repo",
+      fallbackToExisting: true,
+      run: (_command, args) => {
+        actions.push(args);
+        if (args.includes("--check")) return { status: 10 };
+        if (args.includes("build")) return { status: 7 };
+        return { status: 0 };
+      },
+    })).toBe(0);
+    expect(actions.map((args) => args.at(-1))).toEqual(["--check", "build", "--check-output"]);
+  });
+
+  it("refuses to start when a startup rebuild fails and no complete build exists", () => {
+    expect(helper.ensureInterfaceBuild({
+      root: "/repo",
+      fallbackToExisting: true,
+      run: (_command, args) => {
+        if (args.includes("--check") || args.includes("--check-output")) return { status: 10 };
+        return { status: 7 };
+      },
+    })).toBe(7);
   });
 
   it("does not rebuild when the interface fingerprint is current", () => {

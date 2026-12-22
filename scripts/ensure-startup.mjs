@@ -12,7 +12,7 @@ export function buildStartupCommands({ root = process.cwd(), platform = process.
   return [
     {
       command: process.execPath,
-      args: [pathApi.join(scriptsDir, "ensure-interface-build.mjs"), "--prefer-existing"],
+      args: [pathApi.join(scriptsDir, "ensure-interface-build.mjs"), "--fallback-to-existing"],
     },
   ];
 }

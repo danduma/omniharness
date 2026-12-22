@@ -21,13 +21,20 @@ function packageManagerCommand() {
   return { command: "pnpm", args: ["build"] };
 }
 
+/**
+ * Rebuild the production interface when its source fingerprint changed.
+ *
+ * `fallbackToExisting` is for starts and restarts: a pulled interface change
+ * must reach the browser without a manual `pnpm build`, but a failed build
+ * must not keep the server down while a complete earlier build exists.
+ */
 export function ensureInterfaceBuild({
   root = process.cwd(),
-  preferExisting = process.argv.includes("--prefer-existing"),
+  fallbackToExisting = process.argv.includes("--fallback-to-existing"),
   run = (command, args) => defaultRun(command, args, root),
 } = {}) {
   const stateScript = path.join(root, "scripts", "interface-build-state.mjs");
-  const check = run(process.execPath, [stateScript, preferExisting ? "--check-output" : "--check"]);
+  const check = run(process.execPath, [stateScript, "--check"]);
 
   if (check.status === 0) {
     return 0;
@@ -40,6 +47,10 @@ export function ensureInterfaceBuild({
   const buildCommand = packageManagerCommand();
   const build = run(buildCommand.command, buildCommand.args);
   if (build.status !== 0) {
+    if (fallbackToExisting && run(process.execPath, [stateScript, "--check-output"]).status === 0) {
+      process.stderr.write("[omniharness] Interface build failed; serving the previous build. Run pnpm build to see the error.\n");
+      return 0;
+    }
     return build.status ?? 1;
   }
 
