@@ -5,6 +5,7 @@ import { Terminal } from "@/components/Terminal";
 import {
   buildMessageModelAttribution,
   formatMessageModelAttribution,
+  readConfigOptionSelections,
 } from "@/components/terminal/model-attribution";
 import type { WorkerEntry } from "@/server/workers/entries-types";
 
@@ -102,6 +103,38 @@ describe("buildMessageModelAttribution", () => {
 
     expect(attribution.get("message-1")).toEqual({ model: "claude-opus-5", effort: "low" });
     expect(attribution.get("message-2")).toBeUndefined();
+  });
+});
+
+describe("readConfigOptionSelections", () => {
+  // The option list Claude Code reported for an Opus 5.6 session.
+  const modelOptions = [
+    { value: "default", name: "Default (recommended)", description: "Opus 5.6" },
+    { value: "opus", name: "Opus 5.6", description: "For complex work and everyday tasks" },
+    { value: "claude-opus-5-5", name: "Opus 5.5", description: "For complex work and everyday tasks" },
+    { value: "fable", name: "Fable 5.2", description: "For your toughest challenges" },
+    { value: "haiku", name: "Haiku", description: "Uses your limits ~2x faster than Opus 5.6" },
+  ];
+  const selectionFor = (currentValue: string) => readConfigOptionSelections({
+    configOptions: [
+      { id: "model", currentValue, options: modelOptions },
+      { id: "effort", currentValue: "medium" },
+    ],
+  });
+
+  test.each([
+    ["opus", "Opus 5.6"],
+    ["default", "Opus 5.6"],
+    ["fable", "Fable 5.2"],
+    ["claude-opus-5-5", "claude-opus-5-5"],
+    ["haiku", "haiku"],
+    ["sonnet", "sonnet"],
+  ])("names the version behind %s", (currentValue, model) => {
+    expect(selectionFor(currentValue)).toEqual({ model, effort: "medium" });
+  });
+
+  test("labels an aliased Opus message with its version", () => {
+    expect(formatMessageModelAttribution(selectionFor("opus")?.model, "medium")).toBe("Opus 5.6 (Medium)");
   });
 });
 

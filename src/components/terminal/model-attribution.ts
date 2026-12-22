@@ -40,6 +40,29 @@ function asNonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
+const VERSIONED_CLAUDE_NAME = /^(?:claude\s+)?(?:opus|sonnet|haiku|fable|mythos)\s+\d/i;
+
+/**
+ * Claude reports the newest model of a family by its alias (`opus`, `default`)
+ * rather than its id, so the bare value reads as "Opus" with no version. The
+ * same payload's option list names what that alias currently is: `opus` is
+ * "Opus 5.6", and `default` is "Default (recommended)" described as
+ * "Opus 5.6". Only a name that carries a version is used; marketing copy in
+ * other descriptions is never read as a model.
+ */
+function resolveModelAlias(option: Record<string, unknown>, value: string) {
+  if (/\d/.test(value) || !Array.isArray(option.options)) {
+    return value;
+  }
+  const selected = option.options.map(asRecord).find((entry) => asNonEmptyString(entry?.value) === value);
+  const name = asNonEmptyString(selected?.name);
+  if (name && /\d/.test(name) && !/^default\b/i.test(name)) {
+    return name;
+  }
+  const description = asNonEmptyString(selected?.description);
+  return description && VERSIONED_CLAUDE_NAME.test(description) ? description : value;
+}
+
 /**
  * Read the model and effort selections out of a `config_option` payload.
  *
@@ -63,7 +86,7 @@ export function readConfigOptionSelections(raw: unknown): MessageModelAttributio
       continue;
     }
     if (id === "model") {
-      model = value;
+      model = resolveModelAlias(record!, value);
     } else if (id === "effort" || id === "reasoning_effort") {
       effort = value;
     }
