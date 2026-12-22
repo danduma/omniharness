@@ -182,6 +182,15 @@ function Install-ClaudeAcp {
     Write-Host "  -> would install the latest official `@agentclientprotocol/claude-agent-acp` with `npm install -g`"
     return
   }
+  # An interrupted global upgrade leaves npm's staging copy beside the package;
+  # every later upgrade then fails with ENOTEMPTY.
+  $npmRoot = (npm root -g 2>$null)
+  if ($npmRoot) {
+    $scopeDir = Join-Path $npmRoot.Trim() "@agentclientprotocol"
+    if (Test-Path -LiteralPath $scopeDir -PathType Container) {
+      Get-ChildItem -LiteralPath $scopeDir -Directory -Force -Filter ".claude-agent-acp-*" | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  }
   npm install -g "@agentclientprotocol/claude-agent-acp@latest"
   if ($LASTEXITCODE -ne 0) { throw "Claude ACP npm installation failed (exit $LASTEXITCODE)" }
   if (-not (Test-Command "claude-agent-acp")) {

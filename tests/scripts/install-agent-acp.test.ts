@@ -90,6 +90,39 @@ exit 0
     }
   });
 
+  it("clears npm's leftover staging copy before upgrading the Claude adapter", () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
+    tempDirs.push(tempDir);
+    const binDir = path.join(tempDir, "bin");
+    const npmRoot = path.join(tempDir, "global");
+    const scopeDir = path.join(npmRoot, "@agentclientprotocol");
+    const staleDir = path.join(scopeDir, ".claude-agent-acp-nXlC4EyV");
+    fs.mkdirSync(binDir);
+    fs.mkdirSync(path.join(staleDir, "dist"), { recursive: true });
+    fs.mkdirSync(path.join(scopeDir, "claude-agent-acp"), { recursive: true });
+    fs.writeFileSync(path.join(scopeDir, "claude-agent-acp", "package.json"), JSON.stringify({ version: "0.100.0" }));
+    createFakeBin("codex-acp", binDir);
+    createFakeBin("claude-agent-acp", binDir);
+    const sawStalePath = path.join(tempDir, "saw-stale.txt");
+    createFakeBin("npm", binDir, `#!/bin/sh
+case "$1 $2" in
+  "root -g") echo "${npmRoot}" ;;
+  "view @agentclientprotocol/claude-agent-acp") echo "0.119.0" ;;
+  "install -g") [ -d "${staleDir}" ] && echo yes > "${sawStalePath}" ;;
+esac
+exit 0
+`);
+    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--ensure-only"], {
+      env: { ...process.env, HOME: tempDir, CARGO_HOME: path.join(tempDir, ".cargo"),
+        PATH: `${binDir}:${path.dirname(process.execPath)}:/usr/bin:/bin` },
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("is outdated; refreshing it");
+    expect(fs.existsSync(staleDir)).toBe(false);
+    expect(fs.existsSync(sawStalePath)).toBe(false);
+  });
+
   it("checks installed adapters without registry access in install-missing mode", () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
     tempDirs.push(tempDir);

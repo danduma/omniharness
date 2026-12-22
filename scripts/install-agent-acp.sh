@@ -127,6 +127,15 @@ install_claude_acp() {
     return 1
   fi
 
+  # An interrupted global upgrade leaves npm's staging copy beside the package
+  # (`.claude-agent-acp-XXXX`); every later upgrade then fails with ENOTEMPTY
+  # and the half-replaced install keeps a non-executable entrypoint.
+  local npm_root
+  npm_root="$(npm root -g 2>/dev/null || true)"
+  if [ -n "$npm_root" ] && [ -d "$npm_root/@agentclientprotocol" ]; then
+    find "$npm_root/@agentclientprotocol" -mindepth 1 -maxdepth 1 -type d -name '.claude-agent-acp-*' -exec rm -rf {} + 2>/dev/null || true
+  fi
+
   if npm install -g "$package_name"; then
     if ! have_command claude-agent-acp; then
       echo "  -> failed to install \`$package_name\`: claude-agent-acp is still missing from PATH" >&2
