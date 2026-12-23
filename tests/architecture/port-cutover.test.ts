@@ -18,6 +18,7 @@ const excludedDirectories = new Set([
   "vibes",
 ]);
 const excludedDocuments = new Set([
+  ".claude/settings.local.json", // Gitignored, machine-local permission history.
   "docs/architecture/conversation-ui-regression-lessons.md",
   "docs/architecture/frontend-state-and-rendering.md",
   "docs/architecture/hot-path-responsiveness-and-resource-leaks.md",
