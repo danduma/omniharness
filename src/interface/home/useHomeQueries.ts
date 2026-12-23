@@ -11,6 +11,8 @@ import type { AuthSessionResponse, ProjectFilesResponse, SettingsResponse, Worke
 export interface UseHomeQueriesParams {
   currentProjectScope: string | null;
   bootstrapId?: string | null;
+  /** False once the user has switched to another server. */
+  isServerActive?: () => boolean;
   loadProjectFiles?: boolean;
   loadWorkerCatalog?: boolean;
   initialQueries?: {
@@ -29,6 +31,7 @@ export function shouldEnableWorkerCatalogQuery(args: {
 export function useHomeQueries({
   currentProjectScope,
   bootstrapId,
+  isServerActive = () => true,
   loadProjectFiles = false,
   loadWorkerCatalog = false,
   initialQueries,
@@ -46,7 +49,9 @@ export function useHomeQueries({
       queryClient.setQueryData(["auth-session"], initialQueries.session);
     }
     if (initialQueries?.settings) {
-      queryClient.setQueryData(["settings"], initialQueries.settings);
+      // A switch back re-applies settings of unknown age (another device may
+      // have changed them), so mark them stale and let the mount refetch.
+      queryClient.setQueryData(["settings"], initialQueries.settings, { updatedAt: 0 });
     }
     primedBootstrapIdRef.current = bootstrapId;
   }
@@ -73,6 +78,9 @@ export function useHomeQueries({
     staleTime: initialQueries?.settings ? 5_000 : 0,
     queryFn: async () => {
       const data = await runtimeApis.settings.load() as SettingsResponse;
+      // These managers are shared by all servers: a late reply must not put one
+      // server's projects on another's screen.
+      if (!isServerActive()) return data;
       settingsDraftManager.hydrate(data.values || {});
       setApiKeys((prev) => ({ ...prev, ...settingsDraftManager.getSnapshot().draft }));
       setSettingsDiagnostics(data.diagnostics ?? []);

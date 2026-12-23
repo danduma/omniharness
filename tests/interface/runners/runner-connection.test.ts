@@ -158,6 +158,69 @@ describe("RunnerConnection", () => {
     connection.stop();
   });
 
+  function settingsConnection(settings: { load: () => Promise<unknown>; save: (input: unknown) => Promise<unknown> }) {
+    const transport = runtime({
+      apis: { settings } as unknown as RuntimeAPIs,
+      bootstrap: async () => bootstrap({
+        id: "original",
+        initialQueries: { session: null, settings: { values: { PROJECTS: '["/a"]', THEME: "dark" }, secrets: {} } },
+      }),
+    });
+    return new RunnerConnection({
+      profile: profile(),
+      runtimeFactory: async () => transport.api,
+      persistence: persistence(),
+    });
+  }
+
+  it("keeps a project added after connecting when the user switches away and back", async () => {
+    const connection = settingsConnection({ load: vi.fn(), save: async () => ({ ok: true }) });
+    await connection.start();
+    connection.setActive(true);
+    await connection.getRuntimeAPIs()!.settings.save({ PROJECTS: '["/a","/b"]', OPENAI_API_KEY: "secret" });
+    connection.setActive(false);
+    connection.setActive(true);
+
+    expect(connection.getSnapshot().bootstrap?.initialQueries.settings?.values).toEqual({
+      PROJECTS: '["/a","/b"]',
+      THEME: "dark",
+    });
+    connection.stop();
+  });
+
+  it("does not remember a project list the server failed to save", async () => {
+    const connection = settingsConnection({ load: vi.fn(), save: async () => { throw new Error("offline"); } });
+    await connection.start();
+    await expect(connection.getRuntimeAPIs()!.settings.save({ PROJECTS: '["/a","/b"]' })).rejects.toThrow("offline");
+    expect(connection.getSnapshot().bootstrap?.initialQueries.settings?.values.PROJECTS).toBe('["/a"]');
+    connection.stop();
+  });
+
+  it("remembers reloaded settings, and never returns ones read before an overlapping save", async () => {
+    let stored = '["/a"]';
+    let releaseFirstLoad!: () => void;
+    const firstLoad = new Promise<void>((resolve) => { releaseFirstLoad = resolve; });
+    const load = vi.fn(async () => {
+      const values = { PROJECTS: stored };
+      if (load.mock.calls.length === 1) await firstLoad;
+      return { values, secrets: {} };
+    });
+    const connection = settingsConnection({
+      load,
+      save: async (input) => { stored = (input as { PROJECTS: string }).PROJECTS; },
+    });
+    await connection.start();
+    const settings = connection.getRuntimeAPIs()!.settings;
+    const loading = settings.load();
+    await vi.waitFor(() => expect(load).toHaveBeenCalledOnce());
+    await settings.save({ PROJECTS: '["/a","/b"]' });
+    releaseFirstLoad();
+
+    expect(await loading).toMatchObject({ values: { PROJECTS: '["/a","/b"]' } });
+    expect(connection.getSnapshot().bootstrap?.initialQueries.settings?.values.PROJECTS).toBe('["/a","/b"]');
+    connection.stop();
+  });
+
   it("connects, owns one main stream, and detaches only terminal streams when inactive", async () => {
     const transport = runtime({
       onOpen: (handlers) => handlers.onOpen?.(),

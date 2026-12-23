@@ -9,6 +9,7 @@ import type {
   RuntimeSubscription,
 } from "@/runtime-api/types";
 import type { HomeBootstrapPayload } from "@/shared/bootstrap";
+import type { SettingsResponse } from "@/shared/home-types";
 import type {
   RunnerIdentityLearningResult,
   RunnerProfile,
@@ -116,6 +117,14 @@ export function calculateRunnerReconnectDelay(attempt: number, random = Math.ran
   const exponential = 1_000 * 2 ** Math.max(0, Math.floor(attempt));
   const jittered = exponential * (0.5 + Math.max(0, Math.min(1, random)));
   return Math.min(300_000, Math.max(250, Math.round(jittered)));
+}
+
+/** Only keys the server already reports in the clear, so a saved secret is never retained here. */
+function pickReadableSettings(input: unknown, readable: Record<string, string>) {
+  return Object.fromEntries(Object.entries((input ?? {}) as Record<string, unknown>).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string"
+      && (entry[0] === "PROJECTS" || Object.hasOwn(readable, entry[0])),
+  ));
 }
 
 function normalizeRuntimeError(error: unknown): RuntimeApiError {
@@ -243,6 +252,8 @@ export class RunnerConnection extends StateManager<RunnerConnectionSnapshot> {
   private resyncing = false;
   private cursor: string | null;
   private readonly resyncTimes: number[] = [];
+  private settingsRevision = 0;
+  private readonly pendingSettingsSaves = new Set<Promise<unknown>>();
   readonly previewCache = new BoundedRunnerPreviewCache<unknown>();
 
   constructor(options: {
@@ -380,7 +391,7 @@ export class RunnerConnection extends StateManager<RunnerConnectionSnapshot> {
   private async connectGeneration(generation: number) {
     try {
       this.profile = this.persistence.getProfile(this.profile.id) ?? this.profile;
-      const runtime = await this.runtimeFactory(this.profile);
+      const runtime = this.trackSettings(await this.runtimeFactory(this.profile));
       const loadCompatibleBootstrap = async () => {
         const candidate = await runtime.bootstrap.load({});
         if (!this.isCurrent(generation)) return null;
@@ -481,6 +492,66 @@ export class RunnerConnection extends StateManager<RunnerConnectionSnapshot> {
       if (!this.isCurrent(generation)) return;
       this.handleConnectionError(normalizeRuntimeError(error));
     }
+  }
+
+  /**
+   * HomeApp is seeded from `bootstrap` on every server switch, so the settings
+   * in it must follow what this server has stored since connecting. Otherwise
+   * switching back restores the old project list, hiding any project added
+   * in the meantime.
+   */
+  private trackSettings(runtime: RunnerConnectionRuntime): RunnerConnectionRuntime {
+    if (!runtime.apis?.settings) return runtime;
+    const settings = runtime.apis.settings;
+    return {
+      ...runtime,
+      apis: {
+        ...runtime.apis,
+        settings: {
+          ...settings,
+          load: async (options) => {
+            // A reply read before an overlapping save would undo that save.
+            for (;;) {
+              await Promise.allSettled(this.pendingSettingsSaves);
+              const revision = this.settingsRevision;
+              const loaded = await settings.load(options);
+              if (revision !== this.settingsRevision) continue;
+              this.patchBootstrapSettings(() => loaded as SettingsResponse);
+              return loaded;
+            }
+          },
+          save: async (input, options) => {
+            this.settingsRevision += 1;
+            const saving = settings.save(input, options);
+            this.pendingSettingsSaves.add(saving);
+            try {
+              const result = await saving;
+              this.patchBootstrapSettings((current) => current && {
+                ...current,
+                values: { ...current.values, ...pickReadableSettings(input, current.values) },
+              });
+              return result;
+            } finally {
+              this.pendingSettingsSaves.delete(saving);
+            }
+          },
+        },
+      },
+    };
+  }
+
+  private patchBootstrapSettings(update: (current: SettingsResponse | null) => SettingsResponse | null) {
+    const { bootstrap } = this.getSnapshot();
+    if (!bootstrap) return;
+    this.patch({
+      bootstrap: {
+        ...bootstrap,
+        initialQueries: {
+          ...bootstrap.initialQueries,
+          settings: update(bootstrap.initialQueries?.settings ?? null),
+        },
+      },
+    });
   }
 
   private isCurrent(generation: number) {

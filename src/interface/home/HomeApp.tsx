@@ -524,6 +524,7 @@ export function HomeApp({
   } = useHomeQueries({
     currentProjectScope,
     bootstrapId: bootstrap?.id,
+    isServerActive: () => runnerConnection?.getSnapshot().active ?? true,
     loadWorkerCatalog: shouldLoadWorkerCatalog,
     initialQueries: bootstrap?.initialQueries,
   });

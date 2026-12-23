@@ -2,6 +2,7 @@
 
 import type React from "react";
 import { useCallback } from "react";
+import { mergeAppErrors } from "@/lib/app-errors";
 import type { ProjectFileReference } from "@/lib/project-file-links";
 import {
   GIT_AUTO_COMMIT_MILESTONES_SETTING,
@@ -15,7 +16,7 @@ import { sideWindowManager } from "./SideWindowManager";
 import { gitWorkspaceManager, type GitWorkspaceLaunchRequest } from "./GitWorkspaceManager";
 import { shouldOpenMobileSideWindow } from "./side-window-viewport";
 import type { MessageRecord, RunRecord, SidebarRun } from "./types";
-import { parseProjectList, reorderExplicitProjectPaths, type ProjectDropPlacement } from "./utils";
+import { buildInlineError, parseProjectList, reorderExplicitProjectPaths, type ProjectDropPlacement } from "./utils";
 import { useRuntimeAPIs } from "@/runtime-api/provider";
 
 type MutationsRef = {
@@ -77,6 +78,7 @@ export function useConversationActions({
     setRightSidebarOpen,
     setMobileWorkersOpen,
     setApiKeys,
+    setRuntimeErrors,
     setDeletingRun,
   } = homeUiSetters;
 
@@ -91,20 +93,30 @@ export function useConversationActions({
     setMobileNavOpen(false);
   };
 
+  // Save only the project list: posting every setting back would also restore
+  // stale copies of settings changed elsewhere.
+  const saveProjects = (update: (projects: string[]) => string[]) => {
+    const previous = homeUiStateManager.getSnapshot().apiKeys.PROJECTS ?? "[]";
+    const currentProjects = parseProjectList(previous);
+    const nextProjects = update(currentProjects);
+    if (nextProjects === currentProjects) return;
+
+    const PROJECTS = JSON.stringify(nextProjects);
+    setApiKeys((current) => ({ ...current, PROJECTS }));
+    runtimeApis.settings.save({ PROJECTS }).catch((error: unknown) => {
+      setApiKeys((current) => current.PROJECTS === PROJECTS ? { ...current, PROJECTS: previous } : current);
+      setRuntimeErrors((current) => mergeAppErrors(current, [
+        buildInlineError(error, { source: "Settings", action: "Save project list" }),
+      ]));
+    });
+  };
+
   const handleAddProject = (newPath: string) => {
-    if (!explicitProjects.includes(newPath)) {
-      const newProjects = [...explicitProjects, newPath];
-      const updatedKeys = { ...apiKeys, PROJECTS: JSON.stringify(newProjects) };
-      setApiKeys(updatedKeys);
-      void runtimeApis.settings.save(updatedKeys);
-    }
+    saveProjects((projects) => projects.includes(newPath) ? projects : [...projects, newPath]);
   };
 
   const handleRemoveProject = (pathToRemove: string) => {
-    const newProjects = explicitProjects.filter((p: string) => p !== pathToRemove);
-    const updatedKeys = { ...apiKeys, PROJECTS: JSON.stringify(newProjects) };
-    setApiKeys(updatedKeys);
-    void runtimeApis.settings.save(updatedKeys);
+    saveProjects((projects) => projects.filter((project) => project !== pathToRemove));
   };
 
   const handleReorderProjects = (
@@ -112,20 +124,11 @@ export function useConversationActions({
     targetPath: string,
     placement: ProjectDropPlacement,
   ) => {
-    const currentKeys = homeUiStateManager.getSnapshot().apiKeys;
-    const currentProjects = parseProjectList(currentKeys.PROJECTS);
-    const newProjects = reorderExplicitProjectPaths(currentProjects, {
+    saveProjects((projects) => reorderExplicitProjectPaths(projects, {
       draggedPath,
       targetPath,
       placement,
-    });
-    if (newProjects === currentProjects) {
-      return;
-    }
-
-    const updatedKeys = { ...currentKeys, PROJECTS: JSON.stringify(newProjects) };
-    setApiKeys(updatedKeys);
-    void runtimeApis.settings.save(updatedKeys);
+    }));
   };
 
   const updateCommitWorkflowSetting = (key: string, value: boolean) => {

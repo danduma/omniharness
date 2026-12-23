@@ -3,9 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RuntimeApiProvider, createDefaultWebRuntimeAPIs } from "@/runtime-api/provider";
 import { useConversationActions, type UseConversationActionsParams } from "@/interface/home/useConversationActions";
+import { homeUiStateManager } from "@/interface/home/HomeUiStateManager";
 import { gitWorkspaceManager } from "@/interface/home/GitWorkspaceManager";
 
-function renderActions() {
+function renderActions(apis = createDefaultWebRuntimeAPIs()) {
   vi.stubGlobal("React", React);
   const mutate = vi.fn();
   const reset = vi.fn();
@@ -30,7 +31,7 @@ function renderActions() {
     actions = useConversationActions(params);
     return null;
   }
-  renderToStaticMarkup(<RuntimeApiProvider apis={createDefaultWebRuntimeAPIs()}><Harness /></RuntimeApiProvider>);
+  renderToStaticMarkup(<RuntimeApiProvider apis={apis}><Harness /></RuntimeApiProvider>);
   return { actions, mutate, reset };
 }
 
@@ -75,5 +76,29 @@ describe("conversation fork actions", () => {
     actions.handleStartTopBarRenamingRun(run);
     actions.handleCancelRenamingRun();
     expect(reset).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("project list actions", () => {
+  function renderWithSave(save: () => Promise<unknown>) {
+    const apis = createDefaultWebRuntimeAPIs();
+    homeUiStateManager.patch({ apiKeys: { PROJECTS: '["/live"]', THEME: "dark" }, runtimeErrors: [] }, false);
+    return renderActions({ ...apis, settings: { ...apis.settings, save } }).actions;
+  }
+
+  it("adds to the live list and saves no other setting", () => {
+    const save = vi.fn(async () => ({ ok: true }));
+    const actions = renderWithSave(save);
+    actions.handleAddProject("/new");
+    actions.handleAddProject("/second");
+    expect(save).toHaveBeenNthCalledWith(1, { PROJECTS: '["/live","/new"]' });
+    expect(save).toHaveBeenNthCalledWith(2, { PROJECTS: '["/live","/new","/second"]' });
+  });
+
+  it("reports a failed save instead of showing a project the server never stored", async () => {
+    const actions = renderWithSave(async () => { throw new Error("offline"); });
+    actions.handleAddProject("/new");
+    await vi.waitFor(() => expect(homeUiStateManager.getSnapshot().runtimeErrors).toHaveLength(1));
+    expect(homeUiStateManager.getSnapshot().apiKeys.PROJECTS).toBe('["/live"]');
   });
 });
