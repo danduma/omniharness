@@ -281,7 +281,8 @@ export class RealRunnerHarness {
 
   async dispose() {
     await this.stop();
-    fs.rmSync(this.root, { recursive: true, force: true });
+    // Agent CLIs the runner started can still be writing here as they exit.
+    fs.rmSync(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
   assertNoSecretLogs() {
