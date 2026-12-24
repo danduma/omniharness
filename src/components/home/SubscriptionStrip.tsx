@@ -179,6 +179,13 @@ export function SubscriptionSettings() {
   </section> : null;
 }
 
+// Machines sharing the provider's only subscription are noise. List them to
+// tell separate accounts apart, or to explain why there is no usage to show.
+export function showsMachines(group: SubscriptionGroup, groups: SubscriptionGroup[]) {
+  return !group.windows.length || groups.some((other) => other.key !== group.key
+    && other.sources[0].provider === group.sources[0].provider);
+}
+
 function Details({ manager, group, title }: { manager: SubscriptionUsageManager; group: SubscriptionGroup; title: string }) {
   const { locale } = useI18nSnapshot();
   const { groups, now, busy, scope } = useManagerSnapshot(manager);
@@ -186,6 +193,8 @@ function Details({ manager, group, title }: { manager: SubscriptionUsageManager;
   const targets = groups.filter((target) => target !== group && target.sources[0].provider === source.provider
     && !target.sources[0].identity && target.windows.length);
   const time = new Intl.DateTimeFormat(locale, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const machines = showsMachines(group, groups);
+  const canUnlink = !source.identity && scope === "all" && group.sources.length > 1;
   return <>
     <div className="flex items-center gap-2">
       <CliBrandIcon workerType={source.provider} className="size-5 shrink-0" />
@@ -210,8 +219,8 @@ function Details({ manager, group, title }: { manager: SubscriptionUsageManager;
         </div>;
       })}
     </div>
-    <div className="space-y-2 border-t pt-3 text-xs">
-      {group.sources.map((row) => <div key={row.key} className="flex items-center gap-2">
+    {(machines || canUnlink) && <div className="space-y-2 border-t pt-3 text-xs">
+      {machines && group.sources.map((row) => <div key={row.key} className="flex items-center gap-2">
         <span className={cn("size-1.5 shrink-0 rounded-full", row.online ? "bg-emerald-500" : "bg-muted-foreground")} />
         <span className="min-w-0 flex-1 break-words">{row.machine}</span>
         <span className="max-w-[65%] text-right text-muted-foreground">
@@ -219,14 +228,14 @@ function Details({ manager, group, title }: { manager: SubscriptionUsageManager;
             : row.observedAt != null && subscriptionUpdatedLabel(row.observedAt, now, time)}
         </span>
       </div>)}
-      {!source.identity && scope === "all" && group.sources.length > 1 &&
+      {canUnlink &&
         <button type="button" className="underline" onClick={() => manager.link(group)}>{t("subscriptions.unlink")}</button>}
       {!source.identity && scope === "all" && !!group.windows.length && !!targets.length &&
         <Select native value="" ariaLabel={t("subscriptions.link")} options={[
           { value: "", label: t("subscriptions.link") },
           ...targets.map((target) => ({ value: target.key, label: target.sources.map((s) => s.machine).join(", ") })),
         ]} onValueChange={(value) => { if (value) manager.link(group, targets.find((target) => target.key === value)); }} />}
-    </div>
+    </div>}
     <Preferences manager={manager} />
   </>;
 }

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { primaryMeters, subscriptionUpdatedLabel } from "@/components/home/SubscriptionStrip";
+import { primaryMeters, showsMachines, subscriptionUpdatedLabel } from "@/components/home/SubscriptionStrip";
 import { groupSubscriptions, SubscriptionUsageManager, type SubscriptionSource } from "@/interface/runners/SubscriptionUsageManager";
 import type { RunnerRegistry } from "@/interface/runners/RunnerRegistry";
 
@@ -35,6 +35,18 @@ it("selects freshest non-stale windows across machines without adding values", (
   expect(groups).toHaveLength(1);
   expect(primaryMeters(groups[0]).map((w) => w.remainingPercent)).toEqual([30, 60]);
   expect(groupSubscriptions([{ ...source, online: false }], {}, now)[0].windows[0].stale).toBe(true);
+});
+
+it("lists machines only for separate accounts or missing usage", () => {
+  const shared = [source, { ...source, key: "b", machine: "Laptop" }];
+  const visible = (sources: SubscriptionSource[]) => {
+    const groups = groupSubscriptions(sources, {}, now);
+    return groups.map((group) => showsMachines(group, groups));
+  };
+  expect(visible(shared)).toEqual([false]);
+  expect(visible([...shared, { ...source, key: "c", provider: "claude" }])).toEqual([false, false]);
+  expect(visible([...shared, { ...source, key: "c", identity: "other" }])).toEqual([true, true]);
+  expect(visible([{ ...source, windows: [], observedAt: null, problem: "signIn" }])).toEqual([true]);
 });
 
 it("keeps unknown subscriptions separate unless linked and never merges different verified identities", () => {
