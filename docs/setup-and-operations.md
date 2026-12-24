@@ -7,6 +7,7 @@ agent adapters, credential profiles, runtime data and troubleshooting.
 - [Private access with Tailscale](#private-access-with-tailscale)
 - [Clients and deployment](#clients-and-deployment) (ngrok, other clients, restart controller)
 - [Agent adapters](#agent-adapters) (Codex/Claude ACP installs, updates, Docker)
+- [Voice](#voice)
 - [Optional setup](#optional-setup)
 - [Runtime data](#runtime-data)
 - [Agent tool environment](#agent-tool-environment)
@@ -376,6 +377,48 @@ The container includes Node.js, Codex CLI, `codex-acp`, `git`, `rg`, Python,
 `jq`, `make`, and common shell tools. Project commands run inside the Linux
 container, so host-only tools still need to be installed in the image or run via
 a non-Docker adapter.
+
+## Voice
+
+The microphone beside the send button turns speech into text and puts it at the
+cursor, so you can edit the message before sending it. It works with every agent.
+Choose what does the transcribing in Settings > Voice:
+
+| Engine | Languages | Download | Where the audio goes |
+| --- | --- | --- | --- |
+| Parakeet v3 (default) | 25 European languages, including English | 640 MB | Stays on the runner |
+| SenseVoice | Chinese, Cantonese, Japanese, Korean, English | 228 MB | Stays on the runner |
+| Whisper large v3 turbo | About 100 | 989 MB | Stays on the runner |
+| ChatGPT | Many | None | OpenAI, which stores recordings for 30 days |
+
+The local models come from Hugging Face the first time you ask for them, and each
+file is checked against a known SHA-256 before it is used. They live in
+`~/.omniharness/voice-models`, shared by every runner of the same OS user. Set
+`OMNIHARNESS_VOICE_MODELS_DIR` to keep them elsewhere, or
+`OMNIHARNESS_VOICE_MODELS_URL` to download from a mirror with the same paths. A
+model leaves memory after five idle minutes. One recording can last ten minutes.
+
+ChatGPT needs a Codex that is signed in with ChatGPT; an API key won't do. It uses
+the same undocumented endpoint as the microphone in the Codex app, so OpenAI can
+change it without notice. The local models are unaffected if that happens.
+
+### Live voice
+
+The wave button in an open conversation starts a call. ChatGPT listens and speaks,
+and each request goes to the conversation's own agent as an ordinary message,
+whether that agent is Claude, Codex, OpenCode or another one. When the agent
+finishes, its answer is read out. Calls also need Codex signed in with ChatGPT and
+count against that plan. They use Codex's experimental realtime interface.
+
+During a call OpenAI receives your voice, the agent's last answer and its new
+answers. Audio travels straight between your browser and OpenAI. A runner handles
+one call at a time, so starting a second one ends the first.
+
+### Microphone access
+
+Browsers only allow the microphone over HTTPS or on `localhost`. A phone that opens
+OmniHarness at `http://192.168.x.x` can't record; the HTTPS address from
+[Tailscale](#private-access-with-tailscale) works.
 
 ## Optional Setup
 

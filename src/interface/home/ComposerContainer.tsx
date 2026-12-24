@@ -307,6 +307,7 @@ function ComposerContainerInner({
       isStopConversationPending={isStopConversationPending}
       isConversationStoppable={isConversationStoppable}
       composerBehavior={composerBehavior}
+      busyMessageAction={busyMessageAction}
       queuedMessages={queuedMessages}
       cancellingQueuedMessageIds={cancellingQueuedMessageIds}
       interruptingQueuedMessageIds={interruptingQueuedMessageIds}
