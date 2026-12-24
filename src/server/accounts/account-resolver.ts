@@ -11,6 +11,7 @@ import {
 import { RuntimeHttpError } from "@/server/agent-runtime/types";
 import { resolveAccountCliHome, resolveClaudeConfigDir } from "@/server/accounts/cli-home";
 import { claudeCredentialRoutingKeys } from "@/server/accounts/claude-auth-contract";
+import { findStrayApiKeys } from "@/server/accounts/stray-api-keys";
 import { canBypassDisabledAccountAfterAuthTimeout } from "@/server/accounts/account-launch-policy";
 import { emitNamedEvent } from "@/server/events/named-events";
 
@@ -69,7 +70,7 @@ function emptyCredentialProfile(): CredentialProfileResolution {
 }
 
 function localSessionUnsetKeys(workerType: string) {
-  if (workerType === "codex") return ["OPENAI_API_KEY", "OPENAI_BASE_URL"];
+  if (workerType === "codex") return ["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"];
   if (workerType !== "claude") return [];
   return ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"];
 }
@@ -80,10 +81,30 @@ function localSessionEnv(workerType: string, env: EnvLike): Record<string, strin
   return { CLAUDE_CONFIG_DIR: join(home, ".claude") };
 }
 
+/** Keys to drop because the agent is signed in with a subscription. See `findStrayApiKeys`. */
+function strayApiKeyUnset(
+  input: { workerType: string; env: EnvLike; chosenEnv?: EnvLike },
+  accountId: string | null,
+  codexHome?: string,
+) {
+  const stray = findStrayApiKeys(input.workerType, input.env, { chosenEnv: input.chosenEnv, codexHome });
+  if (!stray) return [];
+  emitNamedEvent({
+    kind: "account.api_key_ignored",
+    accountId,
+    workerType: input.workerType,
+    keys: stray.keys,
+    signIn: stray.signIn,
+  });
+  return stray.keys;
+}
+
 export async function resolveAccountCredentials(input: {
   workerType: string;
   cwd: string;
   env: EnvLike;
+  /** The part of `env` that was set for this agent on purpose, in its own config. */
+  chosenEnv?: EnvLike;
   accountId?: string | null;
   account?: AccountRow | null;
   configuredCredentialProfile?: string | null;
@@ -106,7 +127,8 @@ export async function resolveAccountCredentials(input: {
     return {
       account: null,
       env: credentialProfile.env,
-      unset: credentialProfile.unset,
+      // A credential profile decides the credentials itself, and may build on a key from the environment.
+      unset: credentialProfile.status ? credentialProfile.unset : strayApiKeyUnset(input, null),
       credentialProfile,
       allowGlobalCredentialBridge: true,
     };
@@ -134,7 +156,9 @@ export async function resolveAccountCredentials(input: {
     return {
       account,
       env,
-      unset: input.workerType === "claude" ? claudeCredentialRoutingKeys(input.env) : [],
+      unset: input.workerType === "claude"
+        ? claudeCredentialRoutingKeys(input.env)
+        : strayApiKeyUnset(input, account.id, env.CODEX_HOME),
       credentialProfile: emptyCredentialProfile(),
       allowGlobalCredentialBridge: false,
     };
@@ -198,10 +222,11 @@ export async function resolveAccountCredentials(input: {
 
   if (account.authMode === "local_session" || account.authMode === "legacy_ref") {
     const credentialProfile = emptyCredentialProfile();
+    const legacyUnset = account.type === "subscription" ? strayApiKeyUnset(input, account.id) : [];
     return {
       account,
       env: account.authMode === "local_session" ? localSessionEnv(input.workerType, input.env) : credentialProfile.env,
-      unset: account.authMode === "local_session" ? localSessionUnsetKeys(input.workerType) : credentialProfile.unset,
+      unset: account.authMode === "local_session" ? localSessionUnsetKeys(input.workerType) : legacyUnset,
       credentialProfile,
       allowGlobalCredentialBridge: account.authMode !== "local_session" || input.workerType === "codex",
     };

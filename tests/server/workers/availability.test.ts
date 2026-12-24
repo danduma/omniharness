@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockExecFileSync } = vi.hoisted(() => ({
   mockExecFileSync: vi.fn(),
@@ -12,6 +15,22 @@ vi.mock("child_process", async (importOriginal) => ({
 describe("selectSpawnableWorkerType", () => {
   beforeEach(() => {
     mockExecFileSync.mockReset();
+    // Whatever this machine has installed must not decide these tests.
+    vi.stubEnv("OMNIHARNESS_CLAUDE_ACP_NPM_ROOT", "/nonexistent/claude-acp");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("finds OmniHarness's own Claude copy when nothing is on PATH", async () => {
+    const root = mkdtempSync(join(tmpdir(), "oh-claude-copy-"));
+    const bin = join(root, "installs", "install.a", "node_modules", ".bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "claude-agent-acp"), "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(join(root, "active-install"), `${join(root, "installs", "install.a")}\n`);
+    vi.stubEnv("OMNIHARNESS_CLAUDE_ACP_NPM_ROOT", root);
+    mockExecFileSync.mockImplementation(() => { throw new Error("not found"); });
+    const { getWorkerInstallationInfo } = await import("@/server/workers/availability");
+    expect(getWorkerInstallationInfo("claude", { env: { PATH: "/nonexistent" } }).path).toBe(join(bin, "claude-agent-acp"));
+    rmSync(root, { recursive: true });
   });
 
   it("uses the requested worker type when it is spawnable", async () => {
@@ -532,5 +551,23 @@ describe("selectSpawnableWorkerType", () => {
       type: "claude",
       requestedType: "codex",
     });
+  });
+
+
+  it("reports the subscription rather than a stray key, and the key when that is all there is", async () => {
+    mockExecFileSync.mockImplementation(() => { throw new Error("not found"); });
+    const { getWorkerAuthenticationInfo } = await import("@/server/workers/availability");
+    const home = mkdtempSync(join(tmpdir(), "oh-auth-status-"));
+    const options = { env: { HOME: home, OPENAI_API_KEY: "key", ANTHROPIC_API_KEY: "key", OMNIHARNESS_CREDENTIAL_PROFILES: "0" } };
+    expect(getWorkerAuthenticationInfo("codex", options)).toMatchObject({ status: "authenticated", method: "api_key" });
+    expect(getWorkerAuthenticationInfo("claude", options)).toMatchObject({ status: "authenticated", method: "api_key" });
+
+    mkdirSync(join(home, ".codex"));
+    writeFileSync(join(home, ".codex", "auth.json"), JSON.stringify({ tokens: { refresh_token: "r" } }));
+    mkdirSync(join(home, ".claude"));
+    writeFileSync(join(home, ".claude", ".credentials.json"), JSON.stringify({ claudeAiOauth: { refreshToken: "r" } }));
+    expect(getWorkerAuthenticationInfo("codex", options)).toMatchObject({ status: "authenticated", method: "session_file" });
+    expect(getWorkerAuthenticationInfo("claude", options)).toMatchObject({ status: "authenticated", method: "session_file" });
+    rmSync(home, { recursive: true, force: true });
   });
 });

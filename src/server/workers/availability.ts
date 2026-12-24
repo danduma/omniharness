@@ -1,9 +1,10 @@
 import { execFileSync } from "child_process";
 import { existsSync } from "fs";
 import { homedir } from "os";
-import { dirname, join } from "path";
-import { withManagedPath } from "@/server/agent-runtime/tool-env";
+import { dirname, isAbsolute, join } from "path";
+import { resolveClaudeAcpCommand, withManagedPath } from "@/server/agent-runtime/tool-env";
 import { t } from "@/lib/i18n-core";
+import { findStrayApiKeys } from "@/server/accounts/stray-api-keys";
 import { isCredentialProfileConfigured } from "@/server/agent-runtime/external-credentials";
 import { DEFAULT_WORKER_TYPES, SUPPORTED_WORKER_TYPES, type SupportedWorkerType, normalizeWorkerType } from "@/shared/worker-types";
 
@@ -110,8 +111,16 @@ function resolveCommandPath(command: string, options: WorkerDetectionOptions = {
   }
 }
 
+function workerBinaryPath(type: SupportedWorkerType, options: WorkerDetectionOptions = {}) {
+  if (type !== "claude") return resolveCommandPath(WORKER_BINARY_COMMANDS[type], options);
+  const env = withManagedPath({ ...process.env, ...(options.env ?? {}) }, options.cwd, { loginShellPathMode: options.loginShellPathMode ?? "cached" });
+  const command = resolveClaudeAcpCommand(env);
+  // A path means OmniHarness's own copy, already checked to be runnable.
+  return isAbsolute(command) ? command : resolveCommandPath(command, options);
+}
+
 function workerBinaryAvailable(type: SupportedWorkerType, options: WorkerDetectionOptions = {}) {
-  return resolveCommandPath(WORKER_BINARY_COMMANDS[type], options) !== null;
+  return workerBinaryPath(type, options) !== null;
 }
 
 function workerHasApiKey(type: SupportedWorkerType) {
@@ -323,7 +332,7 @@ export function getWorkerAuthenticationInfo(type: string, options: WorkerAuthent
   const supportedType = SUPPORTED_WORKER_TYPES.includes(normalized as SupportedWorkerType)
     ? normalized as SupportedWorkerType
     : null;
-  const env = options.env ?? process.env;
+  let env = options.env ?? process.env;
   const homeDir = options.homeDir ?? env.HOME ?? homedir();
   const fileExists = options.fileExists ?? existsSync;
   const commandRunner = options.commandRunner ?? execFileSync;
@@ -349,6 +358,13 @@ export function getWorkerAuthenticationInfo(type: string, options: WorkerAuthent
       message: "Using the custom credentials configured for this agent.",
       setupCommand: null,
     };
+  }
+
+  // Launches drop these keys, so report the subscription they really use.
+  const stray = findStrayApiKeys(supportedType, env, { homeDir, platform });
+  if (stray) {
+    env = { ...env };
+    for (const key of stray.keys) delete env[key];
   }
 
   if (supportedType === "codex") {
@@ -564,7 +580,7 @@ export function getWorkerInstallationInfo(type: string, options: WorkerDetection
     ? normalized as SupportedWorkerType
     : null;
   const command = supportedType ? WORKER_BINARY_COMMANDS[supportedType] : normalized;
-  const path = resolveCommandPath(command, options);
+  const path = supportedType ? workerBinaryPath(supportedType, options) : resolveCommandPath(command, options);
 
   return {
     command,

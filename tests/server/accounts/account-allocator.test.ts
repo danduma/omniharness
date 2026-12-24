@@ -1,4 +1,7 @@
 import { randomUUID } from "crypto";
+import { mkdirSync, mkdtempSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db";
@@ -12,6 +15,7 @@ import {
   workers,
 } from "@/server/db/schema";
 import { allocateWorkerAccount } from "@/server/accounts/account-allocator";
+import { importedApiKeyAccountId } from "@/server/accounts/migration";
 import { refreshWorkerAllocatedAccountId } from "@/server/workers/allocated-account";
 
 async function insertAccount(input: Partial<typeof accounts.$inferInsert> & { id?: string; cliType: string; priority?: number }) {
@@ -388,5 +392,58 @@ describe("account allocator", () => {
 
     expect(allocation.account).toBeNull();
     expect(allocation.reason).toContain("no usable automatic account");
+  });
+
+  describe("with an API key account made from a saved key", () => {
+    const keyAccountId = importedApiKeyAccountId("codex", "OPENAI_API_KEY");
+
+    async function setup(options: { signedIn: boolean; priority?: number }) {
+      const home = mkdtempSync(join(tmpdir(), "omni-allocator-home-"));
+      if (options.signedIn) {
+        mkdirSync(join(home, ".codex"));
+        writeFileSync(join(home, ".codex", "auth.json"), JSON.stringify({ tokens: { refresh_token: "r" } }));
+      }
+      await db.delete(workerCredentialAllocations);
+      await db.delete(recoveryIncidents);
+      await db.delete(accountUsageSnapshots);
+      await db.delete(accounts);
+      await insertAccount({ id: keyAccountId, cliType: "codex", type: "api", authMode: "api_key", authRef: "setting:OPENAI_API_KEY", priority: options.priority });
+      return { HOME: home, OPENAI_API_KEY: "saved-key" };
+    }
+
+    it("does not pick it over the subscription, with or without an account for that subscription", async () => {
+      const env = await setup({ signedIn: true });
+      for (const strategy of ["priority", "subscription_then_api"] as const) {
+        expect(await allocateWorkerAccount({ workerType: "codex", strategy, env })).toMatchObject({ account: null, apiKeyIgnored: true });
+      }
+      const loginId = await insertAccount({ cliType: "codex", type: "external" });
+      expect((await allocateWorkerAccount({ workerType: "codex", strategy: "priority", env })).account?.id).toBe(loginId);
+    });
+
+    it("still picks it without a subscription, when asked for, and when ranked first", async () => {
+      const signedOut = await setup({ signedIn: false });
+      expect((await allocateWorkerAccount({ workerType: "codex", env: signedOut })).account?.id).toBe(keyAccountId);
+      const env = await setup({ signedIn: true });
+      expect((await allocateWorkerAccount({ workerType: "codex", explicitAccountId: keyAccountId, env })).account?.id).toBe(keyAccountId);
+      const ranked = await setup({ signedIn: true, priority: 5 });
+      expect((await allocateWorkerAccount({ workerType: "codex", env: ranked })).account?.id).toBe(keyAccountId);
+    });
+
+    it("still falls back to it once the subscription is out of quota", async () => {
+      const env = await setup({ signedIn: true });
+      await insertAccount({ cliType: "codex", type: "external", status: "quota_exhausted" });
+      expect((await allocateWorkerAccount({ workerType: "codex", env })).account?.id).toBe(keyAccountId);
+    });
+
+    it("moves a respawned worker off it", async () => {
+      const env = await setup({ signedIn: true });
+      const { runId, workerId } = await insertRunAndWorker("codex");
+      const now = new Date();
+      await db.insert(workerCredentialAllocations).values({
+        id: randomUUID(), runId, workerId, workerType: "codex", accountId: keyAccountId,
+        strategy: "priority", selectionReason: "", explicit: false, createdAt: now, updatedAt: now,
+      });
+      expect(await refreshWorkerAllocatedAccountId({ workerId, runId, workerType: "codex", env })).toBeNull();
+    });
   });
 });

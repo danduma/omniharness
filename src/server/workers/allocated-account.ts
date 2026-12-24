@@ -46,5 +46,7 @@ export async function refreshWorkerAllocatedAccountId(input: {
     strategy: normalizeAccountAllocationStrategy(allocation.strategy),
     env: input.env,
   });
+  // No account here means the agent's own subscription login, not "keep the old one".
+  if (refreshed.apiKeyIgnored) return refreshed.account?.id ?? null;
   return refreshed.account?.id ?? allocation.accountId;
 }

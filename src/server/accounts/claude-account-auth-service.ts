@@ -161,13 +161,15 @@ export class ClaudeAccountAuthService {
 
   constructor(dependencies: Partial<ClaudeAccountAuthServiceDependencies> = {}) {
     const env = dependencies.env ?? process.env;
-    const managedEnv = withManagedPath({ ...env }, undefined, { loginShellPathMode: "cached" });
-    const binary = dependencies.binary ?? resolveCommand("claude", { env: managedEnv }) ?? "claude";
+    // Looked up per use: Claude can be installed or replaced by an update
+    // while this service lives, and an old versioned path would be gone.
+    const currentEnv = () => withManagedPath({ ...env }, undefined, { loginShellPathMode: "cached" });
+    const currentBinary = () => dependencies.binary ?? resolveCommand("claude", { env: currentEnv() }) ?? "claude";
     const instanceRoot = dependencies.instanceRoot ?? process.env.OMNIHARNESS_ROOT?.trim() ?? process.cwd();
     const runCommand = dependencies.runCommand ?? (async (args, configDir) => {
-      const result = await execFileAsync(binary, [...args], {
+      const result = await execFileAsync(currentBinary(), [...args], {
         cwd: instanceRoot,
-        env: buildClaudeAuthChildEnv(managedEnv, configDir),
+        env: buildClaudeAuthChildEnv(currentEnv(), configDir),
         encoding: "utf8",
         timeout: COMMAND_TIMEOUT_MS,
         maxBuffer: COMMAND_MAX_BUFFER,
@@ -221,8 +223,8 @@ export class ClaudeAccountAuthService {
       terminalManager: dependencies.terminalManager ?? getTerminalManager(),
       instanceRoot,
       runnerInstanceId: dependencies.runnerInstanceId ?? `runner-${process.pid}`,
-      binary,
-      env: managedEnv,
+      get binary() { return currentBinary(); },
+      get env() { return currentEnv(); },
       now: dependencies.now ?? (() => new Date()),
       uuid: dependencies.uuid ?? randomUUID,
       assertCapability,

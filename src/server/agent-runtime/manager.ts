@@ -33,7 +33,7 @@ import { isFullAccessPermissionMode, resolveNativeSessionMode } from "@/shared/w
 import { SUPPORTED_WORKER_TYPES } from "@/shared/worker-types";
 import { refuseRetiredWorker } from "@/server/workers/provider-support";
 import { isRecoverableBridgeConnectionError, retryBridgeRequest } from "@/server/bridge-client/retry";
-import { codexModelCatalogConfigArgs, commandAvailable, createToolDiagnostics, refreshCachedLoginShellPath, stripAmbientCodexSessionEnv, stripRunnerControlEnv, withCodexStandardTooling, withManagedPath } from "./tool-env";
+import { CLI_SELF_UPDATE_OFF, codexModelCatalogConfigArgs, commandAvailable, createToolDiagnostics, refreshCachedLoginShellPath, resolveClaudeAcpCommand, stripAmbientCodexSessionEnv, stripRunnerControlEnv, withCodexStandardTooling, withManagedPath } from "./tool-env";
 import {
   appendOutputEntry,
   openAgentOutputArchive,
@@ -125,10 +125,10 @@ type EndpointCheckResult = {
 
 const endpointCheckCache = new Map<string, { result: EndpointCheckResult | null; refreshing: boolean }>();
 
-function defaultCommandFor(type: string, model: string | null, mode?: string | null, extraCodexArgs: string[] = []): { command: string; args: string[] } | null {
+function defaultCommandFor(type: string, model: string | null, env: EnvLike, mode?: string | null, extraCodexArgs: string[] = []): { command: string; args: string[] } | null {
   switch (type) {
     case "claude":
-      return { command: "claude-agent-acp", args: [] };
+      return { command: resolveClaudeAcpCommand(env), args: [] };
     case "codex":
       return { command: "codex-acp", args: [...buildCodexConfigArgs({ model }), ...extraCodexArgs] };
     case "opencode":
@@ -1127,6 +1127,7 @@ export class AgentRuntimeManager {
   private getRuntimeEnv(overrides: EnvLike = {}): EnvLike {
     return {
       ...(this.options.env || process.env),
+      ...CLI_SELF_UPDATE_OFF,
       ...this.runtimeSettingsEnv,
       ...overrides,
     };
@@ -1641,6 +1642,7 @@ export class AgentRuntimeManager {
       workerType: type,
       cwd,
       env: finalEnv,
+      chosenEnv: configuredAgent?.env,
       accountId: input.accountId,
       requestedCredentialProfile: input.credentialProfile,
       configuredCredentialProfile: configuredAgent?.credentialProfile,
@@ -1752,7 +1754,7 @@ export class AgentRuntimeManager {
       const candidates = (useCodexFallback
         ? [{ command: "codex-acp", args: defaultArgsList }]
         : useClaudeDefault
-          ? [{ command: "claude-agent-acp", args: [] as string[] }]
+          ? [{ command: resolveClaudeAcpCommand(finalEnv), args: [] as string[] }]
           : useAntigravityDefault
               ? [{ command: ANTIGRAVITY_COMMAND, args: defaultArgsList }]
               : [{ command: defaultCommand, args: defaultArgsList }])
@@ -2865,6 +2867,7 @@ export class AgentRuntimeManager {
       workerType: type,
       cwd,
       env: finalEnv,
+      chosenEnv: configuredAgent?.env,
       accountId: input.accountId,
       requestedCredentialProfile: input.credentialProfile,
       configuredCredentialProfile: configuredAgent?.credentialProfile,
@@ -2915,7 +2918,7 @@ export class AgentRuntimeManager {
     const type = "claude";
     const cwd = input.cwd?.trim() || process.cwd();
     const { finalEnv, agentProcessEnv } = await this.buildDetachedWorkerEnv({ type, cwd });
-    const candidate = defaultCommandFor(type, null, null, []);
+    const candidate = defaultCommandFor(type, null, finalEnv, null, []);
     if (!candidate) {
       throw new RuntimeHttpError(400, "Claude has no default ACP command; cannot discover models");
     }
@@ -3021,6 +3024,7 @@ export class AgentRuntimeManager {
     const candidate = defaultCommandFor(
       type,
       requestedModel,
+      finalEnv,
       requestedMode,
       type === "codex" ? codexModelCatalogConfigArgs(finalEnv) : [],
     );
@@ -3471,7 +3475,7 @@ export class AgentRuntimeManager {
       type === "codex"
         ? "codex-acp"
         : type === "claude"
-          ? "claude-agent-acp"
+          ? resolveClaudeAcpCommand(env)
           : type === "antigravity"
               ? ANTIGRAVITY_COMMAND
               : "opencode";

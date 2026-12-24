@@ -9,7 +9,8 @@ import {
 } from "@/server/db/schema";
 import { emitNamedEvent } from "@/server/events/named-events";
 import { RuntimeHttpError } from "@/server/agent-runtime/types";
-import { runAccountInventoryMigration } from "@/server/accounts/migration";
+import { importedApiKeyAccountId, runAccountInventoryMigration } from "@/server/accounts/migration";
+import { findStrayApiKeys } from "@/server/accounts/stray-api-keys";
 import { canAttemptAccountLaunch } from "@/server/accounts/account-launch-policy";
 
 type AccountRow = typeof accounts.$inferSelect;
@@ -40,6 +41,8 @@ export type AccountAllocation = {
   strategy: AccountAllocationStrategy;
   explicit: boolean;
   reason: string;
+  /** An API key account was passed over because the agent has a subscription. */
+  apiKeyIgnored?: boolean;
 };
 
 function normalizeWorkerType(value: string) {
@@ -99,6 +102,35 @@ function hasAvailableAutomaticCredential(account: AccountRow, env: EnvLike | und
     return Boolean(envKey && env?.[envKey]?.trim());
   }
   return true;
+}
+
+/**
+ * A key saved in Settings becomes an account by itself, and would win over the
+ * subscription. Only pass it over while a subscription can take the work: once
+ * that is out of quota, falling back to the key is the point of having it.
+ */
+function findIgnoredApiKeyAccounts(
+  workerType: string,
+  candidates: AccountRow[],
+  blockedAccountIds: Set<string>,
+  env: EnvLike | undefined,
+) {
+  const imported = candidates.filter((account) => account.authMode === "api_key"
+    && account.priority <= 0
+    && account.id === importedApiKeyAccountId(workerType, envKeyFromAuthRef(account.authRef))
+    && isUsable(account)
+    && hasAvailableAutomaticCredential(account, env));
+  if (imported.length === 0) return [];
+
+  const others = candidates.filter((account) => !imported.includes(account));
+  if (others.some((account) => blockedAccountIds.has(account.id) || account.status?.trim().toLowerCase() === "quota_exhausted")) return [];
+  const stray = findStrayApiKeys(workerType, { ...process.env, ...env }, {
+    hasManagedSignIn: others.some((account) => account.authMode === "isolated_cli_home" && account.type === "subscription" && isUsable(account)),
+  });
+  if (!stray) return [];
+  return imported
+    .filter((account) => stray.keys.includes(envKeyFromAuthRef(account.authRef)))
+    .map((account) => ({ account, signIn: stray.signIn }));
 }
 
 function parseIncidentDetails(details: string | null): Record<string, unknown> {
@@ -372,10 +404,21 @@ export async function allocateWorkerAccount(input: AccountAllocationInput): Prom
   }
 
   const blockedAccountIds = await quotaBlockedAccountIds(input.now ?? new Date());
+  const ignored = findIgnoredApiKeyAccounts(workerType, candidates, blockedAccountIds, input.env);
+  for (const { account: ignoredAccount, signIn } of ignored) {
+    emitNamedEvent({
+      kind: "account.api_key_ignored",
+      accountId: ignoredAccount.id,
+      workerType,
+      keys: [envKeyFromAuthRef(ignoredAccount.authRef)],
+      signIn,
+    });
+  }
+  const ignoredIds = new Set(ignored.map((entry) => entry.account.id));
   const { account, reason } = await chooseAutomaticAccount(
     workerType,
     strategy,
-    candidates.filter((account) => !blockedAccountIds.has(account.id)),
+    candidates.filter((candidate) => !blockedAccountIds.has(candidate.id) && !ignoredIds.has(candidate.id)),
     input.env,
   );
   if (!account) {
@@ -384,6 +427,7 @@ export async function allocateWorkerAccount(input: AccountAllocationInput): Prom
       strategy,
       explicit: false,
       reason,
+      apiKeyIgnored: ignoredIds.size > 0,
     };
   }
 

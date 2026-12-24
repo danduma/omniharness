@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import {
+  realpathSync,
   closeSync,
   constants,
   accessSync,
@@ -308,6 +309,63 @@ function envBinDirs(env: EnvLike, home: string): string[] {
   return dirs.filter((entry): entry is string => Boolean(entry));
 }
 
+/**
+ * Stops CLIs that OmniHarness runs from replacing themselves in the background.
+ * OmniHarness updates them (Settings > Agents), and two updaters at once clash.
+ */
+export const CLI_SELF_UPDATE_OFF = {
+  AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+  DISABLE_AUTOUPDATER: "1",
+  OPENCODE_DISABLE_AUTOUPDATE: "1",
+} as const;
+
+const CLAUDE_ACP_PACKAGE = "@agentclientprotocol/claude-agent-acp";
+
+/** Folder the installer publishes OmniHarness's own copy of an agent into. */
+function managedInstallRoot(agent: "codex" | "claude", env: EnvLike): string {
+  const configured = agent === "codex"
+    ? env.OMNIHARNESS_CODEX_ACP_NPM_ROOT?.trim()
+    : env.OMNIHARNESS_CLAUDE_ACP_NPM_ROOT?.trim();
+  if (configured) return configured;
+  return platform() === "win32"
+    ? join(env.LOCALAPPDATA ? join(env.LOCALAPPDATA, "OmniHarness") : join(env.HOME || homedir(), ".omniharness"), `${agent}-acp`)
+    : join(env.HOME || homedir(), ".local", "share", "omniharness", `${agent}-acp`);
+}
+
+/** The versioned install OmniHarness currently runs, or null when it has none. */
+export function activeManagedInstall(agent: "codex" | "claude", env: EnvLike = process.env): string | null {
+  const root = managedInstallRoot(agent, env);
+  // Without a pointer the packages sit in the root itself: Windows, and older
+  // Codex installs.
+  const active = readActiveInstall(root) ?? root;
+  return existsSync(join(active, "node_modules")) ? active : null;
+}
+
+/** Whether a command lives in one of OmniHarness's own copies rather than the user's terminal install. */
+export function isManagedInstallPath(filePath: string, env: EnvLike = process.env): boolean {
+  return (["codex", "claude"] as const).some((agent) => filePath.startsWith(join(managedInstallRoot(agent, env), "/")));
+}
+
+/**
+ * Where OmniHarness's own `codex` and `claude` programs are. They go last on
+ * the managed PATH: the user's terminal copy still wins, but on a machine
+ * without one, sign-in and status checks have a program to run.
+ */
+function managedCliDirs(env: EnvLike): string[] {
+  const codex = activeManagedInstall("codex", env);
+  const claude = activeManagedInstall("claude", env);
+  const claudePlatform = `claude-agent-sdk-${platform()}-${arch()}`;
+  return [
+    ...(codex ? [join(codex, "node_modules", ".bin")] : []),
+    ...(claude ? [
+      join(claude, "node_modules", ".bin"),
+      ...[claudePlatform, `${claudePlatform}-musl`]
+        .map((name) => join(claude, "node_modules", "@anthropic-ai", name))
+        .filter((dir) => existsSync(dir)),
+    ] : []),
+  ];
+}
+
 function systemBinDirs(): string[] {
   return [
     "/opt/homebrew/bin",
@@ -611,6 +669,7 @@ export function buildManagedPath(input: BuildManagedPathInput = {}): string {
     ...splitPath(loginPath || undefined),
     ...envBinDirs(env, home),
     ...systemBinDirs(),
+    ...managedCliDirs(env),
   ]);
 }
 
@@ -676,7 +735,7 @@ export function codexModelCatalogConfigArgs(env: EnvLike): string[] {
   return existsSync(catalogPath) ? ["-c", `model_catalog_json=${JSON.stringify(catalogPath)}`] : [];
 }
 
-function readActiveCodexInstall(npmRoot: string): string | null {
+function readActiveInstall(npmRoot: string): string | null {
   try {
     const active = readFileSync(join(npmRoot, "active-install"), "utf8").split(/\r?\n/, 1)[0]?.trim();
     return active || null;
@@ -688,9 +747,7 @@ function readActiveCodexInstall(npmRoot: string): string | null {
 
 function codexManagedExecutableCandidates(env: EnvLike): string[] {
   const packageRoot = env.CODEX_MANAGED_PACKAGE_ROOT?.trim();
-  const defaultNpmRoot = platform() === "win32"
-    ? join(env.LOCALAPPDATA || join(env.HOME || homedir(), ".omniharness"), "codex-acp")
-    : join(env.HOME || homedir(), ".local", "share", "omniharness", "codex-acp");
+  const defaultNpmRoot = managedInstallRoot("codex", { ...env, OMNIHARNESS_CODEX_ACP_NPM_ROOT: undefined });
   const codexLauncherName = platform() === "win32" ? "codex.cmd" : "codex";
   const npmRoots = [
     env.OMNIHARNESS_CODEX_ACP_NPM_ROOT?.trim(),
@@ -701,7 +758,7 @@ function codexManagedExecutableCandidates(env: EnvLike): string[] {
     // first installed. Follow the pointer first, as the ACP launcher does, or
     // model discovery keeps reading an old CLI's catalogue.
     .flatMap((root) => {
-      const active = readActiveCodexInstall(root);
+      const active = readActiveInstall(root);
       return active ? [active, root] : [root];
     });
   const candidates = [
@@ -729,6 +786,24 @@ export function resolveCodexCommand(input: CommandLookupInput = {}): string | nu
 
   const managedEnv = withManagedPath(env, input.cwd, { loginShellPathMode: "cached" });
   return resolveCommand("codex", { ...input, env: managedEnv });
+}
+
+/**
+ * The Claude ACP adapter to run. OmniHarness's own versioned copy replaces the
+ * global npm copy it used to install; an adapter from anywhere else on PATH is
+ * the user's choice and is left alone.
+ */
+export function resolveClaudeAcpCommand(env: EnvLike = process.env): string {
+  const onPath = resolveCommand("claude-agent-acp", { env });
+  const active = activeManagedInstall("claude", env);
+  const managed = active && resolveCommand(join(active, "node_modules", ".bin", "claude-agent-acp"), { env });
+  if (!managed) return "claude-agent-acp";
+  if (!onPath || onPath === managed) return managed;
+  try {
+    return realpathSync(onPath).includes(join("node_modules", CLAUDE_ACP_PACKAGE, "/")) ? managed : "claude-agent-acp";
+  } catch {
+    return managed;
+  }
 }
 
 export function resolveCommand(command: string, input: CommandLookupInput = {}): string | null {

@@ -118,6 +118,10 @@ process.stdin.on('data', (chunk) => {
           ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || null,
           ANTHROPIC_AUTH_TOKEN: process.env.ANTHROPIC_AUTH_TOKEN || null,
           ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL || null,
+          ...(process.env.FAKE_ACP_LOG_LOGIN ? {
+            OPENAI_API_KEY: process.env.OPENAI_API_KEY || null,
+            CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN || null,
+          } : {}),
           CUSTOM_EXTERNAL_CREDENTIAL: process.env.CUSTOM_EXTERNAL_CREDENTIAL || null,
         },
         selectedCliStorageEnv: {
@@ -1207,6 +1211,52 @@ exec /bin/sh "$@"
       ANTHROPIC_BASE_URL: "https://runner.example.test",
       CUSTOM_EXTERNAL_CREDENTIAL: null,
     });
+  });
+
+  it.each([true, false])("launches on the subscription instead of a stray API key (signed in: %s)", async (signedIn) => {
+    const home = createTempDir("omni-runtime-stray-home-");
+    const projectDir = createTempDir("omni-runtime-stray-project-");
+    const binDir = createTempDir("omni-runtime-stray-bin-");
+    if (signedIn) {
+      mkdirSync(join(home, ".codex"));
+      writeFileSync(join(home, ".codex", "auth.json"), JSON.stringify({ tokens: { refresh_token: "r" } }));
+      mkdirSync(join(home, ".claude"));
+      writeFileSync(join(home, ".claude", ".credentials.json"), JSON.stringify({
+        claudeAiOauth: { accessToken: "subscription-token", refreshToken: "r", expiresAt: Date.now() + 3_600_000 },
+      }));
+    }
+    const fakeAgent = createExecutable(binDir, "fake-acp-agent", fakeAcpAgentScript);
+    const server = createAgentRuntimeServer({
+      env: {
+        HOME: home,
+        OMNIHARNESS_ROOT: process.env.OMNIHARNESS_ROOT,
+        OMNIHARNESS_CREDENTIAL_PROFILES: "0",
+        OMNIHARNESS_RUNTIME_DISABLE_LOGIN_PATH: "1",
+        ANTHROPIC_API_KEY: "stray-anthropic",
+        OPENAI_API_KEY: "stray-openai",
+        PATH: `${binDir}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      },
+    });
+    const baseUrl = `http://127.0.0.1:${await listen(server)}`;
+    const launch = async (type: string) => {
+      const requestLog = join(projectDir, `${type}.jsonl`);
+      const response = await fetch(`${baseUrl}/agents`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type, command: fakeAgent, cwd: projectDir, name: `stray-${type}`,
+          env: { FAKE_ACP_REQUEST_LOG: requestLog, FAKE_ACP_LOG_LOGIN: "1" },
+        }),
+      });
+      expect(response.status).toBe(201);
+      return JSON.parse(readFileSync(requestLog, "utf8").split("\n")[0]).selectedEnv;
+    };
+
+    // Each agent loses only its own key.
+    expect(await launch("claude")).toMatchObject(signedIn
+      ? { ANTHROPIC_API_KEY: null, CLAUDE_CODE_OAUTH_TOKEN: "subscription-token", OPENAI_API_KEY: "stray-openai" }
+      : { ANTHROPIC_API_KEY: "stray-anthropic", CLAUDE_CODE_OAUTH_TOKEN: null });
+    expect(await launch("codex")).toMatchObject({ OPENAI_API_KEY: signedIn ? null : "stray-openai", ANTHROPIC_API_KEY: "stray-anthropic" });
   });
 
   it("applies command-backed external credential profiles without exposing secret values", async () => {

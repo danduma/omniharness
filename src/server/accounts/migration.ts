@@ -140,6 +140,11 @@ function getSettingValue(rows: Array<typeof settings.$inferSelect>, key: string)
   return rows.find((row) => row.key === key)?.value?.trim() || "";
 }
 
+/** The id of the account made from a key saved in Settings, which nobody chose to create. */
+export function importedApiKeyAccountId(workerType: string, key: string) {
+  return `api-key-${workerType}-${key.toLowerCase().replace(/_/g, "-")}`;
+}
+
 export function deletedAccountSettingKey(accountId: string) {
   return `${DELETED_ACCOUNT_SETTING_PREFIX}${encodeURIComponent(accountId)}`;
 }
@@ -466,7 +471,7 @@ async function importSettingsAccounts(
 
   for (const apiKey of API_KEY_ACCOUNTS) {
     if (!getSettingValue(rows, apiKey.key)) continue;
-    const accountId = `api-key-${apiKey.workerType}-${apiKey.key.toLowerCase().replace(/_/g, "-")}`;
+    const accountId = importedApiKeyAccountId(apiKey.workerType, apiKey.key);
     if (deletedAccountIds.has(accountId)) continue;
     const result = await upsertAccount({
       id: accountId,

@@ -223,7 +223,7 @@ describe("account resolver", () => {
     });
 
     expect(resolved.account?.id).toBe(accountId);
-    expect(resolved.unset).toEqual(["OPENAI_API_KEY", "OPENAI_BASE_URL"]);
+    expect(resolved.unset).toEqual(["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"]);
     expect(resolved.allowGlobalCredentialBridge).toBe(true);
   });
 
@@ -249,5 +249,34 @@ describe("account resolver", () => {
     expect(resolved.account?.id).toBe(accountId);
     expect(resolved.env.GEMINI_API_KEY).toBe("runtime-gemini-key");
     expect(resolved.allowGlobalCredentialBridge).toBe(false);
+  });
+
+  it("drops a stray key when no account is chosen but the agent is signed in, and says so without the value", async () => {
+    __resetNamedEventsForTests();
+    const home = mkdtempSync(join(tmpdir(), "omni-stray-key-"));
+    mkdirSync(join(home, ".codex"));
+    writeFileSync(join(home, ".codex", "auth.json"), JSON.stringify({ tokens: { refresh_token: "r" } }));
+    const input = {
+      workerType: "codex",
+      cwd: home,
+      env: { HOME: home, OPENAI_API_KEY: "stray-secret", OMNIHARNESS_CREDENTIAL_PROFILES: "0" },
+    };
+
+    expect((await resolveAccountCredentials(input)).unset).toEqual(["OPENAI_API_KEY"]);
+    const events = getNamedEventsSince(0).events.map((entry) => entry.event);
+    expect(events).toContainEqual({
+      kind: "account.api_key_ignored",
+      accountId: null,
+      workerType: "codex",
+      keys: ["OPENAI_API_KEY"],
+      signIn: "codex_login",
+    });
+    expect(JSON.stringify(events)).not.toContain("stray-secret");
+
+    // Set in the agent's own config, or picked as an account: chosen on purpose.
+    expect((await resolveAccountCredentials({ ...input, chosenEnv: { OPENAI_API_KEY: "stray-secret" } })).unset).toEqual([]);
+    const accountId = await insertAccount({ cliType: "codex", type: "api", authMode: "api_key", authRef: "setting:OPENAI_API_KEY" });
+    const chosen = await resolveAccountCredentials({ ...input, accountId });
+    expect(chosen).toMatchObject({ unset: [], env: { OPENAI_API_KEY: "stray-secret" } });
   });
 });
