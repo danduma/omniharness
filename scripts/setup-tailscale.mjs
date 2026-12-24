@@ -198,6 +198,8 @@ function inspectServeState(tailscale, target) {
   } catch {
     throw new Error("Tailscale returned invalid Serve status JSON; no Serve settings were changed.");
   }
+  // Links opened from OmniHarness hold temporary foreground routes on their own ports.
+  if (status && typeof status === "object") delete status.Foreground;
   if (status === null || (typeof status === "object" && Object.keys(status).length === 0)) {
     return { kind: "empty" };
   }

@@ -10,7 +10,7 @@ import {
 
 import { isVideoPath } from "./file-media";
 
-function useActiveRunnerOrigin() {
+export function useActiveRunnerOrigin() {
   const context = useOptionalRunnerRegistryContext();
   return useCallback(() => {
     const snapshot = context?.profileStore.getSnapshot();

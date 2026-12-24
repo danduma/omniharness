@@ -162,6 +162,12 @@ export type SurfacedErrorCode =
   | "filesystem.directory_create_failed"
   | "filesystem.file_save_failed"
   | "filesystem.site_preview_failed"
+  | "local_port.invalid"
+  | "local_port.reserved"
+  | "local_port.not_listening"
+  | "local_port.tailscale_unavailable"
+  | "local_port.https_unavailable"
+  | "local_port.share_failed"
   | "codex_auth_missing"
   | "codex_auth_refresh_failed"
   | "codex_auth_unavailable"
@@ -1043,6 +1049,11 @@ export type FilesystemEvent =
       reason: string;
     };
 
+export type LocalPortEvent =
+  | { kind: "local_port.shared"; port: number; origin: string }
+  | { kind: "local_port.share_closed"; port: number; reason: string }
+  | { kind: "local_port.share_failed"; port: number | null; code: string; reason: string };
+
 export type StreamControlEvent = {
   kind: "runtime.live_enrichment_failed";
   /** The conversation whose payload was being built, when scoped to one. */
@@ -1201,6 +1212,7 @@ export type NamedEvent =
   | ConversationEvent
   | SessionEvent
   | FilesystemEvent
+  | LocalPortEvent
   | ErrorSurfacedEvent
   | StreamControlEvent
   | StreamHeartbeatEvent
@@ -1286,6 +1298,9 @@ const DELTA_ONLY_EVENT_KINDS = new Set<string>([
   "filesystem.site_preview_created",
   "filesystem.site_preview_failed",
   "filesystem.site_preview_expired",
+  "local_port.shared",
+  "local_port.share_closed",
+  "local_port.share_failed",
   "runtime.output_logs_pruned",
   "runtime.output_logs_prune_deferred",
   "runtime.output_logs_prune_failed",

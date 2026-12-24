@@ -342,6 +342,11 @@ export function createRuntimeDomains({
         }) as Promise<Blob>;
       },
     },
+    localPorts: {
+      share(input, options) {
+        return post("/api/local-ports/share", input, options) as Promise<{ origin: string }>;
+      },
+    },
     git: {
       execute(input, options) {
         return post("/api/git", input, options);

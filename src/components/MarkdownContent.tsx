@@ -6,6 +6,7 @@ import "./markdown-math.css";
 import { markdownBlockCopyManager } from "@/components/component-state-managers";
 import { ProjectFileContextMenu } from "@/components/ProjectFileContextMenu";
 import { t, useI18nSnapshot } from "@/lib/i18n";
+import { parseLocalServiceUrl, useOpenLocalService } from "@/lib/use-open-local-service";
 import { useOpenProjectHtml } from "@/lib/use-open-project-html";
 import { isHtmlProjectFile, parseAbsoluteFileLink, parseProjectFileReference, type ProjectFileReference } from "@/lib/project-file-links";
 import { useManagerSelector } from "@/lib/use-manager-snapshot";
@@ -125,6 +126,24 @@ function ProjectHtmlLink({ reference, label, className, onOpen }: {
   );
 }
 
+/** A server on the runner's localhost, which another device can only reach once it is shared. */
+function LocalServiceLink({ href, label, className }: { href: string; label: string; className: string }) {
+  const openLocalService = useOpenLocalService();
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={className}
+      onClick={(event) => {
+        if (openLocalService(href)) event.preventDefault();
+      }}
+    >
+      {label}
+    </a>
+  );
+}
+
 function renderLink({
   href,
   label,
@@ -164,6 +183,10 @@ function renderLink({
         </button>
       </ProjectFileContextMenu>
     );
+  }
+
+  if (parseLocalServiceUrl(href)) {
+    return <LocalServiceLink key={keyValue} href={href} label={label} className={linkClassName(inheritTextColor)} />;
   }
 
   const openSeparately = href.startsWith("http") || href.startsWith("/");

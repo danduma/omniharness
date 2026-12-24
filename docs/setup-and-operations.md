@@ -95,6 +95,25 @@ If Serve reports an operator, administrator, MagicDNS, or HTTPS-certificate
 problem, follow the exact Tailscale error and retry. The setup command leaves
 `.env` unchanged when Serve fails.
 
+### Opening localhost links from another device
+
+When an agent links to `http://localhost:5173`, clicking the link on your phone
+opens it through Tailscale on the computer running the conversation. No setup
+command is needed: that computer and the phone only have to be connected to the
+same tailnet, with HTTPS certificates enabled in the Tailscale admin console.
+This also works when OmniHarness itself is reached another way, such as through
+Cloudflare.
+
+OmniHarness adds 20000 to the port, so `localhost:5173` opens as
+`https://<device>.<tailnet>.ts.net:25173`. The address closes after two hours
+without use, or when OmniHarness stops. Your saved Serve routes are not changed.
+While the address is open, any device your tailnet access rules allow can reach
+that server, and it does not ask for the OmniHarness password.
+
+OmniHarness's own ports cannot be opened this way. A page whose scripts call a
+second server at a hardcoded `localhost` address will load, but those calls fail
+on the phone.
+
 ### Optional Public Access With Cloudflare
 
 Use a public tunnel only when tailnet-only access is not sufficient. Expose port

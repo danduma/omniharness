@@ -84,6 +84,7 @@
     "POST /api/handoffs/:id/cancel",
     "POST /api/handoffs/:id/launch",
     "POST /api/integrations/claude-model-gateway",
+    "POST /api/local-ports/share",
     "POST /api/notifications",
     "POST /api/public/v1/chat",
     "POST /api/public/v1/projects/:projectId/chats",

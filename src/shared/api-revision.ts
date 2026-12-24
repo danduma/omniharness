@@ -13,6 +13,7 @@ export const RUNNER_CAPABILITIES = [
   "cross_cli_handoff",
   "filesystem_directory_creation",
   "goal_control",
+  "local_port_sharing",
   "project_file_image_preview",
   "runner_administration",
   "site_preview",
@@ -48,10 +49,11 @@ export const ROUTE_CONTRACT_DECLARATION = {
   // recording PUT /api/fs/files (project file save), an additive route. Then by
   // the agent peer messaging routes, which only agent processes call. Then by
   // the site preview routes (create a token, serve a site folder under it).
-  // Added read-only subscription usage for authenticated runner clients.
-  fingerprint: "fnv1a32:bc408d82",
+  // Added read-only subscription usage for authenticated runner clients. Then by
+  // the route that shares a localhost web server over Tailscale.
+  fingerprint: "fnv1a32:a48a4fec",
   classification: "additive-capability",
-  capability: "subscription_usage",
+  capability: "local_port_sharing",
   apiRevision: 1,
 } as const;
 

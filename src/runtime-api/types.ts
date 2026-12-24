@@ -198,6 +198,10 @@ export interface RuntimeAPIs {
       mimeType?: string;
     }, options?: RuntimeCallOptions): Promise<Blob>;
   };
+  localPorts: {
+    /** Makes a web server on the runner's localhost reachable over Tailscale; returns its public origin. */
+    share(input: { port: number }, options?: RuntimeCallOptions): Promise<{ origin: string }>;
+  };
   git: {
     execute(input: unknown, options?: RuntimeCallOptions): Promise<unknown>;
   };

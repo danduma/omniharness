@@ -34,6 +34,7 @@ import { handleNotificationsRequest } from "./notifications";
 import { handleAttachmentsRequest } from "./attachments";
 import { handleBrowseFilesystemRequest, handleCreateDirectoryRequest, handleProjectFilesRequest, handleProjectImageRequest, handleSaveProjectFileRequest } from "./filesystem";
 import { handleCreateSitePreviewRequest, handleSitePreviewRequest } from "./site-preview";
+import { handleShareLocalPortRequest } from "./local-ports";
 import { handleGitRequest } from "./git";
 import { handleMessagesRequest } from "./messages";
 import { handleConversationsRequest } from "./conversations";
@@ -169,6 +170,7 @@ export function createOmniRuntimeHttpRegistry() {
     })
     .route("POST", "/api/fs/site-preview", handleCreateSitePreviewRequest, { responseKind: "json" })
     .route("GET", "/api/preview/:token/:path*", handleSitePreviewRequest, { auth: "public" })
+    .route("POST", "/api/local-ports/share", handleShareLocalPortRequest, { responseKind: "json" })
     .route("POST", "/api/git", handleGitRequest)
     .route("GET", "/api/messages", handleMessagesRequest)
     .route("POST", "/api/conversations", handleConversationsRequest)

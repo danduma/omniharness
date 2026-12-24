@@ -26,6 +26,9 @@ import { emitRunnerStaticUiStatus } from "./static-ui-status";
 import { configureRunnerReadinessSource } from "./identity";
 import { getClaudeAccountAuthService } from "@/server/accounts/claude-account-auth-service";
 import { configureAgentPeersEndpoint } from "@/server/agent-peers/mcp-config";
+import { readClaudeModelGatewaySettings } from "@/server/integrations/claude-model-gateway/settings";
+import { resolveRestartControlConfig } from "@/server/restart-control";
+import { localPortShareManager } from "@/server/tailscale/local-port-share";
 
 export interface RunnerProcessHandle {
   origin: string;
@@ -36,6 +39,11 @@ export interface RunnerProcessHandle {
 function isLoopbackBridge(bridgeUrl: string) {
   const hostname = new URL(bridgeUrl).hostname;
   return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
+}
+
+function portOf(value: string) {
+  const url = new URL(value);
+  return Number(url.port || (url.protocol === "https:" ? 443 : 80));
 }
 
 function buildBridgeEnvironment(config: RunnerConfig) {
@@ -163,6 +171,7 @@ export async function startRunnerProcess(
       hooks: {
         async onStop() {
           claudeAccountAuthService.shutdown();
+          localPortShareManager.closeAll();
           getTerminalManager().killAll();
           await getClaudeModelGatewayService().shutdown();
           await bridgeEventForwarder.stop();
@@ -187,7 +196,17 @@ export async function startRunnerProcess(
           includeInitialData: false,
         }),
     });
-    configureAgentPeersEndpoint({ host: config.host, port: server.getPort(), repositoryRoot: config.repositoryRoot });
+    const runnerPort = server.getPort();
+    configureAgentPeersEndpoint({ host: config.host, port: runnerPort, repositoryRoot: config.repositoryRoot });
+    localPortShareManager.configure({
+      // Privileged local services: agent output must not be able to publish them.
+      getReservedPorts: async () => [
+        runnerPort,
+        portOf(config.bridgeUrl),
+        resolveRestartControlConfig(config.repositoryRoot, process.env).port,
+        portOf((await readClaudeModelGatewaySettings()).baseUrl),
+      ],
+    });
     agentUpdates.start();
     emitRunnerStaticUiStatus(config, server.staticUiEnabled);
     readiness.markHttpListening(server.origin);

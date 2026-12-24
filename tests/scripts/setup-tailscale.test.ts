@@ -78,6 +78,19 @@ afterEach(() => {
 });
 
 describe("Tailscale private access setup", () => {
+  it("ignores temporary routes opened for localhost links", () => {
+    const fixture = createFixture({
+      serveStatus: {
+        Foreground: {
+          abc: { Web: { "studio.example-tailnet.ts.net:25173": { Handlers: { "/": { Proxy: "http://127.0.0.1:50000" } } } } },
+        },
+      },
+    });
+    const result = run(fixture, ["--dry-run"]);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain("Would run: tailscale serve --bg");
+  });
+
   it("accepts option forwarding through the documented pnpm command", () => {
     const fixture = createFixture();
     const result = spawnSync(
