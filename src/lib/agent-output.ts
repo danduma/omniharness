@@ -1045,7 +1045,7 @@ function permissionDisplayText(entry: AgentOutputEntry, detail: string | null | 
   return normalizeMultilineText(entry.text || "").trim();
 }
 
-function isFinalToolStatus(value: string | null | undefined): boolean {
+export function isFinalToolStatus(value: string | null | undefined): boolean {
   return value ? TERMINAL_TOOL_STATUSES.has(value.trim().toLowerCase()) : false;
 }
 

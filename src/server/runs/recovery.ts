@@ -20,6 +20,7 @@ import {
 import { recordExecutionEvent } from "@/server/events/execution-event-store";
 import { askAgent, cancelAgent, getAgent, spawnAgent, type AgentRecord } from "@/server/bridge-client";
 import { createAdHocPlan, rewriteAdHocPlan } from "@/server/runs/ad-hoc-plan";
+import { isFinalToolStatus } from "@/lib/agent-output";
 import { formatErrorMessage, persistRunFailure } from "@/server/runs/failures";
 import { createRunId } from "@/server/runs/ids";
 import { getAppDataPath } from "@/server/app-root";
@@ -34,11 +35,11 @@ import {
 import { parseAllowedWorkerTypes, normalizeWorkerType } from "@/shared/worker-types";
 import { allocateWorkerIdentity } from "@/server/workers/ids";
 import {
-  appendWorkerEntryWithResult,
   findWorkerEntrySeqById,
   readWorkerLatestSeq,
   readWorkerOutputEntries,
   withWorkerOutputWriteFence,
+  writeWorkerOutputEntries,
 } from "@/server/workers/output-store";
 import { parseSupersededSeqRanges, serializeSupersededSeqRanges } from "@/lib/superseded-entries";
 import type { WorkerEntry } from "@/server/workers/entries-types";
@@ -1191,6 +1192,26 @@ const FORK_INHERITED_ENTRY_TYPES = new Set<WorkerEntry["type"]>([
   "agent_content",
 ]);
 
+/**
+ * A tool call still open in the source has no result in the copy and never
+ * will: the fork is idle. Close it, or the fork shows it running forever.
+ */
+function settleUnfinishedToolCalls<T extends Pick<WorkerEntry, "id" | "type" | "toolCallId" | "status">>(entries: T[]): T[] {
+  const openIndexByCall = new Map<string, number>();
+  const finishedCalls = new Set<string>();
+  entries.forEach((entry, index) => {
+    if (entry.type !== "tool_call" && entry.type !== "tool_call_update") return;
+    const call = entry.toolCallId || entry.id;
+    if (isFinalToolStatus(entry.status)) finishedCalls.add(call);
+    openIndexByCall.set(call, index);
+  });
+  const settled = [...entries];
+  for (const [call, index] of openIndexByCall) {
+    if (!finishedCalls.has(call)) settled[index] = { ...settled[index]!, status: "cancelled" };
+  }
+  return settled;
+}
+
 /** Copy a conversation into an idle run, leaving the source untouched. */
 async function forkDirectRun(args: {
   sourceRun: typeof runs.$inferSelect;
@@ -1343,9 +1364,14 @@ async function forkDirectRun(args: {
       createdAt: now,
       updatedAt: now,
     });
-    for (const entry of seedEntries) {
-      await appendWorkerEntryWithResult(newRunId, workerId, entry);
-    }
+    // One write for the whole history. Appending entry by entry costs a lock,
+    // an fsync and a cursor update each, and a client that opens the fork
+    // meanwhile watches the source's turns replay as if they were running.
+    await writeWorkerOutputEntries(
+      newRunId,
+      workerId,
+      settleUnfinishedToolCalls(seedEntries) as unknown as AgentRecord["outputEntries"],
+    );
     if (copiedMessages.length) await db.insert(messages).values(copiedMessages);
     emitNamedEvent({ kind: "session.created", runId: newRunId, sessionType: newRun.sessionType, actorIds: [workerId] });
     emitNamedEvent({ kind: "session.status", runId: newRunId, sessionType: newRun.sessionType, prev: null, next: "done", reason: "fork_cloned" });

@@ -2732,6 +2732,48 @@ describe("POST /api/runs/[id]", () => {
     expect(getNamedEventsSince(0, { runId: payload.runId }).events).toContainEqual(expect.objectContaining({
       event: expect.objectContaining({ kind: "session.created", actorIds: [forkedWorker!.id] }),
     }));
+    // The history lands in one write. Copied entry by entry, a slow machine
+    // shows the fork replaying the source's turns as if it were running.
+    const appended = getNamedEventsSince(0, { runId: payload.runId }).events
+      .filter((frame) => frame.event.kind === "worker.entry_appended");
+    expect(appended.map((frame) => frame.event)).toEqual([
+      expect.objectContaining({ workerId: forkedWorker!.id, seq: expectedEntries.length }),
+    ]);
+  });
+
+  it("does not carry a source's unfinished tool calls into the fork as running", async () => {
+    const planId = randomUUID();
+    const runId = randomUUID();
+    const workerId = `worker-${randomUUID()}`;
+    const now = new Date();
+    await db.insert(plans).values({ id: planId, path: "vibes/ad-hoc/source.md", status: "running", createdAt: now, updatedAt: now });
+    await db.insert(runs).values({ id: runId, planId, mode: "direct", title: "Source run", status: "running", preferredWorkerType: "codex", createdAt: now, updatedAt: now });
+    await db.insert(workers).values({ id: workerId, runId, type: "codex", status: "working", cwd: process.env.OMNIHARNESS_ROOT!, createdAt: now, updatedAt: now });
+    const { appendWorkerEntryWithResult, readWorkerOutputEntries } = await import("@/server/workers/output-store");
+    const entries = [
+      { id: "finished-call", type: "tool_call", text: "ls", timestamp: "2026-04-21T10:00:01.000Z", toolCallId: "finished", status: "in_progress" },
+      { id: "finished-update", type: "tool_call_update", text: "ls", timestamp: "2026-04-21T10:00:02.000Z", toolCallId: "finished", status: "completed" },
+      { id: "open-call", type: "tool_call", text: "sleep", timestamp: "2026-04-21T10:00:03.000Z", toolCallId: "open", status: "pending" },
+      { id: "open-update", type: "tool_call_update", text: "sleep", timestamp: "2026-04-21T10:00:04.000Z", toolCallId: "open", status: "in_progress" },
+    ] as const;
+    for (const entry of entries) await appendWorkerEntryWithResult(runId, workerId, entry);
+
+    const response = await POST(new Request(`http://localhost/api/runs/${runId}`, {
+      method: "POST",
+      body: JSON.stringify({ action: "fork" }),
+    }), { params: Promise.resolve({ id: runId }) });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    const forkedWorker = await db.select().from(workers).where(eq(workers.runId, payload.runId)).get();
+    const statuses = (await readWorkerOutputEntries(payload.runId, forkedWorker!.id)).map((entry) => [entry.id, entry.status]);
+
+    expect(statuses).toEqual([
+      ["finished-call", "in_progress"],
+      ["finished-update", "completed"],
+      ["open-call", "pending"],
+      ["open-update", "cancelled"],
+    ]);
+    expect((await readWorkerOutputEntries(runId, workerId)).at(-1)?.status).toBe("in_progress");
   });
 
   it("rejects a fork whose boundary is absent from the conversation", async () => {
