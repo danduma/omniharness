@@ -634,6 +634,7 @@ async function createQueuedConversationMessageUnlocked({
   clientMessageId = null,
   operationFingerprint = null,
   peerSender = null,
+  initialStatus = "pending",
 }: {
   runId: string;
   targetWorkerId?: string | null;
@@ -649,6 +650,12 @@ async function createQueuedConversationMessageUnlocked({
   operationFingerprint?: string | null;
   /** The agent session that sent this, when it was not the user. */
   peerSender?: AgentPeerSender | null;
+  /**
+   * `delivering` when the caller sends the row itself right away. Creating it
+   * `pending` first published it as an editable queued message, and let the
+   * turn-end drain claim it, for as long as the worker took to answer.
+   */
+  initialStatus?: "pending" | "delivering";
 }) {
   await assertRunNotHandoffFenced(runId);
   const trimmedContent = content.trim();
@@ -690,7 +697,7 @@ async function createQueuedConversationMessageUnlocked({
     attachmentsJson,
     operationFingerprint,
     peerSenderJson: peerSender ? JSON.stringify(peerSender) : null,
-    status: "pending",
+    status: initialStatus,
     lastError: null,
     createdAt: now,
     updatedAt: now,
@@ -699,7 +706,9 @@ async function createQueuedConversationMessageUnlocked({
 
   await db.insert(queuedConversationMessages).values(record);
   await insertQueueExecutionEvent(runId, "queued_message_created", {
-    summary: action === "steer" ? "Steering message was deferred into the queue." : "Message queued for the next safe turn.",
+    summary: initialStatus === "delivering"
+      ? "Message accepted for immediate delivery."
+      : action === "steer" ? "Steering message was deferred into the queue." : "Message queued for the next safe turn.",
     queuedMessageId: record.id,
     action,
   }, targetWorkerId);
@@ -711,12 +720,32 @@ export function createQueuedConversationMessage(args: Parameters<typeof createQu
   return runConversationMutation(args.runId, () => createQueuedConversationMessageUnlocked(args));
 }
 
+function editAfterSendRefusal(record: typeof queuedConversationMessages.$inferSelect) {
+  emitNamedEvent({
+    kind: "queue.edit_refused",
+    runId: record.runId,
+    workerId: record.targetWorkerId,
+    queuedMessageId: record.id,
+    reason: "already_sent",
+  });
+  return Object.assign(
+    new Error("This message was already sent to the agent, so it can no longer be edited."),
+    { status: 409 },
+  );
+}
+
 async function cancelQueuedConversationMessageUnlocked({
   runId,
   messageId,
+  requirePending = false,
 }: {
   runId: string;
   messageId: string;
+  /**
+   * Taking a message back to edit it is only honest while nobody has started
+   * sending it. Dismissing a stuck `delivering` row does not need this.
+   */
+  requirePending?: boolean;
 }) {
   const record = await db
     .select()
@@ -728,6 +757,10 @@ async function cancelQueuedConversationMessageUnlocked({
     throw Object.assign(new Error("Queued message not found"), { status: 404 });
   }
 
+  if (requirePending && (record.status === "delivering" || record.status === "delivered")) {
+    throw editAfterSendRefusal(record);
+  }
+
   if (record.status === "delivered") {
     throw Object.assign(new Error("Queued message was already delivered and cannot be cancelled"), { status: 409 });
   }
@@ -737,10 +770,18 @@ async function cancelQueuedConversationMessageUnlocked({
   }
 
   const now = new Date();
-  await db.update(queuedConversationMessages).set({
+  const cancelled = await db.update(queuedConversationMessages).set({
     status: "cancelled",
     updatedAt: now,
-  }).where(eq(queuedConversationMessages.id, messageId));
+  }).where(and(
+    eq(queuedConversationMessages.id, messageId),
+    // The drain claims rows outside the conversation mutex, so delivery may
+    // have started since the row was read above.
+    requirePending ? eq(queuedConversationMessages.status, record.status) : undefined,
+  )).returning({ id: queuedConversationMessages.id }).get();
+  if (!cancelled) {
+    throw editAfterSendRefusal(record);
+  }
   await insertQueueExecutionEvent(runId, "queued_message_cancelled", {
     summary: "Cancelled queued message.",
     queuedMessageId: messageId,
@@ -1002,10 +1043,14 @@ async function continueQueuedWorkerSteering(args: {
 export async function sendQueuedConversationMessageNowUnlocked({
   runId,
   messageId,
+  alreadyClaimed = false,
 }: {
   runId: string;
   messageId: string;
+  /** The caller already moved the row to `delivering`. */
+  alreadyClaimed?: boolean;
 }) {
+  const claimableStatus = alreadyClaimed ? "delivering" : "pending";
   await assertRunNotHandoffFenced(runId);
   const record = await db
     .select()
@@ -1013,7 +1058,7 @@ export async function sendQueuedConversationMessageNowUnlocked({
     .where(eq(queuedConversationMessages.id, messageId))
     .get();
 
-  if (!record || record.runId !== runId || record.status !== "pending") {
+  if (!record || record.runId !== runId || record.status !== claimableStatus) {
     throw Object.assign(new Error("Queued message not found"), { status: 404 });
   }
 
@@ -1034,7 +1079,7 @@ export async function sendQueuedConversationMessageNowUnlocked({
     status: "delivering",
     lastError: null,
     updatedAt: startedAt,
-  }).where(and(eq(queuedConversationMessages.id, messageId), eq(queuedConversationMessages.status, "pending")))
+  }).where(and(eq(queuedConversationMessages.id, messageId), eq(queuedConversationMessages.status, claimableStatus)))
     .returning({ id: queuedConversationMessages.id }).get();
   if (!claimed) {
     emitNamedEvent({ kind: "queue.interrupt_refused", runId, workerId: record.targetWorkerId, queuedMessageId: messageId, reason: "no_longer_pending", source: "api" });

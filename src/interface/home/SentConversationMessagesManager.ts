@@ -27,6 +27,11 @@ export type SentConversationMessageEntry = {
    * apply to it.
    */
   inFlight: boolean;
+  /**
+   * The server reported it is delivering this message. If the response to the
+   * POST is then lost or times out, the send did not fail.
+   */
+  accepted?: boolean;
 };
 
 type SentConversationMessagesState = {
@@ -86,6 +91,38 @@ export class SentConversationMessagesManager extends StateManager<SentConversati
       draft.set(message.id, { message, inFlight: false });
       return true;
     });
+  }
+
+  markAccepted(messageIds: readonly string[]) {
+    this.write((draft) => {
+      let changed = false;
+      for (const messageId of messageIds) {
+        const entry = draft.get(messageId);
+        if (entry?.inFlight && !entry.accepted) {
+          draft.set(messageId, { ...entry, accepted: true });
+          changed = true;
+        }
+      }
+      return changed;
+    });
+  }
+
+  /**
+   * The POST failed from the client's side. Returns true when the server is
+   * known to have the message anyway: the bubble stays and nothing may be
+   * restored to the composer, or the user would send it twice.
+   */
+  resolveFailedSend(sentMessageId: string) {
+    const entry = this.getSnapshot().entries.get(sentMessageId);
+    if (!entry?.inFlight) {
+      return true;
+    }
+    if (entry.accepted) {
+      this.settleSend(sentMessageId, entry.message);
+      return true;
+    }
+    this.failSend(sentMessageId);
+    return false;
   }
 
   /** The event stream now carries these rows; stop shadowing them. */

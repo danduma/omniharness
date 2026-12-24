@@ -1,4 +1,3 @@
-import { parseAgentPeerSender } from "@/shared/agent-peers";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
@@ -14,11 +13,10 @@ import {
 } from "@/server/db/schema";
 import { listExecutionEventsForSnapshot } from "@/server/events/execution-event-store";
 import { serializeMessageRecord } from "@/server/conversations/message-records";
+import { splitQueuedMessagesForSnapshot } from "@/server/conversations/queued-message-records";
 import { isTerminalRunStatus } from "@/lib/run-status";
 import type { EventStreamState } from "@/shared/home-types";
-import { normalizeChatAttachments } from "@/lib/chat-attachments";
 import { readWorkerLatestSeq } from "@/server/workers/output-store";
-import type { BusyMessageAction } from "@/interface/home/busy-message-behavior";
 import type { RunMode } from "@/interface/home/types";
 import { withEventPayloadChecksum } from "@/server/events/payload-checksum";
 import { serializeSessionRecord } from "@/server/session-providers/session-records";
@@ -197,23 +195,6 @@ function deriveRecoveryState(incidents: Array<typeof recoveryIncidents.$inferSel
   };
 }
 
-function serializeQueuedConversationMessage(record: typeof queuedConversationMessages.$inferSelect) {
-  return {
-    id: record.id,
-    runId: record.runId,
-    targetWorkerId: record.targetWorkerId,
-    action: record.action as BusyMessageAction,
-    content: record.content,
-    peerSender: parseAgentPeerSender(record.peerSenderJson),
-    status: record.status as "pending" | "delivering" | "delivered" | "cancelled" | "failed",
-    lastError: record.lastError,
-    attachments: normalizeChatAttachments(record.attachmentsJson ? JSON.parse(record.attachmentsJson) : []),
-    createdAt: record.createdAt.toISOString(),
-    updatedAt: record.updatedAt.toISOString(),
-    deliveredAt: record.deliveredAt?.toISOString() ?? null,
-  };
-}
-
 export async function buildPersistedEventPayload(options: EventPayloadOptions = {}): Promise<EventStreamState> {
   await reconcileOrphanedProcessSessions();
   await reconcilePersistedReloadZombies({
@@ -311,9 +292,7 @@ export async function buildPersistedEventPayload(options: EventPayloadOptions = 
     agents: [],
     workers: allWorkers.map(compactWorkerRecord),
     executionEvents: allExecutionEvents.slice(0, EXECUTION_EVENT_LIMIT).map(compactExecutionEvent),
-    queuedMessages: allQueuedMessages
-      .filter((message) => message.status === "pending" || message.status === "delivering")
-      .map(serializeQueuedConversationMessage),
+    ...splitQueuedMessagesForSnapshot(allQueuedMessages),
     recoveryIncidents: allRecoveryIncidents.map(compactRecoveryIncident),
     recoveryState: runIds && !isTerminalRunStatus(selectedRun?.status)
       ? deriveRecoveryState(allRecoveryIncidents)

@@ -480,6 +480,7 @@ export function HomeApp({
     );
     next = sentMerge.state;
     sentConversationMessagesManager.acknowledge(sentMerge.settledMessageIds);
+    sentConversationMessagesManager.markAccepted(incoming.deliveringMessageIds ?? []);
     const pendingDeleted = pendingDeletedRunIdsRef.current;
     const reconcile = (s: EventStreamState) => {
       const snapshotRunId = s.snapshotRunId?.trim();
@@ -732,6 +733,7 @@ export function HomeApp({
     sendConversationMessage,
     sendMessageToConversation,
     cancelQueuedMessage,
+    editQueuedMessage,
     sendQueuedMessageNow,
     interruptQueuedMessage,
     autoCommitChat,
@@ -1131,6 +1133,11 @@ export function HomeApp({
       cancelQueuedMessage.variables?.runId,
       selectedRunId,
     ),
+    editQueuedMessageError: scopedMutationError(
+      editQueuedMessage.error,
+      editQueuedMessage.variables?.runId,
+      selectedRunId,
+    ),
     autoCommitChatError: scopedMutationError(
       autoCommitChat.error,
       autoCommitChat.variables?.runId,
@@ -1259,6 +1266,7 @@ export function HomeApp({
   const stopWorkerMutate = stopWorker.mutate;
   const interruptQueuedMessageMutate = interruptQueuedMessage.mutate;
   const cancelQueuedMessageMutate = cancelQueuedMessage.mutate;
+  const editQueuedMessageMutate = editQueuedMessage.mutate;
   const sendConversationMessageMutate = sendMessageToConversation;
   const runCommandMutate = startConversation;
 
@@ -1278,16 +1286,16 @@ export function HomeApp({
   }, [isStopConversationPending, selectedRunId, stopConversationMutate]);
 
   const handleComposerEditQueuedMessage = useCallback((message: { id: string; runId: string; content: string }) => {
-    const nextCommand = message.content;
-    homeUiSetters.setCommand(nextCommand);
-    homeUiSetters.setCommandCursor(nextCommand.length);
-    homeUiSetters.clearAttachments();
-    cancelQueuedMessageMutate({ runId: message.runId, messageId: message.id });
-    requestAnimationFrame(() => {
-      commandInputRef.current?.focus();
-      commandInputRef.current?.setSelectionRange(nextCommand.length, nextCommand.length);
+    editQueuedMessageMutate({ runId: message.runId, messageId: message.id, content: message.content }, {
+      onSuccess: () => {
+        if (homeUiStateManager.getSnapshot().selectedRunId !== message.runId) return;
+        requestAnimationFrame(() => {
+          commandInputRef.current?.focus();
+          commandInputRef.current?.setSelectionRange(message.content.length, message.content.length);
+        });
+      },
     });
-  }, [cancelQueuedMessageMutate]);
+  }, [editQueuedMessageMutate]);
 
   const handleComposerInterruptQueuedMessage = useCallback((messageId: string) => {
     if (selectedRunId) interruptQueuedMessageMutate({ runId: selectedRunId, messageId });

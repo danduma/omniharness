@@ -166,6 +166,19 @@ describe("queued conversation messages", () => {
     expect(events.some((event) => event.eventType === "queued_message_cancelled")).toBe(true);
   });
 
+  it("refuses to take a message back for editing once delivery has started", async () => {
+    const runId = await createRun();
+    const queued = await createQueuedConversationMessage({ runId, action: "queue", content: "Already on its way." });
+    await db.update(queuedConversationMessages).set({ status: "delivering" })
+      .where(eq(queuedConversationMessages.id, queued.id));
+
+    await expect(cancelQueuedConversationMessage({ runId, messageId: queued.id, requirePending: true }))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining("already sent") });
+
+    const stored = await db.select().from(queuedConversationMessages).where(eq(queuedConversationMessages.id, queued.id)).get();
+    expect(stored?.status).toBe("delivering");
+  });
+
   it("cancels failed queue entries so visible audit rows can be dismissed", async () => {
     const runId = await createRun("direct");
     const queued = await createQueuedConversationMessage({

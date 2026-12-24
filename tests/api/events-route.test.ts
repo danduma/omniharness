@@ -1528,6 +1528,41 @@ describe("GET /api/events", () => {
     expect(payload.frontendErrors).toEqual([]);
   });
 
+  it.each([408, 503])("does not surface an overloaded agent runtime (HTTP %i) as a frontend error", async (status) => {
+    mockAgentRuntimeJson({}, { status });
+    const payload = await (await GET(new Request("http://localhost/api/events?snapshot=1") as never)).json();
+    expect(payload.frontendErrors).toEqual([]);
+  });
+
+  it("still surfaces an agent runtime failure that waiting will not fix", async () => {
+    mockAgentRuntimeJson({}, { status: 404 });
+    const payload = await (await GET(new Request("http://localhost/api/events?snapshot=1") as never)).json();
+    expect(payload.frontendErrors).toEqual([expect.objectContaining({ action: "Stream live agent state" })]);
+  });
+
+  it.each(["", "&persisted=1"])("reports a message in delivery as accepted, not as queued (%s)", async (query) => {
+    mockAgentRuntimeJson([]);
+    const now = new Date();
+    const planId = randomUUID();
+    const runId = randomUUID();
+    await db.insert(plans).values({ id: planId, path: "vibes/ad-hoc/deliver.md", status: "running", createdAt: now, updatedAt: now });
+    await db.insert(runs).values({ id: runId, planId, mode: "direct", status: "running", createdAt: now, updatedAt: now });
+    const row = { runId, action: "steer", content: "x", createdAt: now, updatedAt: now };
+    await db.insert(queuedConversationMessages).values([
+      { ...row, id: "row-delivering", status: "delivering" },
+      { ...row, id: "row-pending", status: "pending" },
+    ]);
+
+    const payload = await (await GET(new Request(`http://localhost/api/events?snapshot=1&runId=${runId}${query}`) as never)).json();
+    expect(payload.queuedMessages.map((message: { id: string }) => message.id)).toEqual(["row-pending"]);
+    expect(payload.deliveringMessageIds).toEqual(["row-delivering"]);
+
+    const { buildPersistedEventPayload } = await import("@/server/events/persisted-snapshot");
+    const bootstrap = await buildPersistedEventPayload({ selectedRunId: runId });
+    expect(bootstrap.queuedMessages?.map((message) => message.id)).toEqual(["row-pending"]);
+    expect(bootstrap.deliveringMessageIds).toEqual(["row-delivering"]);
+  });
+
   it("does not surface timed-out bridge agent-list requests as frontend errors", async () => {
     const planId = randomUUID();
     const runId = randomUUID();

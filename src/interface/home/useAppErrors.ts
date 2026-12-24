@@ -17,6 +17,7 @@ interface UseAppErrorsProps {
   runCommandError: unknown;
   sendConversationMessageError?: unknown;
   cancelQueuedMessageError?: unknown;
+  editQueuedMessageError?: unknown;
   autoCommitChatError?: unknown;
   runPresetCommandError?: unknown;
   recoverRunError: unknown;
@@ -43,6 +44,7 @@ export function useAppErrors({
   runCommandError,
   sendConversationMessageError,
   cancelQueuedMessageError,
+  editQueuedMessageError,
   autoCommitChatError,
   runPresetCommandError,
   recoverRunError,
@@ -106,6 +108,13 @@ export function useAppErrors({
       errors.push(buildInlineError(cancelQueuedMessageError, {
         source: "Conversations",
         action: "Cancel queued message",
+      }));
+    }
+
+    if (editQueuedMessageError) {
+      errors.push(buildInlineError(editQueuedMessageError, {
+        source: "Conversations",
+        action: "Edit queued message",
       }));
     }
 
@@ -174,6 +183,7 @@ export function useAppErrors({
     runPresetCommandError,
     archiveRunError,
     cancelQueuedMessageError,
+    editQueuedMessageError,
     commitWorkflowSettingsError,
     deleteRunError,
     projectFilesError,

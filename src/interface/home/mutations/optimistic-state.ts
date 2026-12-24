@@ -306,6 +306,12 @@ export function applyElicitationOptimisticUpdate(
   };
 }
 
+/** The queue row is gone for good: the message reached, or is reaching, the agent. */
+export function isQueuedMessageAlreadySentError(error: unknown) {
+  const descriptor = buildInlineError(error);
+  return descriptor.status === 409 && /\balready (?:sent|delivered)\b/i.test(descriptor.message);
+}
+
 export function isAlreadyResolvedHumanInputError(error: unknown) {
   const descriptor = buildInlineError(error);
   return descriptor.status === 409

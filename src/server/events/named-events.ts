@@ -924,6 +924,22 @@ export type ConversationEvent =
       source: string;
     }
   | {
+      kind: "queue.edit_refused";
+      runId: string;
+      workerId: string | null;
+      queuedMessageId: string;
+      reason: "already_sent";
+    }
+  // The delivery claim was given back before the worker received the message.
+  | {
+      kind: "queue.interrupt_released";
+      runId: string;
+      queuedMessageId: string;
+      status: "pending" | "failed";
+      reason: string;
+      source: string;
+    }
+  | {
       kind: "queue.interrupt_cancelled_turn";
       runId: string;
       workerId: string;

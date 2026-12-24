@@ -9,6 +9,7 @@ import { homeUiSetters, homeUiStateManager } from "./HomeUiStateManager";
 import { sentConversationMessagesManager } from "./SentConversationMessagesManager";
 import { uploadPendingChatAttachments } from "./upload-attachments";
 import { appendSentConversationMessageSnapshot } from "./utils";
+import { isQueuedMessageAlreadySentError } from "./mutations/optimistic-state";
 import { ownsConversationSideEffects } from "./useHomeMutations";
 import type {
   EventStreamState,
@@ -47,8 +48,38 @@ export function useQueuedMessageMutations({
       return { previousQueuedMessage };
     },
     onError: (_error, variables, context) => {
+      // Already sent: putting the row back would offer it for editing again.
+      if (isQueuedMessageAlreadySentError(_error)) {
+        return;
+      }
       if (context?.previousQueuedMessage) {
         busyMessageQueueManager.restoreQueuedMessage(context.previousQueuedMessage);
+        return;
+      }
+      busyMessageQueueManager.unmarkCancelling(variables.messageId);
+    },
+  });
+
+  // Edit takes the message back from the server first. Filling the composer
+  // before the server agreed left the user editing a message that had already
+  // gone out, one send away from delivering it twice.
+  const editQueuedMessage = useMutation({
+    mutationFn: async ({ runId, messageId }: { runId: string; messageId: string; content: string }) =>
+      runtimeApis.conversations.removeQueuedMessage({
+        runId,
+        messageId,
+        requirePending: true,
+      }) as Promise<{ ok: true }>,
+    onMutate: ({ messageId }) => {
+      busyMessageQueueManager.markCancelling(messageId);
+    },
+    onSuccess: (_data, variables) => {
+      busyMessageQueueManager.hideQueuedMessage(variables.messageId);
+      homeUiStateManager.placeTextForEditing({ runId: variables.runId, content: variables.content });
+    },
+    onError: (error, variables) => {
+      if (isQueuedMessageAlreadySentError(error)) {
+        busyMessageQueueManager.hideQueuedMessage(variables.messageId);
         return;
       }
       busyMessageQueueManager.unmarkCancelling(variables.messageId);
@@ -169,6 +200,7 @@ export function useQueuedMessageMutations({
 
   return {
     cancelQueuedMessage,
+    editQueuedMessage,
     sendQueuedMessageNow,
     interruptQueuedMessage,
   };

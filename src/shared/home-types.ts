@@ -328,6 +328,8 @@ export type EventStreamState = {
   workers: ConversationWorkerRecord[];
   executionEvents: ExecutionEventRecord[];
   queuedMessages?: QueuedConversationMessageRecord[];
+  /** Messages of the selected run the server has accepted and is handing to the worker. */
+  deliveringMessageIds?: string[];
   recoveryIncidents?: RecoveryIncidentRecord[];
   recoveryState?: RunRecoveryState | null;
   frontendErrors?: AppErrorDescriptor[];

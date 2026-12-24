@@ -201,7 +201,9 @@ export function createRuntimeDomains({
       },
       removeQueuedMessage(input, options) {
         return remove(
-          `/api/conversations/${encode(input.runId)}/queued-messages/${encode(input.messageId)}`,
+          `/api/conversations/${encode(input.runId)}/queued-messages/${encode(input.messageId)}${buildRuntimeQuery({
+            requirePending: input.requirePending ? "1" : null,
+          })}`,
           undefined,
           options,
         );

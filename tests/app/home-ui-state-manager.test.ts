@@ -237,3 +237,28 @@ it("a new conversation opened from an existing one starts on the last launched w
   expect(manager.getSnapshot().selectedCliAgent).toBe("claude");
   expect(manager.getSnapshot().selectedModel).toBe("claude-opus-5-5");
 });
+
+describe("placing a taken-back queued message in the composer", () => {
+  it("keeps what the user typed while the server was slow to answer", () => {
+    const manager = new HomeUiStateManager();
+    manager.selectRun("run-a");
+    manager.setComposerDraft({ command: "typed meanwhile" });
+
+    manager.placeTextForEditing({ runId: "run-a", content: "queued text" });
+
+    expect(manager.getSnapshot().command).toBe("queued text\n\ntyped meanwhile");
+  });
+
+  it("goes to its own conversation after the user switched away", () => {
+    const manager = new HomeUiStateManager();
+    manager.selectRun("run-a");
+    manager.selectRun("run-b");
+    manager.setComposerDraft({ command: "draft for b" });
+
+    manager.placeTextForEditing({ runId: "run-a", content: "queued text" });
+
+    expect(manager.getSnapshot().command).toBe("draft for b");
+    manager.selectRun("run-a");
+    expect(manager.getSnapshot().command).toBe("queued text");
+  });
+});

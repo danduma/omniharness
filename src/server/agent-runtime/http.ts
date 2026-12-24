@@ -399,7 +399,11 @@ export function createAgentRuntimeServer(options: CreateAgentRuntimeServerOption
     }
   }
 
-  return createServer((req, res) => {
+  // Node answers 408 by itself when headers take longer than `headersTimeout`
+  // to be *read*, so a stalled event loop on an overloaded machine rejects
+  // requests that arrived on time. The only client is the local runner, which
+  // sets its own deadlines; a spurious 408 on a steer would cancel a live turn.
+  return createServer({ headersTimeout: 0, requestTimeout: 0 }, (req, res) => {
     void handler(req, res);
   });
 }

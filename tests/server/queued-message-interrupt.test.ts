@@ -29,6 +29,7 @@ vi.mock("@/server/bridge-client", () => ({
 }));
 
 import {
+  cancelQueuedConversationMessage,
   createQueuedConversationMessage,
   drainQueuedWorkerMessages,
   listPendingQueuedConversationMessages,
@@ -833,6 +834,64 @@ describe("queued conversation message interrupt", () => {
       expect(kinds).toContain("queue.interrupt_inject_fallback");
       expect(kinds).not.toContain("queue.interrupt_injected");
       expect(kinds).not.toContain("queue.interrupt_delivery_failed");
+    });
+
+    it.each(["draft", "queued row"])("never lists a %s as queued while a slow agent takes the steer", async (origin) => {
+      const runId = await createRun("direct");
+      const workerId = await createBusyWorker(runId);
+      const live = holdLiveTurn(workerId);
+      await delay(5);
+      const steer = deferred<{ name: string; outcome: string }>();
+      mockSteerAgentTurn.mockReturnValue(steer.promise);
+      const content = "Sent while the machine is overloaded.";
+      const send = origin === "draft"
+        ? interruptWithDraftMessage({ runId, content, targetWorkerId: workerId, source: "api" })
+        : createQueuedConversationMessage({ runId, targetWorkerId: workerId, action: "queue", content })
+          .then((row) => interruptAndSendQueuedConversationMessageNow({ runId, messageId: row.id }));
+      await vi.waitFor(() => expect(mockSteerAgentTurn).toHaveBeenCalledTimes(1));
+
+      const row = (await db.select().from(queuedConversationMessages)
+        .where(eq(queuedConversationMessages.runId, runId)).get())!;
+      expect(row.status).toBe("delivering");
+      expect(await listPendingQueuedConversationMessages(runId)).toEqual([]);
+      // The turn-end drain must not send the same message a second time.
+      expect(await drainQueuedWorkerMessages({ runId, workerId })).toBe(0);
+      const edit = cancelQueuedConversationMessage({ runId, messageId: row.id, requirePending: true });
+
+      steer.resolve({ name: workerId, outcome: "injected" });
+      await expect(send).resolves.toMatchObject({ interruption: { status: "injected" } });
+      await expect(edit).rejects.toMatchObject({ status: 409 });
+      expect(mockAskAgent).not.toHaveBeenCalled();
+      live.release();
+      await live.turn;
+    });
+
+    it("does not requeue a row that another delivery is already sending", async () => {
+      const runId = await createRun("direct");
+      const workerId = await createBusyWorker(runId);
+      await db.update(workers).set({ status: "cancelled" }).where(eq(workers.id, workerId));
+      const row = await createQueuedConversationMessage({
+        runId, targetWorkerId: workerId, action: "queue", content: "Mid-send.", initialStatus: "delivering",
+      });
+
+      await expect(interruptAndSendQueuedConversationMessageNow({ runId, messageId: row.id }))
+        .rejects.toMatchObject({ status: 409 });
+
+      expect(await listPendingQueuedConversationMessages(runId)).toEqual([]);
+    });
+
+    it("returns the message to the queue when no worker can take it", async () => {
+      const runId = await createRun("direct");
+      const workerId = await createBusyWorker(runId);
+      await db.update(workers).set({ status: "cancelled" }).where(eq(workers.id, workerId));
+
+      await expect(interruptWithDraftMessage({ runId, content: "Do not lose me.", targetWorkerId: workerId }))
+        .rejects.toMatchObject({ status: 409 });
+
+      expect(await listPendingQueuedConversationMessages(runId))
+        .toEqual([expect.objectContaining({ content: "Do not lose me." })]);
+      const kinds = getNamedEventsSince(0, { runId }).events.map((entry) => entry.event.kind);
+      expect(kinds).toContain("queue.interrupt_released");
     });
 
     it("does not try an in-turn steer for supervised runs", async () => {

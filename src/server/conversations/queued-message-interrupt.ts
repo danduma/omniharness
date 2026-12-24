@@ -222,6 +222,7 @@ async function tryInjectSteer(args: {
   record: QueuedRecord;
   source: InterruptSource;
   requestedAt: number;
+  onHandedOff: () => void;
 }): Promise<InterruptResult | null> {
   const { run, worker, record, source, requestedAt } = args;
   const runId = run.id;
@@ -259,17 +260,6 @@ async function tryInjectSteer(args: {
     return null;
   };
 
-  // Keep the end-of-turn queue drain from claiming this row during handoff.
-  if (antigravity) {
-    const claimed = await db.update(queuedConversationMessages).set({
-      status: "delivering", updatedAt: new Date(), targetWorkerId: worker.id,
-    }).where(and(eq(queuedConversationMessages.id, record.id), eq(queuedConversationMessages.status, "pending")))
-      .returning({ id: queuedConversationMessages.id }).get();
-    if (!claimed) {
-      emitNamedEvent({ kind: "queue.interrupt_refused", runId, workerId: worker.id, queuedMessageId: record.id, reason: "no_longer_pending", source });
-      throw refusal(409, "Queued message is no longer pending");
-    }
-  }
   let outcome: Awaited<ReturnType<typeof steerAgentTurn>>;
   try {
     outcome = await steerAgentTurn(worker.id, workerContent, imageAttachments.length ? imageAttachments : undefined);
@@ -279,15 +269,17 @@ async function tryInjectSteer(args: {
   }
   if (outcome.outcome !== "injected") {
     if (!antigravity) return fallback(outcome.outcome === "failed" ? `failed: ${outcome.reason}` : outcome.reason);
-    // AGY's session/cancel kills the whole task tree. Only release the row
-    // for normal queued delivery when we know no prompt was dispatched.
+    // AGY's session/cancel kills the whole task tree. Only continue to normal
+    // queued delivery when we know no prompt was dispatched.
     const failed = outcome.outcome === "failed";
     const reason = outcome.reason;
-    await db.update(queuedConversationMessages).set({
-      status: failed ? "failed" : "pending",
-      lastError: failed ? reason : null,
-      updatedAt: new Date(),
-    }).where(and(eq(queuedConversationMessages.id, record.id), eq(queuedConversationMessages.status, "delivering")));
+    if (failed) {
+      await db.update(queuedConversationMessages).set({
+        status: "failed",
+        lastError: reason,
+        updatedAt: new Date(),
+      }).where(and(eq(queuedConversationMessages.id, record.id), eq(queuedConversationMessages.status, "delivering")));
+    }
     emitNamedEvent({
       kind: "queue.interrupt_delivery_failed", runId, workerId: worker.id, queuedMessageId: record.id,
       reason, deferred: !failed, totalInterruptLatencyMs: Date.now() - requestedAt, source,
@@ -301,6 +293,7 @@ async function tryInjectSteer(args: {
   // The agent has the message. From here on nothing may fall back: a
   // cancel-and-replace would deliver it a second time. Persistence problems
   // are surfaced, but the steer itself succeeded.
+  args.onHandedOff();
   const deliveredAt = new Date();
   const userMessage = {
     id: record.id,
@@ -400,17 +393,89 @@ async function tryInjectSteer(args: {
 }
 
 /**
- * Core control-plane flow shared by every interrupt entry point:
- * cancel the active turn, advance the worker turn fence into a delivery-safe
- * state, then deliver exactly one queued user message through the unified
- * worker stream. Emits named + execution events for every decision.
+ * Claims the row before anything slow happens. The worker can take many
+ * seconds to answer on an overloaded machine; leaving the row `pending` until
+ * then listed a message that was already going out as queued and editable.
+ * Every exit that did not hand the message over gives the claim back.
  */
 async function interruptAndDeliver(args: {
   run: RunRecord;
   record: QueuedRecord;
   source: InterruptSource;
+  /** The caller created the row already claimed for this delivery. */
+  createdClaimed?: boolean;
 }): Promise<InterruptResult> {
   const { run, record, source } = args;
+  const runId = run.id;
+  // A row found in `delivering` belongs to another delivery that may be mid-send.
+  // Requeueing it on our failure would send the message twice.
+  const ownsClaim = args.createdClaimed || record.status !== "delivering";
+  if (record.status !== "delivering") {
+    const claimed = await db.update(queuedConversationMessages).set({
+      status: "delivering",
+      updatedAt: new Date(),
+    }).where(and(
+      eq(queuedConversationMessages.id, record.id),
+      eq(queuedConversationMessages.status, record.status),
+    )).returning({ id: queuedConversationMessages.id }).get();
+    if (!claimed) {
+      emitNamedEvent({
+        kind: "queue.interrupt_refused",
+        runId,
+        workerId: record.targetWorkerId ?? null,
+        queuedMessageId: record.id,
+        reason: "no_longer_pending",
+        source,
+      });
+      throw refusal(409, "Queued message is no longer pending");
+    }
+    notifyEventStreamSubscribers();
+  }
+
+  let handedOff = false;
+  try {
+    return await deliverClaimedInterrupt({ ...args, onHandedOff: () => { handedOff = true; } });
+  } catch (error) {
+    if (ownsClaim && !handedOff) {
+      const status = record.status === "failed" ? "failed" : "pending";
+      const released = await db.update(queuedConversationMessages).set({
+        status,
+        lastError: record.lastError,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(queuedConversationMessages.id, record.id),
+        eq(queuedConversationMessages.status, "delivering"),
+      )).returning({ id: queuedConversationMessages.id }).get();
+      if (released) {
+        emitNamedEvent({
+          kind: "queue.interrupt_released",
+          runId,
+          queuedMessageId: record.id,
+          status,
+          reason: errorMessage(error),
+          source,
+        });
+        notifyEventStreamSubscribers();
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Core control-plane flow shared by every interrupt entry point:
+ * cancel the active turn, advance the worker turn fence into a delivery-safe
+ * state, then deliver exactly one queued user message through the unified
+ * worker stream. Emits named + execution events for every decision.
+ */
+async function deliverClaimedInterrupt(args: {
+  run: RunRecord;
+  record: QueuedRecord;
+  source: InterruptSource;
+  /** Called once the worker (or its background delivery) owns the message. */
+  onHandedOff: () => void;
+}): Promise<InterruptResult> {
+  const { run, record, source, onHandedOff } = args;
   const runId = run.id;
   const requestedAt = Date.now();
 
@@ -454,13 +519,13 @@ async function interruptAndDeliver(args: {
 
   // Prefer delivering the steer into the running turn.
   if (isDirectRunMode(run.mode) && hasLiveWorkerTurn(worker.id)) {
-    const injected = await tryInjectSteer({ run, worker, record, source, requestedAt });
+    const injected = await tryInjectSteer({ run, worker, record, source, requestedAt, onHandedOff });
     if (injected) {
       return injected;
     }
   }
   if (normalizeWorkerType(worker.type) === "antigravity") {
-    const result = await sendQueuedConversationMessageNowUnlocked({ runId, messageId: record.id });
+    const result = await sendQueuedConversationMessageNowUnlocked({ runId, messageId: record.id, alreadyClaimed: true });
     return {
       ...result,
       ok: true,
@@ -579,6 +644,7 @@ async function interruptAndDeliver(args: {
     createdAt: startedAt,
   };
 
+  onHandedOff();
   trackConversationBackgroundTask(
     deliverInterruptedQueuedMessage({
       run,
@@ -1163,9 +1229,10 @@ async function interruptWithDraftMessageUnlocked(params: {
     attachments: normalizedAttachments,
     clientMessageId: params.clientMessageId,
     operationFingerprint: params.operationFingerprint,
+    initialStatus: "delivering",
   });
   const record = await loadQueuedRecord(params.runId, created.id);
-  return interruptAndDeliver({ run, record, source: params.source ?? "escape" });
+  return interruptAndDeliver({ run, record, source: params.source ?? "escape", createdClaimed: true });
 }
 
 export function interruptWithDraftMessage(args: Parameters<typeof interruptWithDraftMessageUnlocked>[0]) {

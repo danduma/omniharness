@@ -121,6 +121,8 @@ export interface RuntimeAPIs {
     removeQueuedMessage(input: {
       runId: string;
       messageId: string;
+      /** Refuse (409) once delivery has started, e.g. when taking it back to edit. */
+      requirePending?: boolean;
     }, options?: RuntimeCallOptions): Promise<unknown>;
     interruptQueuedMessage(input: {
       runId: string;

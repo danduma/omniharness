@@ -26,7 +26,7 @@ import { withEventPayloadChecksum } from "@/server/events/payload-checksum";
 import { stripUnusedRunSnapshotFields } from "@/server/events/run-snapshot-fields";
 import { isTransientBridgeError } from "@/server/bridge-client/retry";
 import { serializeMessageRecord } from "@/server/conversations/message-records";
-import { serializeQueuedConversationMessage } from "@/server/conversations/queued-message-records";
+import { splitQueuedMessagesForSnapshot } from "@/server/conversations/queued-message-records";
 import { serializeSessionRecord } from "@/server/session-providers/session-records";
 import { reconcileOrphanedProcessSessions } from "@/server/session-providers/process-store";
 import { reconcilePersistedReloadZombies } from "@/server/runs/persisted-zombie-reconciler";
@@ -175,12 +175,9 @@ async function readPersistedEventRecords(options: EventPayloadOptions = {}, prob
       ? db.select().from(queuedConversationMessages)
         .where(and(
           eq(queuedConversationMessages.runId, selectedRunId),
-          // Only `pending` is still queued. `delivering` means the message has
-          // been handed to the worker — it is already in the transcript, so
-          // listing it here showed a sent message sitting in the queue for the
-          // whole turn. A dispatch that fails is put back to `pending` and
-          // reappears here, which is the honest signal.
-          eq(queuedConversationMessages.status, "pending"),
+          // Split below: only `pending` is still queued. `delivering` means the
+          // message is on its way to the worker, and is reported by id alone.
+          inArray(queuedConversationMessages.status, ["pending", "delivering"]),
         ))
         .orderBy(desc(queuedConversationMessages.createdAt), desc(queuedConversationMessages.id))
       : [],
@@ -486,9 +483,7 @@ function buildEventPayload(
     executionEvents: records.allExecutionEvents
       .slice(0, EXECUTION_EVENT_LIMIT)
       .map(compactExecutionEvent),
-    queuedMessages: records.allQueuedMessages
-      .filter((message) => message.status === "pending" || message.status === "delivering")
-      .map(serializeQueuedConversationMessage),
+    ...splitQueuedMessagesForSnapshot(records.allQueuedMessages),
     recoveryIncidents: records.allRecoveryIncidents
       .map(compactRecoveryIncident),
     recoveryState: runIds && !isTerminalRunStatus(
@@ -684,7 +679,12 @@ async function buildRuntimeEnrichedEventPayload(options: EventPayloadOptions = {
     const res = await fetchWithTimeout(`${BRIDGE_URL}/agents`, RUNTIME_AGENT_TIMEOUT_MS);
     probe?.mark("bridge.fetch");
     if (!res.ok) {
-      throw new Error(`Agent runtime list request failed with status ${res.status}.`);
+      // Carry the status: an overloaded runtime answers 408/503, and without it
+      // the transient check below cannot tell that from a real failure.
+      throw Object.assign(
+        new Error(`Agent runtime list request failed with status ${res.status}.`),
+        { status: res.status },
+      );
     }
     const rawAgentsPayload = await res.json();
     rawAgents = Array.isArray(rawAgentsPayload) ? rawAgentsPayload : [];

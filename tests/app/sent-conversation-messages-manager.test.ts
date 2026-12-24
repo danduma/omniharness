@@ -105,6 +105,28 @@ describe("SentConversationMessagesManager", () => {
     expect(merged.settledMessageIds).toEqual([message.id]);
   });
 
+  it("keeps a message the server is delivering when the POST times out", () => {
+    const manager = new SentConversationMessagesManager();
+    const message = buildMessage();
+    manager.beginSend(message);
+    manager.markAccepted([message.id]);
+
+    // Still in flight, so the bubble and its sending state are unchanged.
+    expect(manager.getInFlightMessageIds().has(message.id)).toBe(true);
+    expect(manager.resolveFailedSend(message.id)).toBe(true);
+    expect(manager.getPendingMessages().has(message.id)).toBe(true);
+    expect(manager.getInFlightMessageIds().size).toBe(0);
+  });
+
+  it("reports a send the server never took as failed", () => {
+    const manager = new SentConversationMessagesManager();
+    const message = buildMessage();
+    manager.beginSend(message);
+
+    expect(manager.resolveFailedSend(message.id)).toBe(false);
+    expect(manager.getPendingMessages().size).toBe(0);
+  });
+
   it("drops the row when the send fails", () => {
     const manager = new SentConversationMessagesManager();
     const message = buildMessage();

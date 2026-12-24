@@ -751,14 +751,13 @@ export function useHomeMutations({
       );
       const sentMessageWasAcknowledged = Boolean(
         context.optimisticMessageId
-        && !sentConversationMessagesManager.getInFlightMessageIds().has(context.optimisticMessageId),
+        && sentConversationMessagesManager.resolveFailedSend(context.optimisticMessageId),
       );
       const sendWasAcknowledged = queuedSendWasAcknowledged || sentMessageWasAcknowledged;
       if (context.optimisticQueuedMessageId && !queuedSendWasAcknowledged) {
         busyMessageQueueManager.failQueueSend(context.optimisticQueuedMessageId);
       }
       if (context.optimisticMessageId && !sentMessageWasAcknowledged) {
-        sentConversationMessagesManager.failSend(context.optimisticMessageId);
         setState((current) => resolveOptimisticSentConversationMessage(current, context.optimisticMessageId!, null));
       }
       // Restore the draft we cleared optimistically, unless the user has
@@ -780,7 +779,7 @@ export function useHomeMutations({
     },
   });
 
-  const { cancelQueuedMessage, sendQueuedMessageNow, interruptQueuedMessage } = useQueuedMessageMutations({
+  const { cancelQueuedMessage, editQueuedMessage, sendQueuedMessageNow, interruptQueuedMessage } = useQueuedMessageMutations({
     setState,
     scrollConversationToBottom,
   });
@@ -1059,6 +1058,7 @@ export function useHomeMutations({
     sendConversationMessage,
     sendMessageToConversation,
     cancelQueuedMessage,
+    editQueuedMessage,
     sendQueuedMessageNow,
     interruptQueuedMessage,
     autoCommitChat,

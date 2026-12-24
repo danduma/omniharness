@@ -155,7 +155,11 @@ export const handleQueuedConversationMessageRequest: OmniHttpHandler = async (re
       return Response.json(await sendQueuedConversationMessageNow({ runId, messageId }));
     }
 
-    const queuedMessage = await cancelQueuedConversationMessage({ runId, messageId });
+    const queuedMessage = await cancelQueuedConversationMessage({
+      runId,
+      messageId,
+      requirePending: new URL(request.url).searchParams.get("requirePending") === "1",
+    });
     return Response.json({ ok: true, queuedMessage });
   } catch (error) {
     return errorResponse(error, {

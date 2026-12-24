@@ -73,7 +73,7 @@ export function QueuedMessageDrawer({
                   aria-label={t("queued.message.editAria")}
                   title={t("queued.message.editAria")}
                 >
-                  <Pencil className="h-3 w-3" />
+                  {isCancelling ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Pencil className="h-3 w-3" />}
                 </Button>
                 <Button
                   type="button"

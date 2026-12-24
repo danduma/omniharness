@@ -542,6 +542,32 @@ export class HomeUiStateManager extends StateManager<HomeUiState> {
     });
   }
 
+  /**
+   * Put a message the server just handed back for editing into its own
+   * conversation's composer. The reply can be slow, so the user may have typed
+   * something new or switched away meanwhile; an existing draft is kept below.
+   */
+  placeTextForEditing(args: { runId: string; content: string }) {
+    this.update((current) => {
+      const isSelected = current.selectedRunId === args.runId;
+      const existing = isSelected ? current.command : current.composerDraftsByRun[args.runId]?.command ?? "";
+      const next = {
+        command: existing.trim() ? `${args.content}\n\n${existing}` : args.content,
+        commandCursor: args.content.length,
+        mentionIndex: 0,
+      };
+      return isSelected
+        ? { ...current, ...next }
+        : {
+          ...current,
+          composerDraftsByRun: {
+            ...current.composerDraftsByRun,
+            [args.runId]: { ...EMPTY_COMPOSER_DRAFT, ...current.composerDraftsByRun[args.runId], ...next },
+          },
+        };
+    });
+  }
+
   selectRun(nextRunId: string | null, notify = true) {
     this.update((current) => {
       if (current.selectedRunId === nextRunId) return current;
