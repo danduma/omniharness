@@ -247,22 +247,59 @@ including on machines without preinstalled agent CLIs. Codex uses the maintained
 package. The Codex package selects its published macOS binary for the current
 CPU; the user does not compile an ACP adapter. Claude's adapter is installed from
 npm and includes the Claude Agent SDK; a standalone Claude CLI is not required.
-Gemini, OpenCode and Google Antigravity expose native ACP commands and need no
-separate adapter. The launcher does not install Antigravity; install its CLI with
-`curl -fsSL https://antigravity.google/cli/install.sh | bash`, which puts `agy` in
-`~/.local/bin`, then sign in once with `agy login` or set `GEMINI_API_KEY`
-as described in the Antigravity install guide.
+OpenCode and Google Antigravity expose native ACP commands and need no separate
+adapter. The launcher does not install those two; use the Install button in
+Settings > Agents, or their own installers. On Windows, only Codex and Claude
+have an Install button.
+
+Each agent's settings, and the setup window on first run, have a sign-in button.
+Codex signs in with ChatGPT and Antigravity with Google. Both work from a phone
+or another computer, because the page's code can be typed or pasted across.
+OpenCode has no single account to sign in to: run `opencode providers login` in a
+terminal.
+
+API keys such as `ANTHROPIC_API_KEY` still work when there is no subscription to
+use. Once Codex or Claude is signed in with a subscription, OmniHarness removes
+that agent's own key before starting it, wherever the key came from, so work is
+not billed per token by accident. For Codex that means `OPENAI_API_KEY` and
+`CODEX_API_KEY`; for Claude, `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`.
+Commands the agent runs no longer see the key either. If a project needs it, keep
+it in that project's `.env` file.
+
+To run on a key anyway, pick its API key account for the conversation or use a
+credential profile. A key set in the agent's own config also stays, as does one
+used with a custom `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL`, or named by
+`env_key` in Codex's `config.toml`. OpenCode and Antigravity keep their keys. Each
+ignored key is recorded as an `account.api_key_ignored` event, with its name but
+never its value.
+
 The setup script also checks common agent tools.
 
-### Codex ACP Updates
+### Agent Updates
 
-After the runner starts listening, it checks managed Codex ACP, Codex CLI, and
-npm-installed Claude ACP versions in the background, then checks again every six
-hours. Once the required adapters are installed, boot and restart never wait
-for registry checks or downloads. A per-user lock prevents overlapping
-background updaters, and each attempt has a ten-minute
-limit. The updater stops with its runner; failures leave OH running and retry at
-the next scheduled check.
+OmniHarness checks for new versions once the runner is listening, and again every
+six hours. It covers the Codex and Claude it runs itself, OpenCode, Antigravity,
+and the `codex` and `claude` commands on your own PATH. New versions install by
+themselves unless you switch off "Update agents automatically" in Settings >
+Agents. With the switch off you still see what is available and can update with a
+button there or beside the model picker. `AGENT_AUTO_UPDATE=false` in the
+runner's environment does the same until the setting is first saved.
+
+Running work is left alone. Codex and Claude each get a new folder per version,
+so agents that are already running keep the files they started with. OpenCode and
+Antigravity replace themselves in place, and those updates wait until no agent of
+that type is in the middle of a turn. A `codex` installed with npm or Homebrew is
+updated the same way it was installed, once nothing is running from it.
+
+Older versions installed Claude's adapter as a global npm package. OmniHarness
+now keeps its own copy in `~/.local/share/omniharness/claude-acp` and no longer
+uses the global one, which you can remove with
+`npm uninstall -g @agentclientprotocol/claude-agent-acp`. Windows still uses the
+global package.
+
+Boot and restart never wait for registry checks or downloads. One update runs at a
+time per OS user, for at most 30 minutes, and it stops with its runner. A failed
+update leaves the old version in place and is tried again at the next check.
 
 Update output is appended to `~/.omniharness/agent-updates/agent-updates.log`.
 Named `agent.update_*` events (and `error.surfaced` on failure) are available in
@@ -280,6 +317,7 @@ Useful overrides:
 OMNIHARNESS_CODEX_ACP_INSTALL=npm
 OMNIHARNESS_CODEX_ACP_NPM_ROOT=/custom/package/root
 OMNIHARNESS_CODEX_ACP_INSTALL_DIR=/custom/bin
+OMNIHARNESS_CLAUDE_ACP_NPM_ROOT=/custom/claude/root
 ```
 
 Cargo mode remains an explicit adapter-development override and is never used by

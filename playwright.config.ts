@@ -31,11 +31,13 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: "MOCK_LLM=true OMNIHARNESS_AUTH_PASSWORD=test-password OMNIHARNESS_RUNNER_PORT=4011 OMNIHARNESS_INTERFACE_PORT=4010 OMNIHARNESS_VITE_RUNNER_URL=http://127.0.0.1:4011 OMNIHARNESS_TEST_BYPASS_AUTH=true OMNIHARNESS_E2E_BYPASS_AUTH=true pnpm dev",
+    command: "AGENT_AUTO_UPDATE=false MOCK_LLM=true OMNIHARNESS_AUTH_PASSWORD=test-password OMNIHARNESS_RUNNER_PORT=4011 OMNIHARNESS_INTERFACE_PORT=4010 OMNIHARNESS_VITE_RUNNER_URL=http://127.0.0.1:4011 OMNIHARNESS_TEST_BYPASS_AUTH=true OMNIHARNESS_E2E_BYPASS_AUTH=true pnpm dev",
     url: "http://127.0.0.1:4010",
     reuseExistingServer: true,
     timeout: 180000,
     env: {
+      // This server would otherwise update the developer's real codex, claude, etc.
+      AGENT_AUTO_UPDATE: "false",
       MOCK_LLM: "true",
       OMNIHARNESS_AUTH_PASSWORD: "test-password",
       OMNIHARNESS_RUNNER_PORT: "4011",

@@ -2,6 +2,7 @@
 
 import type React from "react";
 import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +37,7 @@ import {
 } from "./direct-control-activity";
 import { cancelInactiveAutoResumeTimers, isPermanentAutoResumeFailure, shouldFireAutoResumeTimer } from "./auto-resume-selection";
 import { EventStreamStateManager } from "./EventStreamStateManager";
+import { agentCliManager } from "./AgentCliManager";
 import { goalPlanManager } from "./GoalPlanManager";
 import { sentConversationMessagesManager } from "./SentConversationMessagesManager";
 import {
@@ -110,6 +112,9 @@ const PairDeviceDialog = lazy(
 );
 const SettingsDialog = lazy(
   () => import("@/components/home/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
+);
+const AgentSignInDialog = lazy(
+  () => import("@/components/agent-clis/AgentSignInDialog").then((m) => ({ default: m.AgentSignInDialog })),
 );
 const OnboardingSetupDialog = lazy(
   () => import("@/components/home/OnboardingSetupDialog").then((m) => ({ default: m.OnboardingSetupDialog })),
@@ -549,6 +554,26 @@ export function HomeApp({
     readMarkers: effectiveReadMarkers,
   });
   handoffManager.configureTargetModels(workerCatalogQuery.data?.workerModels);
+
+  const queryClient = useQueryClient();
+  const managesAgentClis = Boolean(useSyncExternalStore(
+    useCallback((listener) => runnerConnection?.subscribe(listener) ?? (() => {}), [runnerConnection]),
+    () => runnerConnection?.getSnapshot().bootstrap?.runner.capabilities?.includes("agent_cli_updates"),
+    () => false,
+  ));
+  const agentCliScope = runnerConnection?.getSnapshot().profileId ?? "local-runner";
+  agentCliManager.configure({
+    scope: agentCliScope,
+    api: runtimeApis.agentClis,
+    onCliChanged: () => void queryClient.invalidateQueries({ queryKey: ["worker-catalog"] }),
+    onSignedIn: (workerType) => {
+      refreshWorkerCatalog.mutate();
+      const signedOut = (stateManager.getSnapshot().accounts ?? [])
+        .filter((account) => account.cliType === workerType && account.authMode === "local_session");
+      void Promise.allSettled(signedOut.map((account) => runtimeApis.accounts.refreshStatus({ accountId: account.id }))).then(refreshAccounts);
+    },
+  });
+  useEffect(() => (appUnlocked && managesAgentClis ? agentCliManager.start() : undefined), [agentCliScope, appUnlocked, managesAgentClis]);
 
   // Auto-expand project when a session or draft project is selected
   useEffect(() => {
@@ -1685,6 +1710,12 @@ export function HomeApp({
         onRefreshWorkerCatalog={() => refreshWorkerCatalog.mutate()}
         workerCatalogRefreshing={refreshWorkerCatalog.isPending || workerCatalogQuery.isFetching}
         onOpenAgentSettings={() => { setActiveSettingsTab("agents"); setShowSettings(true); }}
+        onSignInClaude={() => {
+          setShowOnboarding(false);
+          setActiveSettingsTab("agents");
+          setShowSettings(true);
+          void claudeAccountAuthManager.beginLocalSignIn();
+        }}
       />
 
       <SettingsDialog
@@ -1709,6 +1740,8 @@ export function HomeApp({
         claudeAccountAuthManager={claudeAccountAuthManager}
         themeMode={themeMode}
       />
+
+      <AgentSignInDialog />
 
       <PairDeviceDialog
         open={showPairDeviceDialog}

@@ -6,6 +6,8 @@ param(
   [string]$DownloadBaseUrl = $env:OMNIHARNESS_CODEX_ACP_DOWNLOAD_BASE_URL,
   [string]$InstallDir = $env:OMNIHARNESS_CODEX_ACP_INSTALL_DIR,
   [string]$NpmRoot = $env:OMNIHARNESS_CODEX_ACP_NPM_ROOT,
+  [ValidateSet("", "codex", "claude")]
+  [string]$Only = "",
   [switch]$EnsureOnly,
   [switch]$DryRun,
   [switch]$AddToPath
@@ -265,62 +267,66 @@ function Add-InstallDirToUserPath {
 
 Write-Host "Detecting local coding agents and ACP adapters..."
 
-if (Test-Command "codex") {
-  Write-Host "codex: detected"
-} else {
-  Write-Host "codex: not detected"
-}
+if ($Only -ne "claude") {
+  if (Test-Command "codex") {
+    Write-Host "codex: detected"
+  } else {
+    Write-Host "codex: not detected"
+  }
 
-if ((Test-Command "codex-acp") -or (Test-Command "codex-acp.exe")) {
-  if ($EnsureOnly) {
-    if (($CodexAcp -eq "auto" -or $CodexAcp -eq "npm") -and (Test-CodexAcpNpmOutdated)) {
-      Write-Host "  -> managed codex-acp or Codex CLI is outdated; refreshing both"
-      Install-CodexAcpNpm
+  if ((Test-Command "codex-acp") -or (Test-Command "codex-acp.exe")) {
+    if ($EnsureOnly) {
+      if (($CodexAcp -eq "auto" -or $CodexAcp -eq "npm") -and (Test-CodexAcpNpmOutdated)) {
+        Write-Host "  -> managed codex-acp or Codex CLI is outdated; refreshing both"
+        Install-CodexAcpNpm
+      } else {
+        Write-Host "  -> codex-acp already installed and current"
+      }
     } else {
-      Write-Host "  -> codex-acp already installed and current"
+      Write-Host "  -> codex-acp already installed; refreshing the requested install"
+      switch ($CodexAcp) {
+        "cargo" { Install-CodexAcpCargo }
+        "binary" { Install-CodexAcpBinary }
+        default { Install-CodexAcpNpm }
+      }
     }
   } else {
-    Write-Host "  -> codex-acp already installed; refreshing the requested install"
     switch ($CodexAcp) {
       "cargo" { Install-CodexAcpCargo }
       "binary" { Install-CodexAcpBinary }
-      default { Install-CodexAcpNpm }
-    }
-  }
-} else {
-  switch ($CodexAcp) {
-    "cargo" { Install-CodexAcpCargo }
-    "binary" { Install-CodexAcpBinary }
-    default {
-      try {
-        Install-CodexAcpNpm
-      } catch {
-        if ($CodexAcp -eq "npm") {
-          throw
+      default {
+        try {
+          Install-CodexAcpNpm
+        } catch {
+          if ($CodexAcp -eq "npm") {
+            throw
+          }
+          Write-Warning $_
+          Install-CodexAcpBinary
         }
-        Write-Warning $_
-        Install-CodexAcpBinary
       }
     }
   }
 }
 
-# The adapter bundles the Claude Agent SDK and does not require a standalone CLI.
-if (Test-Command "claude-agent-acp") {
-  Write-Host "claude: detected"
-  if (Test-GlobalNpmPackageOutdated "@agentclientprotocol/claude-agent-acp") {
-    Write-Host "  -> managed `@agentclientprotocol/claude-agent-acp` is outdated; refreshing it"
-    Install-ClaudeAcp
+if ($Only -ne "codex") {
+  # The adapter bundles the Claude Agent SDK and does not require a standalone CLI.
+  if (Test-Command "claude-agent-acp") {
+    Write-Host "claude: detected"
+    if (Test-GlobalNpmPackageOutdated "@agentclientprotocol/claude-agent-acp") {
+      Write-Host "  -> managed `@agentclientprotocol/claude-agent-acp` is outdated; refreshing it"
+      Install-ClaudeAcp
+    } else {
+      Write-Host "  -> `claude-agent-acp` already installed and current"
+    }
   } else {
-    Write-Host "  -> `claude-agent-acp` already installed and current"
+    Write-Host "claude: not detected; installing the Claude ACP adapter and bundled SDK"
+    Install-ClaudeAcp
   }
-} else {
-  Write-Host "claude: not detected; installing the Claude ACP adapter and bundled SDK"
-  Install-ClaudeAcp
-}
 
-if (Test-Command "claude-agent-acp") {
-  Update-ClaudeAgentSdk
+  if (Test-Command "claude-agent-acp") {
+    Update-ClaudeAgentSdk
+  }
 }
 
 if ($AddToPath) {

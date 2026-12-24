@@ -20,6 +20,7 @@ import {
   handleClaudeAccountPurgeRequest,
 } from "./account-auth";
 import { handleAgentsRequest } from "./agents";
+import { handleAgentClisRequest } from "./agent-clis";
 import { handleAgentsCatalogRequest } from "./agents-catalog";
 import { handleAgentAcpRequest, handleAgentDetailRequest, handleAgentElicitationRequest, handleAgentPermissionRequest } from "./agent-detail";
 import { handlePrewarmWorkerRequest } from "./prewarm-worker";
@@ -170,6 +171,8 @@ export function createOmniRuntimeHttpRegistry() {
     })
     .route("POST", "/api/fs/site-preview", handleCreateSitePreviewRequest, { responseKind: "json" })
     .route("GET", "/api/preview/:token/:path*", handleSitePreviewRequest, { auth: "public" })
+    .route("GET", "/api/agent-clis", handleAgentClisRequest, { responseKind: "json" })
+    .route("POST", "/api/agent-clis", handleAgentClisRequest, { responseKind: "json" })
     .route("POST", "/api/local-ports/share", handleShareLocalPortRequest, { responseKind: "json" })
     .route("POST", "/api/git", handleGitRequest)
     .route("GET", "/api/messages", handleMessagesRequest)

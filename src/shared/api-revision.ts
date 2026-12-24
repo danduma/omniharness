@@ -6,6 +6,7 @@ export const RUNNER_API_REVISION = {
 } as const;
 
 export const RUNNER_CAPABILITIES = [
+  "agent_cli_updates",
   "agent_peer_messaging",
   "browser_authorization_pkce",
   "claude_account_auth",
@@ -50,10 +51,11 @@ export const ROUTE_CONTRACT_DECLARATION = {
   // the agent peer messaging routes, which only agent processes call. Then by
   // the site preview routes (create a token, serve a site folder under it).
   // Added read-only subscription usage for authenticated runner clients. Then by
-  // the route that shares a localhost web server over Tailscale.
-  fingerprint: "fnv1a32:a48a4fec",
+  // the route that shares a localhost web server over Tailscale. Then by the
+  // agent CLI routes (versions, updates and sign-in).
+  fingerprint: "fnv1a32:9530498e",
   classification: "additive-capability",
-  capability: "local_port_sharing",
+  capability: "agent_cli_updates",
   apiRevision: 1,
 } as const;
 

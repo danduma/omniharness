@@ -1,3 +1,4 @@
+import type { AgentCliSnapshot } from "@/shared/agent-clis";
 import type { ProjectDirectoryResponse, ProjectFileContentResponse } from "@/shared/home-types";
 import { buildRuntimeQuery, type RuntimeDomainRequest } from "../request";
 import type { RuntimeEventStreamOpener } from "../stream";
@@ -340,6 +341,14 @@ export function createRuntimeDomains({
           responseType: "blob",
           signal: options?.signal,
         }) as Promise<Blob>;
+      },
+    },
+    agentClis: {
+      load(options) {
+        return get("/api/agent-clis", options) as Promise<AgentCliSnapshot>;
+      },
+      act(input, options) {
+        return post("/api/agent-clis", input, options) as Promise<AgentCliSnapshot>;
       },
     },
     localPorts: {

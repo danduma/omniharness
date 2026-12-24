@@ -21,6 +21,8 @@ import type { HandoffEvent } from "./handoff-events";
 import type { AgentPeerEvent } from "./agent-peer-events";
 import type { ClaudeSessionModelReason } from "@/lib/claude-session-model";
 import type { GoalAction, GoalMutationAction, GoalPublishedEventKind, GoalSnapshot } from "@/shared/goal-plan";
+import type { AgentCliFailure, AgentCliId, AgentSignInType } from "@/shared/agent-clis";
+import type { SubscriptionSignIn } from "@/server/accounts/stray-api-keys";
 import { randomBytes } from "node:crypto";
 import {
   formatEventStreamId,
@@ -39,6 +41,7 @@ export type { RuntimeStopReason, RuntimeSurface } from "@/shared/runtime";
 export type SurfacedErrorCode =
   | "worker.models.discovery_failed"
   | "agent.update_failed"
+  | "agent.sign_in_failed"
   | "agent_peer.delivery_failed"
   | "plan.review.leftover_state"
   | "plan.review.failed"
@@ -763,6 +766,7 @@ export type AccountEvent =
   | { kind: "account.auth_completed"; accountId: string; operationId: string; workerType: "claude"; status: "available" }
   | { kind: "account.auth_failed"; accountId: string; operationId: string; workerType: "claude"; code: string; reason: string }
   | { kind: "account.auth_timeout_bypassed"; accountId: string; workerType: string; reason: "status_probe_timeout" }
+  | { kind: "account.api_key_ignored"; accountId: string | null; workerType: string; keys: string[]; signIn: SubscriptionSignIn }
   | { kind: "account.auth_cancelled"; accountId: string; operationId: string; workerType: "claude" }
   | { kind: "account.auth_interrupted"; accountId: string; operationId: string; workerType: "claude"; recovered: boolean }
   | { kind: "account.auth_exit_ignored"; accountId: string; operationId: string; workerType: "claude"; reason: "operation_missing" | "operation_replaced" | "operation_not_authenticating" | "cancel_owner_mismatch" }
@@ -1188,11 +1192,18 @@ export type ClaudeModelGatewayEvent =
   | { kind: "claude_gateway.spawn_refused"; runId?: string; workerId?: string; reason: string };
 
 export type AgentUpdateEvent =
-  | { kind: "agent.update_started"; path: string; pid: number }
-  | { kind: "agent.update_completed"; path: string }
-  | { kind: "agent.update_failed"; path: string; reason: string }
-  | { kind: "agent.update_cancelled"; path: string; reason: "shutdown" }
-  | { kind: "agent.update_skipped"; path: string; reason: "another_updater_running" };
+  | { kind: "agent.update_checked"; available: AgentCliId[]; unchecked: AgentCliId[] }
+  | { kind: "agent.update_check_failed"; cli: AgentCliId; reason: string }
+  | { kind: "agent.update_started"; cli: AgentCliId; operation: "install" | "update"; automatic: boolean; path: string; pid: number }
+  | { kind: "agent.update_completed"; cli: AgentCliId; operation: "install" | "update"; automatic: boolean; path: string; previousVersion: string | null; version: string | null }
+  | { kind: "agent.update_failed"; cli: AgentCliId; operation: "install" | "update"; automatic: boolean; path: string; failure: AgentCliFailure; reason: string }
+  | { kind: "agent.update_cancelled"; cli: AgentCliId; path: string; reason: "shutdown" }
+  | { kind: "agent.update_skipped"; cli: AgentCliId; path: string; reason: "another_updater_running" | "in_use" }
+  | { kind: "agent.update_state_failed"; path: string; reason: string }
+  | { kind: "agent.sign_in_started"; workerType: AgentSignInType; method: "browser" | "code" }
+  | { kind: "agent.sign_in_completed"; workerType: AgentSignInType }
+  | { kind: "agent.sign_in_cancelled"; workerType: AgentSignInType }
+  | { kind: "agent.sign_in_failed"; workerType: AgentSignInType; failure: AgentCliFailure };
 
 export type NamedEvent =
   | { kind: "runtime.worker_type_refused"; workerId?: string; runId?: string; workerType: string; operation: "create" | "start" | "prewarm"; reason: "retired" }
@@ -1298,6 +1309,18 @@ const DELTA_ONLY_EVENT_KINDS = new Set<string>([
   "filesystem.site_preview_created",
   "filesystem.site_preview_failed",
   "filesystem.site_preview_expired",
+  "agent.update_checked",
+  "agent.update_check_failed",
+  "agent.update_started",
+  "agent.update_completed",
+  "agent.update_failed",
+  "agent.update_cancelled",
+  "agent.update_skipped",
+  "agent.update_state_failed",
+  "agent.sign_in_started",
+  "agent.sign_in_completed",
+  "agent.sign_in_cancelled",
+  "agent.sign_in_failed",
   "local_port.shared",
   "local_port.share_closed",
   "local_port.share_failed",

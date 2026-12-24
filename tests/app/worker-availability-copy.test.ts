@@ -45,3 +45,11 @@ describe("Antigravity setup guidance", () => {
     expect(hasPendingCliSetup([{ ...antigravity(), type: "gemini", availability: { status: "error", binary: false, apiKey: null, endpoint: null } }])).toBe(false);
   });
 });
+
+it("says when Codex or Claude would run on a paid API key", () => {
+  const worker = { ...antigravity("authenticated"), type: "codex", label: "Codex" } as WorkerAvailability;
+  worker.authentication!.method = "api_key";
+  expect(getWorkerAvailabilityMessage(worker)).toContain("billed per use");
+  worker.authentication!.method = "session_file";
+  expect(getWorkerAvailabilityMessage(worker)).toBeNull();
+});

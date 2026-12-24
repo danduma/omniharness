@@ -39,5 +39,9 @@ export function getWorkerAvailabilityMessage(worker: WorkerAvailability) {
     return t("settings.agents.auth.antigravitySavedLogin");
   }
 
+  if (worker.authentication?.method === "api_key" && (worker.type === "codex" || worker.type === "claude")) {
+    return t("settings.agents.auth.apiKey", { worker: worker.label });
+  }
+
   return null;
 }

@@ -9,6 +9,10 @@ INSTALL_FAILED=0
 CODEX_ACP_INSTALL_MODE="${OMNIHARNESS_CODEX_ACP_INSTALL:-auto}"
 CODEX_ACP_NPM_PACKAGE="${OMNIHARNESS_CODEX_ACP_NPM_PACKAGE:-@agentclientprotocol/codex-acp}"
 CODEX_ACP_NPM_ROOT="${OMNIHARNESS_CODEX_ACP_NPM_ROOT:-}"
+CLAUDE_ACP_NPM_PACKAGE="@agentclientprotocol/claude-agent-acp"
+CLAUDE_SDK_NPM_PACKAGE="@anthropic-ai/claude-agent-sdk"
+CLAUDE_ACP_NPM_ROOT="${OMNIHARNESS_CLAUDE_ACP_NPM_ROOT:-}"
+ONLY_AGENT=""
 CODEX_ACP_RELEASE_REPO="${OMNIHARNESS_CODEX_ACP_RELEASE_REPO:-danduma/omniharness}"
 CODEX_ACP_RELEASE_TAG="${OMNIHARNESS_CODEX_ACP_RELEASE_TAG:-codex-acp-latest}"
 CODEX_ACP_DOWNLOAD_BASE_URL="${OMNIHARNESS_CODEX_ACP_DOWNLOAD_BASE_URL:-https://github.com/$CODEX_ACP_RELEASE_REPO/releases/download/$CODEX_ACP_RELEASE_TAG}"
@@ -23,6 +27,10 @@ fi
 
 if [ -z "$CODEX_ACP_NPM_ROOT" ] && [ -n "${HOME:-}" ]; then
   CODEX_ACP_NPM_ROOT="$HOME/.local/share/omniharness/codex-acp"
+fi
+
+if [ -z "$CLAUDE_ACP_NPM_ROOT" ] && [ -n "${HOME:-}" ]; then
+  CLAUDE_ACP_NPM_ROOT="$HOME/.local/share/omniharness/claude-acp"
 fi
 
 if [ -z "$DOCKER_BIN" ]; then
@@ -49,9 +57,12 @@ for arg in "$@"; do
     --codex-acp=*)
       CODEX_ACP_INSTALL_MODE="${arg#--codex-acp=}"
       ;;
+    --only=codex|--only=claude)
+      ONLY_AGENT="${arg#--only=}"
+      ;;
     *)
       echo "Unknown argument: $arg" >&2
-      echo "Usage: scripts/install-agent-acp.sh [--dry-run] [--ensure-only] [--install-missing] [--codex-acp=auto|npm|binary|cargo|docker]" >&2
+      echo "Usage: scripts/install-agent-acp.sh [--dry-run] [--ensure-only] [--install-missing] [--only=codex|claude] [--codex-acp=auto|npm|binary|cargo|docker]" >&2
       exit 1
       ;;
   esac
@@ -114,81 +125,12 @@ ensure_native_cargo_toolchain() {
   rustup toolchain install stable-aarch64-apple-darwin
 }
 
-install_claude_acp() {
-  local package_name="$1"
-
-  if [ "$DRY_RUN" -eq 1 ]; then
-    echo "  -> would install \`$package_name\` with \`npm install -g $package_name\`"
-    return 0
-  fi
-
-  if ! have_command npm; then
-    echo "  -> cannot install \`$package_name\`: npm is not on PATH" >&2
-    return 1
-  fi
-
-  # An interrupted global upgrade leaves npm's staging copy beside the package
-  # (`.claude-agent-acp-XXXX`); every later upgrade then fails with ENOTEMPTY
-  # and the half-replaced install keeps a non-executable entrypoint.
-  local npm_root
-  npm_root="$(npm root -g 2>/dev/null || true)"
-  if [ -n "$npm_root" ] && [ -d "$npm_root/@agentclientprotocol" ]; then
-    find "$npm_root/@agentclientprotocol" -mindepth 1 -maxdepth 1 -type d -name '.claude-agent-acp-*' -exec rm -rf {} + 2>/dev/null || true
-  fi
-
-  if npm install -g "$package_name"; then
-    if ! have_command claude-agent-acp; then
-      echo "  -> failed to install \`$package_name\`: claude-agent-acp is still missing from PATH" >&2
-      return 1
-    fi
-    echo "  -> installed \`$package_name\`"
-    return 0
-  fi
-
-  echo "  -> failed to install \`$package_name\` with npm" >&2
-  return 1
-}
-
-# New Claude models reach OmniHarness through the Claude Agent SDK, which ships
-# the Claude Code binary. The adapter pins one exact SDK version and the SDK
-# often releases first, so an adapter that is "current" can still lack a model.
-# Move the adapter's own SDK to the newest release its pin's caret range
-# allows (same 0.x minor); the next adapter release replaces it wholesale.
-refresh_claude_agent_sdk() {
-  local sdk="@anthropic-ai/claude-agent-sdk"
-  local npm_root adapter_dir pinned installed latest
-  have_command npm && have_command node || return 0
-  npm_root="$(npm root -g 2>/dev/null || true)"
-  adapter_dir="$npm_root/@agentclientprotocol/claude-agent-acp"
-  [ -f "$adapter_dir/package.json" ] || return 0
-  pinned="$(node -e 'const v=(require(process.argv[1]).dependencies||{})[process.argv[2]]||"";process.stdout.write(v.replace(/^[\^~=]/,""))' "$adapter_dir/package.json" "$sdk" 2>/dev/null || true)"
-  installed="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$adapter_dir/node_modules/$sdk/package.json" 2>/dev/null || true)"
-  [ -n "$pinned" ] && [ -n "$installed" ] || return 0
-  latest="$(npm view "$sdk@^$pinned" version --json 2>/dev/null \
-    | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const v=JSON.parse(s);process.stdout.write(String(Array.isArray(v)?v.at(-1):v))}catch{}})' 2>/dev/null || true)"
-  if [ -z "$latest" ] || [ "$latest" = "$installed" ]; then
-    echo "  -> bundled \`$sdk\` $installed is current"
-    return 0
-  fi
-  if [ "$DRY_RUN" -eq 1 ]; then
-    echo "  -> would move bundled \`$sdk\` from $installed to $latest"
-    return 0
-  fi
-  echo "  -> moving bundled \`$sdk\` from $installed to $latest"
-  if (cd "$adapter_dir" && npm install "$sdk@$latest" --save-exact --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund); then
-    # npm leaves empty scope folders for the omitted dev packages.
-    find "$adapter_dir/node_modules" -mindepth 1 -maxdepth 1 -type d -empty -delete 2>/dev/null || true
-    return 0
-  fi
-  echo "  -> failed to update bundled \`$sdk\`" >&2
-  return 1
-}
-
+# Version of a package in the active versioned install under a managed root.
 installed_npm_package_version() {
   local package_name="$1"
   local package_json
-  [ -n "$CODEX_ACP_NPM_ROOT" ] || return 1
-  local install_root="$CODEX_ACP_NPM_ROOT"
+  local install_root="${2:-$CODEX_ACP_NPM_ROOT}"
+  [ -n "$install_root" ] || return 1
   if [ -f "$install_root/active-install" ]; then
     IFS= read -r install_root < "$install_root/active-install" || return 1
   fi
@@ -203,29 +145,8 @@ latest_npm_package_version() {
   npm view "$package_name" version --silent 2>/dev/null
 }
 
-global_npm_package_version() {
-  local package_name="$1"
-  local npm_root
-  local package_json
-  have_command npm || return 1
-  have_command node || return 1
-  npm_root="$(npm root -g 2>/dev/null || true)"
-  [ -n "$npm_root" ] || return 1
-  package_json="$npm_root/$package_name/package.json"
-  [ -f "$package_json" ] || return 1
-  node -e 'process.stdout.write(require(process.argv[1]).version)' "$package_json" 2>/dev/null
-}
-
-managed_npm_package_is_outdated() {
-  local package_name="$1"
-  local installed
-  local latest
-  installed="$(global_npm_package_version "$package_name" || true)"
-  latest="$(latest_npm_package_version "$package_name" || true)"
-  [ -n "$installed" ] && [ -n "$latest" ] || return 1
-  [ "$installed" != "$latest" ]
-}
-
+# Exit status of the managed_*_is_outdated checks: 0 behind, 1 current,
+# 2 the registry did not answer, so nothing is known either way.
 managed_codex_acp_npm_is_outdated() {
   local installed_acp
   local installed_codex
@@ -236,16 +157,61 @@ managed_codex_acp_npm_is_outdated() {
   latest_acp="$(latest_npm_package_version "$CODEX_ACP_NPM_PACKAGE" || true)"
   latest_codex="$(latest_npm_package_version "@openai/codex" || true)"
   [ -n "$installed_acp" ] && [ -n "$installed_codex" ] || return 0
-  [ -n "$latest_acp" ] && [ -n "$latest_codex" ] || return 1
+  [ -n "$latest_acp" ] && [ -n "$latest_codex" ] || return 2
   [ "$installed_acp" != "$latest_acp" ] || [ "$installed_codex" != "$latest_codex" ]
 }
 
-# Each upgrade stages a new ~750 MB release under installs/. Keep the active
+# New Claude models reach OmniHarness through the Claude Agent SDK, which ships
+# the Claude Code binary. The adapter pins one exact SDK version and the SDK
+# often releases first, so a "current" adapter can still lack a model. Pair the
+# newest adapter with the newest SDK its pin's caret range allows (same 0.x
+# minor). Prints "<adapter version> <sdk version>".
+latest_claude_acp_versions() {
+  local adapter pinned sdk
+  have_command npm && have_command node || return 1
+  adapter="$(latest_npm_package_version "$CLAUDE_ACP_NPM_PACKAGE" || true)"
+  [ -n "$adapter" ] || return 1
+  pinned="$(npm view "$CLAUDE_ACP_NPM_PACKAGE@$adapter" "dependencies.$CLAUDE_SDK_NPM_PACKAGE" --silent 2>/dev/null || true)"
+  pinned="$(printf '%s' "$pinned" | sed 's/^[\^~=]//')"
+  [ -n "$pinned" ] || return 1
+  sdk="$(npm view "$CLAUDE_SDK_NPM_PACKAGE@^$pinned" version --json 2>/dev/null \
+    | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const v=JSON.parse(s);process.stdout.write(String(Array.isArray(v)?v.at(-1):v))}catch{}})' 2>/dev/null || true)"
+  printf '%s %s\n' "$adapter" "${sdk:-$pinned}"
+}
+
+managed_claude_acp_is_outdated() {
+  local latest
+  local installed
+  latest="$(latest_claude_acp_versions || true)"
+  [ -n "$latest" ] || return 2
+  installed="$(installed_npm_package_version "$CLAUDE_ACP_NPM_PACKAGE" "$CLAUDE_ACP_NPM_ROOT" || true) $(installed_npm_package_version "$CLAUDE_SDK_NPM_PACKAGE" "$CLAUDE_ACP_NPM_ROOT" || true)"
+  [ "$installed" != "$latest" ]
+}
+
+have_managed_claude_acp() {
+  installed_npm_package_version "$CLAUDE_ACP_NPM_PACKAGE" "$CLAUDE_ACP_NPM_ROOT" >/dev/null
+}
+
+# A `claude-agent-acp` on PATH that npm installed globally is the copy older
+# OmniHarness versions put there. Anything else is the user's own adapter.
+global_claude_acp_is_npm_copy() {
+  local location
+  location="$(command -v claude-agent-acp 2>/dev/null || true)"
+  [ -n "$location" ] && have_command node || return 1
+  case "$(node -e 'process.stdout.write(require("fs").realpathSync(process.argv[1]))' "$location" 2>/dev/null)" in
+    */node_modules/@agentclientprotocol/claude-agent-acp/*) return 0 ;;
+  esac
+  return 1
+}
+
+# Each upgrade stages a new release (up to ~750 MB) under installs/. Keep the active
 # release, the one it replaced (workers may still be starting from it), and any
 # release a running process still references; remove the rest.
-prune_codex_acp_installs() {
+prune_managed_installs() {
   # Compare release directory names, not full paths: the install root may be
   # spelled through a symlink or with a trailing slash in active-install.
+  local install_root="$3"
+  local label="$4"
   local keep_active
   local keep_previous=""
   local running_commands
@@ -255,21 +221,21 @@ prune_codex_acp_installs() {
   keep_active="$(basename "$1")"
   [ -n "$2" ] && keep_previous="$(basename "$2")"
   running_commands="$(ps -axww -o command= 2>/dev/null || true)"
-  for candidate in "$CODEX_ACP_NPM_ROOT"/installs/install.*; do
+  for candidate in "$install_root"/installs/install.*; do
     [ -d "$candidate" ] || continue
     name="$(basename "$candidate")"
     [ "$name" = "$keep_active" ] && continue
     [ -n "$keep_previous" ] && [ "$name" = "$keep_previous" ] && continue
     case "$running_commands" in
       *"/installs/$name/"*|*"/installs/$name "*)
-        echo "  -> keeping Codex ACP release still in use: $candidate"
+        echo "  -> keeping $label release still in use: $candidate"
         continue
         ;;
     esac
     if rm -rf "$candidate"; then
-      echo "  -> removed superseded Codex ACP release: $candidate"
+      echo "  -> removed superseded $label release: $candidate"
     else
-      echo "  -> could not remove superseded Codex ACP release: $candidate" >&2
+      echo "  -> could not remove superseded $label release: $candidate" >&2
     fi
   done
 }
@@ -325,13 +291,69 @@ run_install_codex_acp_npm() {
   fi
   printf '%s\n' "$staged_root" > "$staged_root/active-install"
   mv -f "$staged_root/active-install" "$CODEX_ACP_NPM_ROOT/active-install" || return $?
-  prune_codex_acp_installs "$staged_root" "$previous_root"
+  prune_managed_installs "$staged_root" "$previous_root" "$CODEX_ACP_NPM_ROOT" "Codex ACP"
   local acp_version
   local codex_version
   acp_version="$(installed_npm_package_version "$CODEX_ACP_NPM_PACKAGE" || echo unknown)"
   codex_version="$(installed_npm_package_version "@openai/codex" || echo unknown)"
   echo "  -> installed \`$CODEX_ACP_NPM_PACKAGE\` $acp_version with Codex $codex_version"
   echo "  -> installed \`codex-acp\` launcher at $install_path"
+}
+
+# Claude's adapter and SDK, installed the same way as Codex: every release gets
+# its own directory and `active-install` names the current one, so an update
+# never touches files a running Claude worker is using.
+install_claude_acp() {
+  local versions adapter_version sdk_version installed_sdk staged_root previous_root=""
+
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  -> would install the latest \`$CLAUDE_ACP_NPM_PACKAGE\` and its Claude Agent SDK at $CLAUDE_ACP_NPM_ROOT"
+    return 0
+  fi
+  if [ -z "$CLAUDE_ACP_NPM_ROOT" ]; then
+    echo "  -> cannot install \`$CLAUDE_ACP_NPM_PACKAGE\`: HOME is not set and OMNIHARNESS_CLAUDE_ACP_NPM_ROOT was not provided" >&2
+    return 1
+  fi
+  if ! have_command npm || ! have_command node; then
+    echo "  -> cannot install \`$CLAUDE_ACP_NPM_PACKAGE\`: npm and node are required" >&2
+    return 1
+  fi
+  versions="$(latest_claude_acp_versions || true)"
+  if [ -z "$versions" ]; then
+    echo "  -> cannot install \`$CLAUDE_ACP_NPM_PACKAGE\`: the npm registry did not answer" >&2
+    return 1
+  fi
+  adapter_version="${versions%% *}"
+  sdk_version="${versions#* }"
+
+  echo "  -> installing \`$CLAUDE_ACP_NPM_PACKAGE\` $adapter_version with \`$CLAUDE_SDK_NPM_PACKAGE\` $sdk_version"
+  mkdir -p "$CLAUDE_ACP_NPM_ROOT/installs" || return $?
+  staged_root="$(mktemp -d "$CLAUDE_ACP_NPM_ROOT/installs/install.XXXXXXXX")" || return $?
+  staged_root="$(cd "$staged_root" && pwd)"
+  # The override makes the adapter itself use the newer SDK instead of the one
+  # it pins. npm only applies it when the SDK is a direct dependency too.
+  printf '{"private":true,"dependencies":{"%s":"%s","%s":"%s"},"overrides":{"%s":"$%s"}}\n' \
+    "$CLAUDE_ACP_NPM_PACKAGE" "$adapter_version" "$CLAUDE_SDK_NPM_PACKAGE" "$sdk_version" \
+    "$CLAUDE_SDK_NPM_PACKAGE" "$CLAUDE_SDK_NPM_PACKAGE" > "$staged_root/package.json"
+  npm install --prefix "$staged_root" --omit=dev --no-audit --no-fund || return $?
+  if [ ! -x "$staged_root/node_modules/.bin/claude-agent-acp" ]; then
+    echo "  -> incomplete Claude ACP installation at $staged_root; keeping the active install" >&2
+    return 1
+  fi
+  node --check "$staged_root/node_modules/$CLAUDE_ACP_NPM_PACKAGE/dist/index.js" || return $?
+  installed_sdk="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$staged_root/node_modules/$CLAUDE_SDK_NPM_PACKAGE/package.json" 2>/dev/null || true)"
+  if [ "$installed_sdk" != "$sdk_version" ]; then
+    echo "  -> expected Claude Agent SDK $sdk_version but npm installed ${installed_sdk:-none}; keeping the active install" >&2
+    return 1
+  fi
+
+  if [ -f "$CLAUDE_ACP_NPM_ROOT/active-install" ]; then
+    IFS= read -r previous_root < "$CLAUDE_ACP_NPM_ROOT/active-install" || true
+  fi
+  printf '%s\n' "$staged_root" > "$staged_root/active-install"
+  mv -f "$staged_root/active-install" "$CLAUDE_ACP_NPM_ROOT/active-install" || return $?
+  prune_managed_installs "$staged_root" "$previous_root" "$CLAUDE_ACP_NPM_ROOT" "Claude ACP"
+  echo "  -> installed \`$CLAUDE_ACP_NPM_PACKAGE\` $adapter_version"
 }
 
 run_install_cargo_git() {
@@ -792,6 +814,7 @@ try_install() {
   fi
 }
 
+update_codex() {
 if have_command codex || have_codex_acp; then
   echo "codex: detected"
   if have_codex_acp; then
@@ -810,11 +833,17 @@ if have_command codex || have_codex_acp; then
         if ! installed_npm_package_version "$CODEX_ACP_NPM_PACKAGE" >/dev/null; then
           echo "  -> migrating the managed legacy \`codex-acp\` to the maintained official adapter"
           try_install run_install_codex_acp_npm
-        elif managed_codex_acp_npm_is_outdated; then
-          echo "  -> managed \`codex-acp\` or Codex CLI is outdated; refreshing both"
-          try_install run_install_codex_acp_npm
         else
-          echo "  -> official \`codex-acp\` and Codex CLI are current"
+          local outdated=0
+          managed_codex_acp_npm_is_outdated || outdated=$?
+          case "$outdated" in
+            0)
+              echo "  -> managed \`codex-acp\` or Codex CLI is outdated; refreshing both"
+              try_install run_install_codex_acp_npm
+              ;;
+            1) echo "  -> official \`codex-acp\` and Codex CLI are current" ;;
+            *) echo "  -> could not check for Codex updates: the npm registry did not answer" >&2 ;;
+          esac
         fi
       else
         echo "  -> \`codex-acp\` already installed at $existing_codex_acp; leaving it as-is"
@@ -841,33 +870,61 @@ else
     try_install install_codex_acp
   fi
 fi
+}
 
 # The adapter includes the Claude Agent SDK. A standalone Claude CLI is not
 # required, so clean installs must not gate this dependency on `claude`.
-if have_command claude-agent-acp; then
-  echo "claude: detected"
-  if [ "$INSTALL_MISSING" -eq 1 ]; then
-    echo "  -> \`claude-agent-acp\` already installed"
-  elif managed_npm_package_is_outdated "@agentclientprotocol/claude-agent-acp"; then
-    echo "  -> managed \`@agentclientprotocol/claude-agent-acp\` is outdated; refreshing it"
-    try_install install_claude_acp "@agentclientprotocol/claude-agent-acp@latest"
-  else
-    echo "  -> \`claude-agent-acp\` already installed and current"
-  fi
-else
-  if have_command claude; then
+update_claude() {
+  if have_managed_claude_acp; then
     echo "claude: detected"
+    if [ "$INSTALL_MISSING" -eq 1 ]; then
+      echo "  -> \`claude-agent-acp\` already installed"
+      return 0
+    fi
+    local outdated=0
+    managed_claude_acp_is_outdated || outdated=$?
+    case "$outdated" in
+      0)
+        echo "  -> managed \`$CLAUDE_ACP_NPM_PACKAGE\` or its Claude Agent SDK is outdated; refreshing both"
+        try_install install_claude_acp
+        ;;
+      1) echo "  -> \`$CLAUDE_ACP_NPM_PACKAGE\` and its Claude Agent SDK are current" ;;
+      *) echo "  -> could not check for Claude updates: the npm registry did not answer" >&2 ;;
+    esac
+  elif have_command claude-agent-acp; then
+    echo "claude: detected"
+    if [ "$INSTALL_MISSING" -eq 1 ]; then
+      echo "  -> \`claude-agent-acp\` already installed"
+    elif global_claude_acp_is_npm_copy; then
+      echo "  -> moving from the global npm \`claude-agent-acp\` to OmniHarness's own copy"
+      try_install install_claude_acp
+    else
+      echo "  -> \`claude-agent-acp\` already installed at $(command -v claude-agent-acp); leaving it as-is"
+    fi
   else
-    echo "claude: not detected; installing the Claude ACP adapter and bundled SDK"
+    if have_command claude; then
+      echo "claude: detected"
+    else
+      echo "claude: not detected; installing the Claude ACP adapter and bundled SDK"
+    fi
+    try_install install_claude_acp
   fi
-  try_install install_claude_acp "@agentclientprotocol/claude-agent-acp"
+}
+
+finish() {
+  if [ "$INSTALL_FAILED" -eq 1 ] && [ "${OMNIHARNESS_AGENT_UPDATE_STRICT:-0}" = "1" ]; then
+    exit 1
+  fi
+}
+
+[ "$ONLY_AGENT" = "claude" ] || update_codex
+[ "$ONLY_AGENT" = "codex" ] || update_claude
+
+# A single-agent run comes from the runner, which has no use for the report below.
+if [ -n "$ONLY_AGENT" ]; then
+  finish
+  exit 0
 fi
-
-if [ "$INSTALL_MISSING" -eq 0 ] && have_command claude-agent-acp; then
-  try_install refresh_claude_agent_sdk
-fi
-
-
 
 if have_command opencode; then
   echo "opencode: detected"

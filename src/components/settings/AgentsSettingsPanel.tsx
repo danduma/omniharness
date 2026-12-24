@@ -20,6 +20,8 @@ import { useRuntimeAPIs } from "@/runtime-api/provider";
 import type { ClaudeAccountAuthManager } from "@/interface/home/ClaudeAccountAuthManager";
 import { SubscriptionSettings } from "@/components/home/SubscriptionStrip";
 import { ClaudeAccountSettings } from "./ClaudeAccountSettings";
+import { AgentUpdatesSettings } from "@/components/agent-clis/AgentUpdatesSettings";
+import { AgentSetupButton, useAgentSetup } from "@/components/agent-clis/AgentSetupAction";
 import { sortModelOptions } from "@/shared/model-order";
 
 interface AgentsSettingsPanelProps {
@@ -262,7 +264,7 @@ export function AgentsSettingsPanel({
             </div>
           </div>
         )}
-        {availabilityMessage && <p className="text-sm break-words text-muted-foreground">{availabilityMessage}</p>}
+        <AgentSetupRow worker={worker} message={availabilityMessage} onSignInClaude={() => void claudeAccountAuthManager.beginLocalSignIn()} />
         <div className="space-y-2">
           <h4 className="text-sm font-semibold">{t("settings.agents.accounts")}</h4>
           {worker.type === "claude" && (
@@ -416,6 +418,7 @@ export function AgentsSettingsPanel({
           source: t("settings.agents.errorSource"), action: t("settings.agents.loadWorkerAvailability"),
         })} />
       ) : null}
+      <AgentUpdatesSettings settings={settings} setSetting={setSetting} switchClassName={switchStyle} />
       <div className="flex items-center gap-4 border-b py-4">
         <Switch
           id="WORKER_YOLO_MODE"
@@ -439,6 +442,23 @@ export function AgentsSettingsPanel({
 }
 
 const switchStyle = "after:absolute after:-inset-y-3 after:inset-x-0 [&>span]:bg-white aria-[checked=false]:bg-muted-foreground/60 max-md:scale-110";
+
+/** What this agent still needs, with the button that does it. Claude's accounts have their own sign-in button. */
+function AgentSetupRow({ worker, message, onSignInClaude }: { worker: WorkerAvailability; message: string | null; onSignInClaude: () => void }) {
+  useI18nSnapshot();
+  const setup = useAgentSetup(worker, onSignInClaude);
+  const signedOut = worker.authentication?.status === "not_authenticated";
+  const text = setup?.missing ? t("agentClis.needsInstall") : setup && signedOut ? t("agentClis.needsSignIn") : message;
+  const showButton = setup && (setup.missing || worker.type === "codex" || worker.type === "antigravity");
+  return (
+    <>
+      {text && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{text}</p>}
+      {showButton && (
+        <AgentSetupButton setup={setup} variant={setup.missing || signedOut ? "default" : "outline"} className="max-md:min-h-11" />
+      )}
+    </>
+  );
+}
 
 function AgentModels({ models, refreshing }: { models?: WorkerModelCatalog[WorkerType]; refreshing: boolean }) {
   useI18nSnapshot();

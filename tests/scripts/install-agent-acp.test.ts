@@ -13,6 +13,46 @@ function createFakeBin(name: string, binDir: string, body = "#!/bin/sh\nexit 0\n
   writeExecutable(path.join(binDir, name), body);
 }
 
+const CLAUDE_ACP = "@agentclientprotocol/claude-agent-acp";
+const CLAUDE_SDK = "@anthropic-ai/claude-agent-sdk";
+
+/** An `npm` that serves Claude's adapter and SDK and installs what package.json asks for. */
+function createFakeClaudeNpm(binDir: string, logPath: string, options: { adapter?: string; sdk?: string; installedSdk?: string; extra?: string } = {}) {
+  const { adapter = "0.119.0", sdk = "0.3.355" } = options;
+  createFakeBin("npm", binDir, `#!/bin/sh
+echo "$@" >> "${logPath}"
+${options.extra ?? ""}
+case "$1 $2 $3" in
+  "view ${CLAUDE_ACP} version") echo "${adapter}" ;;
+  "view ${CLAUDE_ACP}@${adapter} dependencies.${CLAUDE_SDK}") echo "0.3.353" ;;
+  "view ${CLAUDE_SDK}@^0.3.353 version") echo '["0.3.353","0.3.354","${sdk}"]' ;;
+  "install --prefix "*)
+    grep -q '"overrides":{"${CLAUDE_SDK}":"$${CLAUDE_SDK}"}' "$3/package.json" || exit 9
+    mkdir -p "$3/node_modules/${CLAUDE_ACP}/dist" "$3/node_modules/${CLAUDE_SDK}" "$3/node_modules/.bin"
+    echo 'console.log("adapter");' > "$3/node_modules/${CLAUDE_ACP}/dist/index.js"
+    echo '{"version":"${adapter}"}' > "$3/node_modules/${CLAUDE_ACP}/package.json"
+    echo '{"version":"${options.installedSdk ?? sdk}"}' > "$3/node_modules/${CLAUDE_SDK}/package.json"
+    printf '#!/bin/sh\\nexit 0\\n' > "$3/node_modules/.bin/claude-agent-acp"
+    chmod +x "$3/node_modules/.bin/claude-agent-acp" ;;
+esac
+exit 0
+`);
+}
+
+function writeManagedClaude(home: string, name: string, versions: { adapter: string; sdk: string }) {
+  const managed = path.join(home, ".local", "share", "omniharness", "claude-acp");
+  const root = path.join(managed, "installs", name);
+  for (const [pkg, version] of [[CLAUDE_ACP, versions.adapter], [CLAUDE_SDK, versions.sdk]]) {
+    fs.mkdirSync(path.join(root, "node_modules", pkg), { recursive: true });
+    fs.writeFileSync(path.join(root, "node_modules", pkg, "package.json"), JSON.stringify({ version }));
+  }
+  fs.writeFileSync(path.join(managed, "active-install"), `${root}\n`);
+  return { managed, root };
+}
+
+const activeClaude = (home: string) =>
+  fs.readFileSync(path.join(home, ".local", "share", "omniharness", "claude-acp", "active-install"), "utf8").trim();
+
 describe("install-agent-acp.sh", () => {
   const tempDirs: string[] = [];
 
@@ -22,105 +62,100 @@ describe("install-agent-acp.sh", () => {
     }
   });
 
+  function claudeFixture() {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
+    tempDirs.push(tempDir);
+    const binDir = path.join(tempDir, "bin");
+    fs.mkdirSync(binDir);
+    createFakeBin("codex-acp", binDir);
+    // Only node itself: its real folder can also hold a global claude-agent-acp.
+    fs.symlinkSync(process.execPath, path.join(binDir, "node"));
+    const npmLogPath = path.join(tempDir, "npm.log");
+    const run = (...flags: string[]) => spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", ...flags], {
+      env: { ...process.env, HOME: tempDir, CARGO_HOME: path.join(tempDir, ".cargo"), OMNIHARNESS_AGENT_UPDATE_STRICT: "1",
+        PATH: `${binDir}:/usr/bin:/bin` },
+      encoding: "utf8",
+    });
+    const installs = () => fs.existsSync(npmLogPath)
+      ? fs.readFileSync(npmLogPath, "utf8").split("\n").filter((line) => line.startsWith("install "))
+      : [];
+    return { tempDir, binDir, npmLogPath, run, installs };
+  }
+
   it.each([{ flags: [] }, { flags: ["--install-missing"] }])("installs Claude ACP without a preinstalled Claude CLI ($flags)", ({ flags }) => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
-    tempDirs.push(tempDir);
-    const binDir = path.join(tempDir, "bin");
-    fs.mkdirSync(binDir);
-    const npmLogPath = path.join(tempDir, "npm.log");
-    createFakeBin("codex-acp", binDir);
-    createFakeBin("npm", binDir, `#!/bin/sh
- echo "$@" >> "${npmLogPath}"
- if [ "$1" = "install" ]; then
-   printf '#!/bin/sh\\nexit 0\\n' > "${binDir}/claude-agent-acp"
-   chmod +x "${binDir}/claude-agent-acp"
- fi
- exit 0
-`);
-    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", ...flags], {
-      env: { ...process.env, HOME: tempDir, CARGO_HOME: path.join(tempDir, ".cargo"), PATH: `${binDir}:/usr/bin:/bin` },
-      encoding: "utf8",
-    });
-    expect(result.status).toBe(0);
-    expect(fs.readFileSync(npmLogPath, "utf8")).toContain("install -g @agentclientprotocol/claude-agent-acp");
+    const { tempDir, binDir, npmLogPath, run } = claudeFixture();
+    createFakeClaudeNpm(binDir, npmLogPath);
+    const result = run(...flags);
+    expect(result.status, result.stderr).toBe(0);
+    expect(fs.existsSync(path.join(activeClaude(tempDir), "node_modules", ".bin", "claude-agent-acp"))).toBe(true);
+    // Nothing the user's own npm installs depend on is touched.
+    expect(fs.readFileSync(npmLogPath, "utf8")).not.toMatch(/install (-g|--global)/);
   });
 
-  it.each([
-    { latest: "0.3.355", expectInstall: true },
-    { latest: "0.3.353", expectInstall: false },
-  ])("moves the adapter's bundled Claude Agent SDK to the newest compatible release ($latest)", ({ latest, expectInstall }) => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
-    tempDirs.push(tempDir);
-    const binDir = path.join(tempDir, "bin");
-    const npmRoot = path.join(tempDir, "global");
-    const adapterDir = path.join(npmRoot, "@agentclientprotocol", "claude-agent-acp");
-    const sdkDir = path.join(adapterDir, "node_modules", "@anthropic-ai", "claude-agent-sdk");
-    fs.mkdirSync(binDir);
-    fs.mkdirSync(sdkDir, { recursive: true });
-    fs.writeFileSync(path.join(adapterDir, "package.json"), JSON.stringify({
-      version: "0.119.0", dependencies: { "@anthropic-ai/claude-agent-sdk": "0.3.353" },
-    }));
-    fs.writeFileSync(path.join(sdkDir, "package.json"), JSON.stringify({ version: "0.3.353" }));
-    const npmLogPath = path.join(tempDir, "npm.log");
-    createFakeBin("codex-acp", binDir);
-    createFakeBin("claude-agent-acp", binDir);
-    createFakeBin("npm", binDir, `#!/bin/sh
-echo "$PWD: $@" >> "${npmLogPath}"
-case "$1 $2" in
-  "root -g") echo "${npmRoot}" ;;
-  "view @agentclientprotocol/claude-agent-acp") echo "0.119.0" ;;
-  "view @anthropic-ai/claude-agent-sdk@^0.3.353") echo '["0.3.353","0.3.354","${latest}"]' ;;
-esac
-exit 0
-`);
-    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--ensure-only"], {
-      env: { ...process.env, HOME: tempDir, CARGO_HOME: path.join(tempDir, ".cargo"),
-        PATH: `${binDir}:${path.dirname(process.execPath)}:/usr/bin:/bin` },
-      encoding: "utf8",
-    });
-    expect(result.status).toBe(0);
-    const installs = fs.readFileSync(npmLogPath, "utf8").split("\n").filter((line) => line.includes(": install "));
-    if (expectInstall) {
-      expect(installs).toEqual([
-        `${adapterDir}: install @anthropic-ai/claude-agent-sdk@0.3.355 --save-exact --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund`,
-      ]);
-    } else {
-      expect(installs).toEqual([]);
-      expect(result.stdout).toContain("bundled `@anthropic-ai/claude-agent-sdk` 0.3.353 is current");
-    }
+  it("moves Claude to the newest compatible SDK without touching the copy running workers use", () => {
+    const { tempDir, binDir, npmLogPath, run, installs } = claudeFixture();
+    const { root } = writeManagedClaude(tempDir, "install.current0", { adapter: "0.119.0", sdk: "0.3.353" });
+    createFakeClaudeNpm(binDir, npmLogPath);
+    const result = run("--ensure-only", "--only=claude");
+    expect(result.status, result.stderr).toBe(0);
+    expect(activeClaude(tempDir)).not.toBe(root);
+    expect(JSON.parse(fs.readFileSync(path.join(root, "node_modules", CLAUDE_SDK, "package.json"), "utf8"))).toEqual({ version: "0.3.353" });
+    expect(run("--ensure-only", "--only=claude").stdout).toContain("its Claude Agent SDK are current");
+    expect(installs()).toHaveLength(1);
   });
 
-  it("clears npm's leftover staging copy before upgrading the Claude adapter", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
-    tempDirs.push(tempDir);
-    const binDir = path.join(tempDir, "bin");
-    const npmRoot = path.join(tempDir, "global");
-    const scopeDir = path.join(npmRoot, "@agentclientprotocol");
-    const staleDir = path.join(scopeDir, ".claude-agent-acp-nXlC4EyV");
-    fs.mkdirSync(binDir);
-    fs.mkdirSync(path.join(staleDir, "dist"), { recursive: true });
-    fs.mkdirSync(path.join(scopeDir, "claude-agent-acp"), { recursive: true });
-    fs.writeFileSync(path.join(scopeDir, "claude-agent-acp", "package.json"), JSON.stringify({ version: "0.100.0" }));
-    createFakeBin("codex-acp", binDir);
+  it("keeps the active Claude when npm installs a different SDK than asked", () => {
+    const { tempDir, binDir, npmLogPath, run } = claudeFixture();
+    const { root } = writeManagedClaude(tempDir, "install.current0", { adapter: "0.119.0", sdk: "0.3.353" });
+    createFakeClaudeNpm(binDir, npmLogPath, { installedSdk: "0.3.353" });
+    const result = run("--ensure-only", "--only=claude");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("expected Claude Agent SDK 0.3.355 but npm installed 0.3.353");
+    expect(activeClaude(tempDir)).toBe(root);
+  });
+
+  it("removes superseded Claude releases but keeps the active and previous ones", () => {
+    const { tempDir, binDir, npmLogPath, run } = claudeFixture();
+    const { managed, root } = writeManagedClaude(tempDir, "install.current0", { adapter: "0.118.0", sdk: "0.3.353" });
+    fs.mkdirSync(path.join(managed, "installs", "install.older000"));
+    createFakeClaudeNpm(binDir, npmLogPath);
+    expect(run("--ensure-only", "--only=claude").status).toBe(0);
+    expect(fs.readdirSync(path.join(managed, "installs")).sort()).toEqual([path.basename(activeClaude(tempDir)), path.basename(root)].sort());
+  });
+
+  it("says when it could not check, instead of calling Claude current", () => {
+    const { tempDir, binDir, run } = claudeFixture();
+    writeManagedClaude(tempDir, "install.current0", { adapter: "0.119.0", sdk: "0.3.353" });
+    createFakeBin("npm", binDir, "#!/bin/sh\nexit 1\n");
+    const result = run("--ensure-only", "--only=claude");
+    expect(result.stderr).toContain("could not check for Claude updates");
+    expect(result.stdout).not.toContain("are current");
+  });
+
+  it("moves off a global npm Claude adapter but leaves any other adapter alone", () => {
+    const { tempDir, binDir, npmLogPath, run, installs } = claudeFixture();
+    createFakeClaudeNpm(binDir, npmLogPath);
     createFakeBin("claude-agent-acp", binDir);
-    const sawStalePath = path.join(tempDir, "saw-stale.txt");
-    createFakeBin("npm", binDir, `#!/bin/sh
-case "$1 $2" in
-  "root -g") echo "${npmRoot}" ;;
-  "view @agentclientprotocol/claude-agent-acp") echo "0.119.0" ;;
-  "install -g") [ -d "${staleDir}" ] && echo yes > "${sawStalePath}" ;;
-esac
-exit 0
-`);
-    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--ensure-only"], {
-      env: { ...process.env, HOME: tempDir, CARGO_HOME: path.join(tempDir, ".cargo"),
-        PATH: `${binDir}:${path.dirname(process.execPath)}:/usr/bin:/bin` },
-      encoding: "utf8",
-    });
+    expect(run("--ensure-only", "--only=claude").stdout).toContain("leaving it as-is");
+    expect(installs()).toEqual([]);
+
+    const globalEntry = path.join(tempDir, "lib", "node_modules", CLAUDE_ACP, "dist", "index.js");
+    fs.mkdirSync(path.dirname(globalEntry), { recursive: true });
+    writeExecutable(globalEntry, "#!/bin/sh\nexit 0\n");
+    fs.rmSync(path.join(binDir, "claude-agent-acp"));
+    fs.symlinkSync(globalEntry, path.join(binDir, "claude-agent-acp"));
+    expect(run("--ensure-only", "--only=claude").stdout).toContain("OmniHarness's own copy");
+    expect(activeClaude(tempDir)).toContain("/installs/install.");
+    expect(fs.existsSync(globalEntry)).toBe(true);
+  });
+
+  it("updates only the agent it was asked for", () => {
+    const { binDir, npmLogPath, run } = claudeFixture();
+    createFakeClaudeNpm(binDir, npmLogPath);
+    const result = run("--ensure-only", "--only=codex");
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("is outdated; refreshing it");
-    expect(fs.existsSync(staleDir)).toBe(false);
-    expect(fs.existsSync(sawStalePath)).toBe(false);
+    expect(result.stdout).not.toContain("claude");
+    expect(result.stdout).not.toContain("Checking agent tool environment");
   });
 
   it("checks installed adapters without registry access in install-missing mode", () => {
@@ -144,34 +179,21 @@ exit 0
   });
 
   it("fails installation when a missing Claude adapter cannot be installed", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
-    tempDirs.push(tempDir);
-    const binDir = path.join(tempDir, "bin");
-    fs.mkdirSync(binDir);
-    createFakeBin("codex-acp", binDir);
+    const { binDir, run } = claudeFixture();
     createFakeBin("npm", binDir, "#!/bin/sh\nexit 17\n");
-    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--install-missing"], {
-      env: { ...process.env, HOME: tempDir, CARGO_HOME: path.join(tempDir, ".cargo"), PATH: `${binDir}:/usr/bin:/bin` },
-      encoding: "utf8",
-    });
+    const result = run("--install-missing");
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("failed to install");
+    expect(result.stderr).toContain("the npm registry did not answer");
     expect(result.stdout).not.toContain("Done.");
   });
 
   it("rejects a successful package command that leaves the Claude executable missing", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
-    tempDirs.push(tempDir);
-    const binDir = path.join(tempDir, "bin");
-    fs.mkdirSync(binDir);
-    createFakeBin("codex-acp", binDir);
-    createFakeBin("npm", binDir);
-    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--install-missing"], {
-      env: { ...process.env, HOME: tempDir, CARGO_HOME: path.join(tempDir, ".cargo"), PATH: `${binDir}:/usr/bin:/bin` },
-      encoding: "utf8",
-    });
+    const { tempDir, binDir, npmLogPath, run } = claudeFixture();
+    createFakeClaudeNpm(binDir, npmLogPath, { extra: '[ "$1" = install ] && exit 0' });
+    const result = run("--install-missing");
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("claude-agent-acp is still missing from PATH");
+    expect(result.stderr).toContain("incomplete Claude ACP installation");
+    expect(fs.existsSync(path.join(tempDir, ".local", "share", "omniharness", "claude-acp", "active-install"))).toBe(false);
     expect(result.stdout).not.toContain("Done.");
   });
 
@@ -288,7 +310,7 @@ fi
     expect(result.stdout).toContain("codex: detected");
     expect(result.stdout).toContain("would install the latest official `@agentclientprotocol/codex-acp` and `@openai/codex`");
     expect(result.stdout).toContain("claude: detected");
-    expect(result.stdout).toContain("would install `@agentclientprotocol/claude-agent-acp`");
+    expect(result.stdout).toContain("would install the latest `@agentclientprotocol/claude-agent-acp`");
     expect(result.stdout).not.toContain("gemini: detected");
     expect(result.stdout).not.toContain("gemini --experimental-acp");
     expect(result.stdout).toContain("opencode: detected");
@@ -316,18 +338,9 @@ fi
 
     createFakeBin("codex", binDir);
     createFakeBin("claude", binDir);
-    createFakeBin("claude-agent-acp", binDir, "#!/usr/bin/env bash\nexit 1\n");
-    fs.rmSync(path.join(binDir, "claude-agent-acp"));
-    createFakeBin(
-      "npm",
-      binDir,
-      `#!/bin/sh
-echo "$@" >> "${npmLogPath}"
-printf '#!/bin/sh\\nexit 0\\n' > "${binDir}/claude-agent-acp"
-chmod +x "${binDir}/claude-agent-acp"
-exit 0
-`,
-    );
+    fs.symlinkSync(process.execPath, path.join(binDir, "node"));
+    // Only Codex's npm install fails, so it falls back to the prebuilt adapter.
+    createFakeClaudeNpm(binDir, npmLogPath, { extra: 'case "$*" in *@openai/codex@latest*) exit 17 ;; esac' });
     createFakeBin("curl", binDir, `#!/bin/sh
 echo "$@" >> "${curlLogPath}"
 out=""
@@ -362,11 +375,10 @@ fi
       encoding: "utf8",
     });
 
-    expect(result.status).toBe(0);
+    expect(result.status, result.stderr).toBe(0);
     expect(fs.readFileSync(curlLogPath, "utf8")).toContain("codex-acp-darwin-arm64");
     expect(fs.existsSync(path.join(homeDir, ".local", "bin", "codex-acp"))).toBe(true);
     expect(result.stdout).toContain("installed prebuilt `codex-acp`");
-    expect(fs.readFileSync(npmLogPath, "utf8")).toContain("install -g @agentclientprotocol/claude-agent-acp");
     expect(result.stdout).toContain("installed `@agentclientprotocol/claude-agent-acp`");
     expect(result.stdout).toContain("codex: detected");
   });
@@ -415,51 +427,6 @@ fi
     expect(result.stdout).not.toContain("refreshing from the OmniHarness fork");
     expect(result.stdout).toContain("`claude-agent-acp` already installed");
     expect(fs.existsSync(cargoLogPath)).toBe(false);
-  });
-
-  it("refreshes an existing npm Claude ACP adapter when its package is outdated", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
-    const binDir = path.join(tempDir, "bin");
-    const homeDir = path.join(tempDir, "home");
-    const npmRoot = path.join(tempDir, "global-node-modules");
-    const npmLogPath = path.join(tempDir, "npm.log");
-    const packageDir = path.join(npmRoot, "@agentclientprotocol", "claude-agent-acp");
-    tempDirs.push(tempDir);
-    fs.mkdirSync(binDir, { recursive: true });
-    fs.mkdirSync(homeDir, { recursive: true });
-    fs.mkdirSync(packageDir, { recursive: true });
-    fs.writeFileSync(path.join(packageDir, "package.json"), JSON.stringify({ version: "1.0.0" }));
-
-    createFakeBin("claude", binDir);
-    createFakeBin("claude-agent-acp", binDir);
-    createFakeBin(
-      "npm",
-      binDir,
-      `#!/bin/sh
-if [ "$1" = "root" ] && [ "$2" = "-g" ]; then
-  echo "${npmRoot}"
-elif [ "$1" = "view" ]; then
-  echo "1.1.0"
-elif [ "$1" = "install" ]; then
-  echo "$@" >> "${npmLogPath}"
-fi
-exit 0
-`,
-    );
-
-    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--ensure-only"], {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        HOME: homeDir,
-        PATH: `${binDir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
-      },
-      encoding: "utf8",
-    });
-
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("managed `@agentclientprotocol/claude-agent-acp` is outdated; refreshing it");
-    expect(fs.readFileSync(npmLogPath, "utf8")).toContain("install -g @agentclientprotocol/claude-agent-acp@latest");
   });
 
   it("leaves an existing Codex ACP adapter untouched in auto mode", () => {

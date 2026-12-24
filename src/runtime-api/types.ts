@@ -1,3 +1,4 @@
+import type { AgentCliAction, AgentCliSnapshot } from "@/shared/agent-clis";
 import type { ProjectDirectoryResponse, ProjectFileContentResponse } from "@/shared/home-types";
 
 export type RuntimeSurface = "web" | "electron" | "vscode" | "capacitor";
@@ -197,6 +198,12 @@ export interface RuntimeAPIs {
       path: string;
       mimeType?: string;
     }, options?: RuntimeCallOptions): Promise<Blob>;
+  };
+  agentClis: {
+    /** Versions, updates and sign-ins of the agent CLIs on the runner. */
+    load(options?: RuntimeCallOptions): Promise<AgentCliSnapshot>;
+    /** Starts the action and returns at once; follow it with `load`. */
+    act(input: AgentCliAction, options?: RuntimeCallOptions): Promise<AgentCliSnapshot>;
   };
   localPorts: {
     /** Makes a web server on the runner's localhost reachable over Tailscale; returns its public origin. */

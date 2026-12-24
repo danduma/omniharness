@@ -3,6 +3,7 @@ import type React from "react";
 import { ArrowUp, FileText, ListPlus, LoaderCircle, Navigation, Plus, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WorkerLaunchControls } from "@/components/composer/WorkerLaunchControls";
+import { AgentUpdateNotice } from "@/components/agent-clis/AgentUpdateNotice";
 import { MobileComposerSettings } from "@/components/composer/MobileComposerSettings";
 import { QueuedMessageDrawer } from "./QueuedMessageDrawer";
 import { WaitingAgentMessages } from "./WaitingAgentMessages";
@@ -597,6 +598,8 @@ function ConversationComposerInner({
               <Plus className="h-[18px] w-[18px]" />
             </Button>
 
+          <AgentUpdateNotice compact className="sm:hidden" />
+
           <MobileComposerSettings
             selectedRunId={selectedRunId}
             workspaceProjectPath={workspaceProjectPath}
@@ -622,6 +625,7 @@ function ConversationComposerInner({
 
           {/* Desktop selectors — hidden on mobile */}
           <div data-composer-settings="true" className="ml-auto hidden min-w-0 flex-1 flex-wrap items-center justify-end gap-x-1 gap-y-1 sm:flex sm:gap-x-2">
+            <AgentUpdateNotice />
             <WorkerLaunchControls
               themeMode={themeMode}
               lockedWorkerLabel={shouldLockDirectWorker ? lockedDirectWorkerLabel : null}

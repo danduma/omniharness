@@ -16,6 +16,8 @@ import {
 } from "@/lib/claude-model-gateway";
 import { validatePresetCommandsSetting } from "@/lib/preset-commands";
 import { readClaudeModelGatewaySettings } from "@/server/integrations/claude-model-gateway/settings";
+import { getAgentCliService } from "@/server/agent-clis/service";
+import { AGENT_AUTO_UPDATE_SETTING } from "@/shared/agent-clis";
 import type { OmniHttpHandler } from "@/runtime/http/registry";
 
 function isInternalSettingKey(key: string) {
@@ -172,6 +174,8 @@ async function postSettings(request: Request) {
       });
     }
   }
+  // Turned on: install what's waiting now, not in up to six hours.
+  if (body[AGENT_AUTO_UPDATE_SETTING] === "true") void getAgentCliService()?.updates.check();
   return Response.json({ ok: true });
 }
 

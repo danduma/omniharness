@@ -98,6 +98,11 @@ const workerModelCatalogManager = new WorkerModelCatalogManager({
   },
 });
 
+/** Reads the models again after a CLI changed, so a new version's models show up by themselves. */
+export async function refreshCatalogAfterCliChange(): Promise<void> {
+  await Promise.all([readRuntimeDoctorSnapshot({ refresh: true }), workerModelCatalogManager.refreshCatalog()]);
+}
+
 async function fetchRuntimeDoctor(options: { refresh?: boolean } = {}) {
   const controller = new AbortController();
   let didTimeout = false;
