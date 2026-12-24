@@ -59,6 +59,13 @@ describe("home utils", () => {
       targetPath: "other",
       placement: "before",
     })).toBe(projects);
+
+    // The sidebar passes normalized paths even when the saved ones are not.
+    expect(reorderExplicitProjectPaths(["/workspace/api/", "/workspace/web/"], {
+      draggedPath: "/workspace/web",
+      targetPath: "/workspace/api",
+      placement: "before",
+    })).toEqual(["/workspace/web/", "/workspace/api/"]);
   });
 
   it("parses the browser route as the source of truth for selected sessions", () => {

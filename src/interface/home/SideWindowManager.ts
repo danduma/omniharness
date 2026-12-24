@@ -1,4 +1,5 @@
 import { StateManager } from "@/lib/state-manager";
+import type { ProjectDirectoryLocation } from "./ProjectFilesManager";
 
 export type SideWindowFileTab = {
   id: string;
@@ -9,6 +10,8 @@ export type SideWindowFileTab = {
   relativePath: string;
   line?: number;
   column?: number;
+  /** Set once the runner reports that the path is a folder: where this tab is browsing. */
+  folder?: ProjectDirectoryLocation;
 };
 
 export type SideWindowFilesTab = {
@@ -98,6 +101,18 @@ export class SideWindowManager extends StateManager<SideWindowState> {
       ? { ...current, expandedFile: file }
       : selectDockedFile(current, file));
     return true;
+  }
+
+  /** Links do not say whether they point at a file or a folder, so a tab learns it is a folder after opening. */
+  browseFolder(tabId: string, folder: ProjectDirectoryLocation) {
+    const browse = <TTab extends SideWindowTab>(tab: TTab): TTab => (
+      tab.kind === "file" && tab.id === tabId ? { ...tab, folder } : tab
+    );
+    this.update((current) => ({
+      ...current,
+      tabs: current.tabs.map(browse),
+      expandedFile: current.expandedFile && browse(current.expandedFile),
+    }));
   }
 
   closeTab(tabId: string) {

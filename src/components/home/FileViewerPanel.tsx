@@ -14,12 +14,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { sideWindowManager } from "@/interface/home/SideWindowManager";
-import { isProjectDraftDirty, projectDocumentKey, projectFilesManager } from "@/interface/home/ProjectFilesManager";
+import { sideWindowFileTabId, sideWindowManager } from "@/interface/home/SideWindowManager";
+import { isProjectDraftDirty, projectDocumentKey, projectFilesManager, type ProjectDirectoryLocation } from "@/interface/home/ProjectFilesManager";
 import { useOptionalRunnerRegistryContext } from "@/interface/runners/RunnerRegistryProvider";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { fileViewerPanelManager } from "@/components/component-state-managers";
 import { formatBytes } from "@/lib/chat-attachments";
+import { ProjectFileBrowser } from "./ProjectFileBrowser";
 import { ProjectVideoViewer } from "./ProjectVideoViewer";
 import { SitePreviewFrame } from "./SitePreviewFrame";
 import { isImagePath, isVideoPath } from "@/lib/file-media";
@@ -39,18 +40,21 @@ export function FileViewerPanel({
   root,
   relativePath,
   line,
+  folder,
   className,
 }: {
   runnerId: string;
   root: string;
   relativePath: string;
   line?: number;
+  folder?: ProjectDirectoryLocation;
   className?: string;
 }) {
   const openInBrowser = useOpenProjectHtml();
   const targetLineRef = useRef<HTMLDivElement | null>(null);
   const { wordWrap, renderMarkdown, renderHtml, actualSize, imageByKey } = useManagerSnapshot(fileViewerPanelManager);
   const documentKey = projectDocumentKey(runnerId, root, relativePath);
+  const tabId = sideWindowFileTabId(root, relativePath);
   const draft = useManagerSelector(projectFilesManager, (state) => state.drafts[documentKey]);
   const dirty = isProjectDraftDirty(draft);
   const isTextImage = /\.svg$/i.test(relativePath);
@@ -72,8 +76,17 @@ export function FileViewerPanel({
   const imageState = imageByKey[imageKey];
   const fileQuery = useQuery<ProjectFileContentResponse>({
     queryKey: fileQueryKey,
-    queryFn: ({ signal }) => runtimeApis.files.list(target, { signal }) as Promise<ProjectFileContentResponse>,
-    enabled: Boolean(root && relativePath) && (!isImage || isTextImage) && !isVideo,
+    queryFn: async ({ signal }) => {
+      try {
+        return await runtimeApis.files.list(target, { signal }) as ProjectFileContentResponse;
+      } catch (error) {
+        if (getErrorCode(error) === "filesystem.not_file") {
+          sideWindowManager.browseFolder(tabId, { path: relativePath, filter: "" });
+        }
+        throw error;
+      }
+    },
+    enabled: Boolean(root && relativePath) && !folder && (!isImage || isTextImage) && !isVideo,
     staleTime: 30_000,
     retry: false,
   });
@@ -147,6 +160,18 @@ export function FileViewerPanel({
     () => lines.length <= 5_000 ? lines.map((text) => highlightCodeLine(text, syntaxLanguage)) : [],
     [lines, syntaxLanguage],
   );
+
+  // An unsaved draft outranks the folder that replaced its file.
+  if (folder && !draft) {
+    return (
+      <ProjectFileBrowser
+        root={root}
+        runnerId={runnerId}
+        location={folder}
+        onLocationChange={(location) => sideWindowManager.browseFolder(tabId, location)}
+      />
+    );
+  }
 
   return (
     <div className={cn("flex h-full min-h-0 flex-col bg-background", className)} onKeyDown={handleEditorKeys}>

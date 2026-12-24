@@ -77,11 +77,12 @@ export function useHomeQueries({
     initialData: initialQueries?.settings ?? undefined,
     staleTime: initialQueries?.settings ? 5_000 : 0,
     queryFn: async () => {
+      const loadRevision = settingsDraftManager.beginLoad();
       const data = await runtimeApis.settings.load() as SettingsResponse;
       // These managers are shared by all servers: a late reply must not put one
       // server's projects on another's screen.
       if (!isServerActive()) return data;
-      settingsDraftManager.hydrate(data.values || {});
+      settingsDraftManager.hydrate(data.values || {}, true, "refresh", loadRevision);
       setApiKeys((prev) => ({ ...prev, ...settingsDraftManager.getSnapshot().draft }));
       setSettingsDiagnostics(data.diagnostics ?? []);
       return data;

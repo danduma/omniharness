@@ -119,7 +119,7 @@ test("a blocked plain-HTTP server names its reason instead of the generic failur
 });
 
 test("desktop conversation rail constrains overflowing run content", () => {
-  expect(pageSource).toContain('data-project-path={group.path}');
+  expect(pageSource).toContain("<ProjectDragRow path={group.path} reorderable={canDragProject}>");
   expect(pageSource).toContain('data-conversation-run-id={run.id}');
   expect(pageSource).toContain('stateManager.updateLocal(action)');
   expect(pageSource).toContain('data-selected-cli-harness={selectedCliAgent}');
@@ -280,7 +280,7 @@ test("the workspace side panel is project-scoped and resizable", () => {
   expect(conversationSidebarSource).toContain("{PRODUCT_NAME}");
   expect(pageSource).not.toContain("<SheetTitle>Navigation</SheetTitle>");
   expect(pageSource).toContain('<Sheet open={mobileWorkersOpen} onOpenChange={(open) => open ? setMobileWorkersOpen(true) : onCloseFileWorkspace()} disablePointerDismissal>');
-  expect(pageSource).toContain('className="!inset-0 h-[100dvh] !w-screen !max-w-none gap-0 !border-0 p-0 sm:!max-w-none lg:hidden"');
+  expect(pageSource).toContain('className="!inset-0 h-[100dvh] !w-screen !max-w-none gap-0 !border-0 bg-background pt-[env(safe-area-inset-top,0px)] pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] sm:!max-w-none lg:hidden"');
   expect(pageSource).toContain('<SheetTitle className="sr-only">{t("projectFiles.workspace")}</SheetTitle>');
   expect(pageSource).not.toContain('<SheetTitle>Workspace side window</SheetTitle>');
   expect(pageSource).toContain('className="flex min-w-0 flex-1 items-center gap-2"');
@@ -363,7 +363,7 @@ test("workspace side window owns the Files tab and open documents", () => {
 
 test("file viewer draws images instead of asking the text reader for their bytes", () => {
   expect(pageSource).toContain("const isImage = isImagePath(relativePath) && !draft;");
-  expect(pageSource).toContain('enabled: Boolean(root && relativePath) && (!isImage || isTextImage) && !isVideo');
+  expect(pageSource).toContain('enabled: Boolean(root && relativePath) && !folder && (!isImage || isTextImage) && !isVideo');
   expect(pageSource).toContain("runtimeApis.files.image(target, { signal })");
   expect(pageSource).toContain("URL.createObjectURL(imageBlob)");
   expect(pageSource).toContain("URL.revokeObjectURL(imageUrl)");
@@ -799,7 +799,7 @@ test("direct conversations render the user transcript next to the worker surface
 
 test("settings entry opens the reorganized settings dialog", () => {
   expect(pageSource).toContain('activeSettingsTab: "general"');
-  expect(readSource("src/shared/home-types.ts")).toContain('export type SettingsTab = "general" | "presets" | "credentials" | "agents" | "runtime"');
+  expect(readSource("src/shared/home-types.ts")).toContain('export type SettingsTab = "general" | "presets" | "credentials" | "agents" | "voice" | "runtime"');
   expect(pageSource).toContain('import("@/components/home/SettingsDialog")');
   expect(pageSource).toContain("settingsDraftManager");
 });
@@ -897,15 +897,14 @@ test("project groups can be reordered from the projects tab without replacing th
   expect(pageSource).toContain("onReorderProjects: actions.handleReorderProjects,");
   expect(pageSource).toContain("onReorderProjects={onReorderProjects}");
   expect(pageSource).toContain('const canDragProject = canReorderProjects && !remote && group.path !== "other";');
-  expect(pageSource).toContain('data-project-drag-row="true"');
-  expect(pageSource).toContain("draggable={canDragProject}");
-  expect(pageSource).toContain("event.dataTransfer.setData(PROJECT_DRAG_DATA_TYPE, group.path);");
-  expect(pageSource).toContain('event.currentTarget.closest<HTMLElement>(\'[data-project-drag-row="true"]\')');
-  expect(pageSource).toContain("event.dataTransfer.setDragImage(projectDragRow, 16, projectDragRow.offsetHeight / 2);");
-  expect(pageSource).toContain("onDrop={(event) => handleProjectDrop(event, group.path)}");
+  expect(pageSource).toContain("<ProjectDragHandle path={group.path} name={group.name} onReorder={onReorderProjects} />");
+  // Native drag and drop lags and drops moves on touch screens.
+  expect(conversationSidebarSource).not.toContain("onDragOver");
+  const projectDragSource = readSource("src/components/home/ProjectDrag.tsx");
+  expect(projectDragSource).toContain("handle.setPointerCapture(event.pointerId)");
+  expect(projectDragSource).toContain("touch-none");
   expect(pageSource).toContain("conversationSidebarTab === \"projects\"");
-  expect(pageSource).toContain("GripVertical");
-  expect(pageSource).toContain('t("conversation.sidebar.dragProject", { project: group.name })');
+  expect(projectDragSource).toContain('t("conversation.sidebar.dragProject", { project: name })');
 });
 
 test("project groups reveal sessions ten at a time and reset on project toggles", () => {

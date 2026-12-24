@@ -18,6 +18,24 @@ describe("SettingsDraftManager", () => {
     expect(snapshot.hydrated).toBe(true);
   });
 
+  it("ignores a stale reply for a key edited or saved while the load was in flight", () => {
+    const manager = new SettingsDraftManager();
+    manager.hydrate({ PROJECTS: "old", THEME: "day" });
+
+    const loadRevision = manager.beginLoad();
+    manager.setField("PROJECTS", "reordered");
+    manager.markFieldsSaved({ PROJECTS: "reordered" });
+    manager.hydrate({ PROJECTS: "old", THEME: "night" }, true, "refresh", loadRevision);
+
+    expect(manager.getSnapshot().draft).toMatchObject({ PROJECTS: "reordered", THEME: "night" });
+    expect(manager.getSnapshot().baseline.PROJECTS).toBe("reordered");
+    expect(manager.getSnapshot().dirtyKeys.size).toBe(0);
+
+    // A load that starts afterwards is authoritative again.
+    manager.hydrate({ PROJECTS: "from another device" }, true, "refresh", manager.beginLoad());
+    expect(manager.getSnapshot().draft.PROJECTS).toBe("from another device");
+  });
+
   it("marks edited fields dirty and emits only server-backed changed fields", () => {
     const manager = new SettingsDraftManager();
     manager.hydrate({

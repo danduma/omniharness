@@ -26,7 +26,7 @@ export function AttachmentImagePreviewDialog() {
         {preview ? (
           <>
             <DialogTitle className="sr-only">{preview.name}</DialogTitle>
-            <div className="absolute right-4 top-4 z-10 flex items-center gap-3 sm:right-6 sm:top-6">
+            <div className="absolute right-[calc(1rem+env(safe-area-inset-right,0px))] top-[calc(1rem+env(safe-area-inset-top,0px))] z-10 flex items-center gap-3 sm:right-[calc(1.5rem+env(safe-area-inset-right,0px))] sm:top-[calc(1.5rem+env(safe-area-inset-top,0px))]">
               <a
                 href={preview.url}
                 download={preview.name}

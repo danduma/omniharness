@@ -408,7 +408,7 @@ test("attachment image previews use a global full-screen dialog", () => {
   expect(dialogSource).toContain("h-dvh w-screen max-w-none");
   expect(dialogSource).toContain("download={preview.name}");
   expect(dialogSource).toContain("attachment.preview.closeAria");
-  expect(dialogSource).toContain("right-4 top-4");
+  expect(dialogSource).toContain("top-[calc(1rem+env(safe-area-inset-top,0px))]");
 });
 
 test("saving an edited message closes the inline editor before the rerun request resolves", () => {

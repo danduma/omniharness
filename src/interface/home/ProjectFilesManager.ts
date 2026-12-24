@@ -2,8 +2,8 @@ import { StateManager } from "@/lib/state-manager";
 import type { RuntimeAPIs } from "@/runtime-api/types";
 import type { ProjectFileContentResponse } from "@/shared/home-types";
 
-type Directory = { path: string; filter: string };
-const ROOT_DIRECTORY: Directory = { path: "", filter: "" };
+export type ProjectDirectoryLocation = { path: string; filter: string };
+const ROOT_DIRECTORY: ProjectDirectoryLocation = { path: "", filter: "" };
 
 type FileDraft = {
   base: ProjectFileContentResponse;
@@ -40,7 +40,7 @@ function restoreLineEndings(text: string, original: string) {
 }
 
 export class ProjectFilesManager extends StateManager<{
-  directories: Record<string, Directory>;
+  directories: Record<string, ProjectDirectoryLocation>;
   drafts: Record<string, FileDraft>;
 }> {
   constructor() {
@@ -56,12 +56,8 @@ export class ProjectFilesManager extends StateManager<{
     return this.getSnapshot().directories[key] ?? ROOT_DIRECTORY;
   }
 
-  navigate(key: string, path: string) {
-    this.setKey("directories", (directories) => ({ ...directories, [key]: { path, filter: "" } }));
-  }
-
-  filter(key: string, filter: string) {
-    this.setKey("directories", (directories) => ({ ...directories, [key]: { ...this.directory(key), filter } }));
+  setDirectory(key: string, location: ProjectDirectoryLocation) {
+    this.setKey("directories", (directories) => ({ ...directories, [key]: location }));
   }
 
   startEditing(key: string, base: ProjectFileContentResponse) {

@@ -1,6 +1,7 @@
 import { type AppErrorDescriptor, normalizeAppError } from "@/lib/app-errors";
 import type { ChatAttachment } from "@/lib/chat-attachments";
 import { formatHumanDuration } from "@/lib/conversation-workers";
+import { normalizeProjectPath } from "@/lib/project-paths";
 import { isTerminalRunStatus } from "@/lib/run-status";
 import { getLatestUnresolvedWorkerStuckEvent } from "@/lib/worker-stuck-events";
 import { sortModelOptions } from "@/shared/model-order";
@@ -824,19 +825,19 @@ export function reorderExplicitProjectPaths(
     placement: ProjectDropPlacement;
   },
 ) {
-  if (args.draggedPath === args.targetPath) {
-    return projectPaths;
-  }
-
-  const draggedIndex = projectPaths.indexOf(args.draggedPath);
-  const targetIndex = projectPaths.indexOf(args.targetPath);
-  if (draggedIndex === -1 || targetIndex === -1) {
+  // The sidebar shows normalized paths; the saved list may hold them as typed.
+  const indexOfPath = (paths: string[], path: string) => (
+    paths.findIndex((projectPath) => normalizeProjectPath(projectPath) === normalizeProjectPath(path))
+  );
+  const draggedIndex = indexOfPath(projectPaths, args.draggedPath);
+  const targetIndex = indexOfPath(projectPaths, args.targetPath);
+  if (draggedIndex === -1 || targetIndex === -1 || draggedIndex === targetIndex) {
     return projectPaths;
   }
 
   const next = [...projectPaths];
   const [draggedPath] = next.splice(draggedIndex, 1);
-  const targetIndexAfterRemoval = next.indexOf(args.targetPath);
+  const targetIndexAfterRemoval = indexOfPath(next, args.targetPath);
   if (targetIndexAfterRemoval === -1) {
     return projectPaths;
   }

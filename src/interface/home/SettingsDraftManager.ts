@@ -31,6 +31,8 @@ function cloneDirtyKeys(dirtyKeys: Set<string>) {
 export class SettingsDraftManager extends StateManager<SettingsDraftState> {
   private nextRevision = 1;
   private nextOperationId = 1;
+  /** When each key was last edited or saved here, on the revision clock. */
+  private readonly touchedAt = new Map<string, number>();
 
   constructor(initialValues: ServerSettingsValues = DEFAULT_SERVER_SETTINGS) {
     const normalized = normalizeSettings(initialValues);
@@ -43,8 +45,33 @@ export class SettingsDraftManager extends StateManager<SettingsDraftState> {
     });
   }
 
-  hydrate(values: ServerSettingsValues, notify = true, mode: "refresh" | "replace" = "refresh") {
+  /**
+   * Call before requesting settings and pass the result to `hydrate`: the reply
+   * may predate anything edited or saved while the request was in flight.
+   */
+  beginLoad() {
+    return this.nextRevision++;
+  }
+
+  private touch(keys: Iterable<string>) {
+    const revision = this.nextRevision++;
+    for (const key of keys) this.touchedAt.set(key, revision);
+  }
+
+  hydrate(
+    values: ServerSettingsValues,
+    notify = true,
+    mode: "refresh" | "replace" = "refresh",
+    loadRevision = Number.POSITIVE_INFINITY,
+  ) {
     const normalized = normalizeSettings(values);
+    if (mode === "replace") this.touchedAt.clear();
+    else {
+      const { baseline } = this.getSnapshot();
+      for (const [key, revision] of this.touchedAt) {
+        if (revision > loadRevision) normalized[key] = baseline[key] ?? "";
+      }
+    }
     this.patch((current) => {
       if (!current.hydrated || mode === "replace") {
         return {
@@ -70,6 +97,7 @@ export class SettingsDraftManager extends StateManager<SettingsDraftState> {
   }
 
   setField(key: string, value: string) {
+    this.touch([key]);
     this.patch((current) => {
       const nextDraft = {
         ...current.draft,
@@ -92,6 +120,7 @@ export class SettingsDraftManager extends StateManager<SettingsDraftState> {
   }
 
   patchFields(values: ServerSettingsValues) {
+    this.touch(Object.keys(values));
     this.patch((current) => {
       const draft = { ...current.draft, ...values };
       const dirtyKeys = cloneDirtyKeys(current.dirtyKeys);
@@ -117,6 +146,7 @@ export class SettingsDraftManager extends StateManager<SettingsDraftState> {
   }
 
   markFieldsSaved(values: ServerSettingsValues, submittedFieldRevisions: Record<string, number> = {}) {
+    this.touch(Object.keys(values));
     this.patch((current) => {
       const nextBaseline = {
         ...current.baseline,

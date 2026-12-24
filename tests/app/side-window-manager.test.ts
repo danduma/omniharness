@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SideWindowManager } from "@/interface/home/SideWindowManager";
+import { sideWindowFileTabId, SideWindowManager } from "@/interface/home/SideWindowManager";
 
 describe("SideWindowManager", () => {
   it("starts with the pinned Files tab", () => {
@@ -28,6 +28,27 @@ describe("SideWindowManager", () => {
       title: "app.ts",
       closeable: true,
     });
+  });
+
+  it("browses a folder in the tab its link opened, and returns to that folder when reopened", () => {
+    const manager = new SideWindowManager();
+    const link = { root: "/repo", relativePath: "docs/design/tab-bar" };
+    const id = sideWindowFileTabId(link.root, link.relativePath);
+    const folderTab = () => manager.getSnapshot().tabs.find((tab) => tab.id === id);
+
+    manager.openFile(link);
+    manager.browseFolder(id, { path: link.relativePath, filter: "" });
+    manager.browseFolder(id, { path: "docs", filter: "" });
+    expect(folderTab()).toMatchObject({ folder: { path: "docs", filter: "" } });
+    expect(manager.getSnapshot().activeTabId).toBe(id);
+
+    manager.setExpanded(true);
+    manager.browseFolder(id, { path: "docs/design", filter: "" });
+    expect(manager.getSnapshot().expandedFile?.folder?.path).toBe("docs/design");
+    manager.setExpanded(false);
+
+    manager.openFile(link);
+    expect(folderTab()).not.toHaveProperty("folder");
   });
 
   it("dedupes open file tabs while updating the requested line", () => {

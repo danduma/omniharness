@@ -12,6 +12,7 @@ import {
   type ManualCommitAction,
 } from "@/lib/commit-workflow";
 import { homeUiSetters, homeUiStateManager } from "./HomeUiStateManager";
+import { settingsDraftManager } from "./SettingsDraftManager";
 import { sideWindowManager } from "./SideWindowManager";
 import { gitWorkspaceManager, type GitWorkspaceLaunchRequest } from "./GitWorkspaceManager";
 import { shouldOpenMobileSideWindow } from "./side-window-viewport";
@@ -103,7 +104,14 @@ export function useConversationActions({
 
     const PROJECTS = JSON.stringify(nextProjects);
     setApiKeys((current) => ({ ...current, PROJECTS }));
-    runtimeApis.settings.save({ PROJECTS }).catch((error: unknown) => {
+    // The draft holds the edit too, so a settings refresh already in flight
+    // cannot put the old list back.
+    settingsDraftManager.setField("PROJECTS", PROJECTS);
+    const ownsLatestEdit = () => settingsDraftManager.getSnapshot().draft.PROJECTS === PROJECTS;
+    runtimeApis.settings.save({ PROJECTS }).then(() => {
+      if (ownsLatestEdit()) settingsDraftManager.markFieldsSaved({ PROJECTS });
+    }, (error: unknown) => {
+      if (ownsLatestEdit()) settingsDraftManager.setField("PROJECTS", previous);
       setApiKeys((current) => current.PROJECTS === PROJECTS ? { ...current, PROJECTS: previous } : current);
       setRuntimeErrors((current) => mergeAppErrors(current, [
         buildInlineError(error, { source: "Settings", action: "Save project list" }),

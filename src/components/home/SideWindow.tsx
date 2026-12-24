@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { ArrowLeft, FileText, FolderOpen, Maximize2, PanelRight, PanelRightClose, X } from "lucide-react";
+import { ArrowLeft, FileText, Folder, FolderOpen, Maximize2, PanelRight, PanelRightClose, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { sideWindowManager, type SideWindowFileTab } from "@/interface/home/SideWindowManager";
 import { cn } from "@/lib/utils";
@@ -146,6 +146,7 @@ export function SideWindow({
               root={activeTab.root}
               relativePath={activeTab.relativePath}
               line={activeTab.line}
+              folder={activeTab.folder}
             />
           </div>
         ) : expanded && (
@@ -163,7 +164,7 @@ function FileTabIcon({ tab, runnerId }: { tab: SideWindowFileTab; runnerId: stri
   const dirty = useManagerSelector(projectFilesManager, (state) =>
     isProjectDraftDirty(state.drafts[projectDocumentKey(runnerId, tab.root, tab.relativePath)]),
   );
-  return dirty
-    ? <span title={t("projectFiles.unsaved")} className="size-2 shrink-0 rounded-full bg-primary" />
-    : <FileText className="size-3.5 shrink-0" />;
+  if (dirty) return <span title={t("projectFiles.unsaved")} className="size-2 shrink-0 rounded-full bg-primary" />;
+  const Icon = tab.folder ? Folder : FileText;
+  return <Icon className="size-3.5 shrink-0" />;
 }

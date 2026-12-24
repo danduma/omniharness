@@ -1,6 +1,6 @@
 import type React from "react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { Archive, Bug, ChevronDown, Copy, Folder, FolderInput, FolderOpen, FolderPlus, GitCommitHorizontal, GripVertical, ListChevronsDownUp, LoaderCircle, LogOut, Moon, MoreHorizontal, PanelLeftClose, Pencil, Pin, PinOff, Play, Plus, Search, Settings, Smartphone, SquareTerminal, Sun, Trash2, TriangleAlert, Wand2, X } from "lucide-react";
+import { Archive, Bug, ChevronDown, Copy, Folder, FolderInput, FolderOpen, FolderPlus, GitCommitHorizontal, ListChevronsDownUp, LoaderCircle, LogOut, Moon, MoreHorizontal, PanelLeftClose, Pencil, Pin, PinOff, Play, Plus, Search, Settings, Smartphone, SquareTerminal, Sun, Trash2, TriangleAlert, Wand2, X } from "lucide-react";
 import type { ConversationSidebarTab } from "@/interface/home/types";
 import type { ProjectDropPlacement } from "@/interface/home/utils";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { CliBrandIcon } from "@/components/cli-brand-icons";
 import { centeredScrollTop, clampScrollTop } from "@/components/home/conversation-sidebar-scroll";
 import { PRODUCT_NAME, PROJECT_SESSION_DISPLAY_BATCH_SIZE } from "@/interface/home/constants";
 import { mobileConversationSwipeManager } from "@/interface/home/MobileConversationSwipeManager";
+import { ProjectDragHandle, ProjectDragPreview, ProjectDragRow, ProjectDropLine } from "./ProjectDrag";
 import { SubscriptionStrip } from "./SubscriptionStrip";
 import { RunnerControls } from "@/interface/runners/RunnerControls";
 import type { RunnerConnectionStatus } from "@/interface/runners/RunnerConnection";
@@ -110,52 +111,6 @@ function centeredScrollTopForRow(viewport: HTMLElement, row: HTMLElement) {
     rowHeight: row.offsetHeight,
   });
 }
-
-type ProjectDragState = {
-  /**
-   * `dataTransfer` payloads are unreadable during dragover, so the dragged path
-   * is tracked here — without it the row being dragged would draw an insertion
-   * line against itself.
-   */
-  draggingPath: string | null;
-  dropPath: string | null;
-  dropPlacement: ProjectDropPlacement | null;
-};
-
-const PROJECT_DRAG_IDLE: ProjectDragState = { draggingPath: null, dropPath: null, dropPlacement: null };
-
-class ProjectDragManager extends StateManager<ProjectDragState> {
-  constructor() {
-    super(PROJECT_DRAG_IDLE);
-  }
-
-  beginDrag(path: string) {
-    this.update({ ...PROJECT_DRAG_IDLE, draggingPath: path });
-  }
-
-  setDropTarget(path: string, placement: ProjectDropPlacement) {
-    this.update((current) => (
-      current.dropPath === path && current.dropPlacement === placement
-        ? current
-        : { ...current, dropPath: path, dropPlacement: placement }
-    ));
-  }
-
-  clearDropTarget(path?: string) {
-    this.update((current) => (
-      path !== undefined && current.dropPath !== path
-        ? current
-        : { ...current, dropPath: null, dropPlacement: null }
-    ));
-  }
-
-  reset() {
-    this.update(PROJECT_DRAG_IDLE);
-  }
-}
-
-const projectDragManager = new ProjectDragManager();
-const PROJECT_DRAG_DATA_TYPE = "application/x-omniharness-project-path";
 
 type ConversationVisualIconProps = {
   className?: string;
@@ -622,51 +577,9 @@ function ConversationProjectGroupList({
   runRowActions,
   emptyState,
 }: ConversationProjectGroupListProps) {
-  const projectDrag = useManagerSnapshot(projectDragManager);
-
   if (items.length === 0) {
     return <>{emptyState}</>;
   }
-
-  const resolveDropPlacement = (event: React.DragEvent<HTMLElement>): ProjectDropPlacement => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    return event.clientY > rect.top + rect.height / 2 ? "after" : "before";
-  };
-
-  const handleProjectDragOver = (event: React.DragEvent<HTMLElement>, targetPath: string) => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    if (projectDrag.draggingPath === targetPath) {
-      projectDragManager.clearDropTarget();
-      return;
-    }
-    projectDragManager.setDropTarget(targetPath, resolveDropPlacement(event));
-  };
-
-  const handleProjectDragLeave = (event: React.DragEvent<HTMLElement>, targetPath: string) => {
-    // dragleave also fires when crossing into a child element; only clear when
-    // the pointer has genuinely left the row, or the line flickers.
-    const nextTarget = event.relatedTarget;
-    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) {
-      return;
-    }
-    projectDragManager.clearDropTarget(targetPath);
-  };
-
-  const handleProjectDrop = (event: React.DragEvent<HTMLElement>, targetPath: string) => {
-    const draggedPath = event.dataTransfer.getData(PROJECT_DRAG_DATA_TYPE)
-      || event.dataTransfer.getData("text/plain");
-    if (!draggedPath || draggedPath === targetPath) {
-      projectDragManager.reset();
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    const placement = resolveDropPlacement(event);
-    projectDragManager.reset();
-    onReorderProjects(draggedPath, targetPath, placement);
-  };
 
   return (
     <>
@@ -677,7 +590,6 @@ function ConversationProjectGroupList({
         const visibleRuns = group.runs.slice(0, visibleSessionCount);
         const hiddenSessionCount = Math.max(0, group.runs.length - visibleRuns.length);
         const nextSessionBatchCount = Math.min(PROJECT_SESSION_DISPLAY_BATCH_SIZE, hiddenSessionCount);
-        const dropIndicatorPlacement = projectDrag.dropPath === group.path ? projectDrag.dropPlacement : null;
         const projectPinLabel = t(pinned ? "conversation.sidebar.unpinProject" : "conversation.sidebar.pinProject", { project: group.name });
         const pinsInMenu = runRowActions.pinsInMenu;
 
@@ -686,57 +598,13 @@ function ConversationProjectGroupList({
             key={itemKey}
             open={projectOpen}
             onOpenChange={(open) => onProjectOpenChange(group.path, open)}
+            className="relative"
+            data-project-drop-path={canDragProject ? group.path : undefined}
           >
-            <div
-              data-project-drag-row="true"
-              data-project-path={group.path}
-              className={cn(
-                "group relative mb-1 flex items-center justify-between gap-0.5 rounded px-2 hover:bg-muted/30",
-                projectDrag.draggingPath === group.path && "opacity-40",
-              )}
-              onDragOver={(event) => {
-                if (!canDragProject) return;
-                handleProjectDragOver(event, group.path);
-              }}
-              onDragLeave={(event) => handleProjectDragLeave(event, group.path)}
-              onDrop={(event) => handleProjectDrop(event, group.path)}
-            >
-              {dropIndicatorPlacement ? (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-sky-500 dark:bg-sky-400",
-                    // Straddle the gap between rows so the line reads as "here",
-                    // not as an underline belonging to one row.
-                    dropIndicatorPlacement === "before" ? "-top-px" : "-bottom-px",
-                  )}
-                >
-                  <span className="absolute -left-1 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-sky-500 dark:bg-sky-400" />
-                </span>
-              ) : null}
+            {canDragProject ? <ProjectDropLine path={group.path} /> : null}
+            <ProjectDragRow path={group.path} reorderable={canDragProject}>
               {canDragProject ? (
-                <span
-                  draggable={canDragProject}
-                  className="flex h-6 w-4 shrink-0 cursor-grab items-center justify-center text-muted-foreground/55 transition-colors hover:text-muted-foreground active:cursor-grabbing"
-                  aria-label={t("conversation.sidebar.dragProject", { project: group.name })}
-                  title={t("conversation.sidebar.dragProject", { project: group.name })}
-                  onClick={(event) => event.stopPropagation()}
-                  onDragStart={(event) => {
-                    event.dataTransfer.effectAllowed = "move";
-                    event.dataTransfer.setData(PROJECT_DRAG_DATA_TYPE, group.path);
-                    event.dataTransfer.setData("text/plain", group.path);
-                    projectDragManager.beginDrag(group.path);
-                    const projectDragRow = event.currentTarget.closest<HTMLElement>('[data-project-drag-row="true"]');
-                    if (projectDragRow) {
-                      event.dataTransfer.setDragImage(projectDragRow, 16, projectDragRow.offsetHeight / 2);
-                    }
-                  }}
-                  // Covers the cancelled drag (Esc, or a drop outside any row),
-                  // which fires dragend without ever firing drop.
-                  onDragEnd={() => projectDragManager.reset()}
-                >
-                  <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
+                <ProjectDragHandle path={group.path} name={group.name} onReorder={onReorderProjects} />
               ) : null}
               <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-2 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
                 <Folder className="h-4 w-4 shrink-0 text-primary/70" />
@@ -811,12 +679,14 @@ function ConversationProjectGroupList({
               ) : (
                 <div className="h-6 w-[5.5rem] shrink-0" aria-hidden="true" />
               )}
-            </div>
+            </ProjectDragRow>
 
             <div
               className={cn(
                 COLLAPSIBLE_PANEL_TRANSITION_CLASS,
                 projectOpen ? COLLAPSIBLE_PANEL_OPEN_CLASS : COLLAPSIBLE_PANEL_CLOSED_CLASS,
+                // Set by ProjectDragManager while a project is being moved.
+                canReorderProjects && "in-data-project-dragging:hidden",
               )}
               aria-hidden={!projectOpen}
             >
@@ -1686,6 +1556,8 @@ const ConversationSidebar = memo(function ConversationSidebar({
           </div>
         </ScrollArea>
       </div>
+
+      <ProjectDragPreview />
 
       <MoveRunToProjectDialog
         open={Boolean(movingRunId)}

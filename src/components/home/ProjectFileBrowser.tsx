@@ -5,7 +5,7 @@ import { ArrowUp, ChevronRight, FileText, Folder, Link2Off, RefreshCw, Search } 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  isProjectDraftDirty, projectDirectoryKey, projectDocumentKey, projectFilesManager,
+  isProjectDraftDirty, projectDirectoryKey, projectDocumentKey, projectFilesManager, type ProjectDirectoryLocation,
 } from "@/interface/home/ProjectFilesManager";
 import { sideWindowManager } from "@/interface/home/SideWindowManager";
 import { t, useI18nSnapshot } from "@/lib/i18n";
@@ -13,11 +13,22 @@ import { useManagerSelector } from "@/lib/use-manager-snapshot";
 import { cn } from "@/lib/utils";
 import { useRuntimeAPIs } from "@/runtime-api/provider";
 
-export function ProjectFileBrowser({ root, runnerId, selectedPath }: { root: string; runnerId: string; selectedPath?: string }) {
+export function ProjectFileBrowser({ root, runnerId, selectedPath, location, onLocationChange }: {
+  root: string;
+  runnerId: string;
+  selectedPath?: string;
+} & (
+  // A folder tab keeps its own place; the Files tab shares one per project.
+  | { location: ProjectDirectoryLocation; onLocationChange: (location: ProjectDirectoryLocation) => void }
+  | { location?: undefined; onLocationChange?: undefined }
+)) {
   useI18nSnapshot();
   const { files } = useRuntimeAPIs();
   const key = projectDirectoryKey(runnerId, root);
-  const { path, filter } = useManagerSelector(projectFilesManager, () => projectFilesManager.directory(key));
+  const projectLocation = useManagerSelector(projectFilesManager, () => projectFilesManager.directory(key));
+  const { path, filter } = location ?? projectLocation;
+  const setLocation = onLocationChange ?? ((next: ProjectDirectoryLocation) => projectFilesManager.setDirectory(key, next));
+  const navigate = (nextPath: string) => setLocation({ path: nextPath, filter: "" });
   const directory = useQuery({
     queryKey: ["project-directory", runnerId, root, path],
     queryFn: async ({ signal }) => {
@@ -45,7 +56,7 @@ export function ProjectFileBrowser({ root, runnerId, selectedPath }: { root: str
             disabled={!path}
             aria-label={t("projectFiles.parent")}
             title={t("projectFiles.parent")}
-            onClick={() => projectFilesManager.navigate(key, parts.slice(0, -1).join("/"))}
+            onClick={() => navigate(parts.slice(0, -1).join("/"))}
           >
             <ArrowUp />
           </Button>
@@ -59,7 +70,7 @@ export function ProjectFileBrowser({ root, runnerId, selectedPath }: { root: str
                   title={index === 0 ? root : name}
                   aria-current={index === parts.length ? "page" : undefined}
                   className={cn("h-8 max-w-44 px-2", index < parts.length && "text-muted-foreground")}
-                  onClick={() => projectFilesManager.navigate(key, parts.slice(0, index).join("/"))}
+                  onClick={() => navigate(parts.slice(0, index).join("/"))}
                 >
                   <span className="truncate">{name}</span>
                 </Button>
@@ -86,7 +97,7 @@ export function ProjectFileBrowser({ root, runnerId, selectedPath }: { root: str
             aria-label={t("projectFiles.filter")}
             placeholder={t("projectFiles.filter")}
             value={filter}
-            onChange={(event) => projectFilesManager.filter(key, event.currentTarget.value)}
+            onChange={(event) => setLocation({ path, filter: event.currentTarget.value })}
           />
         </div>
       </div>
@@ -109,7 +120,7 @@ export function ProjectFileBrowser({ root, runnerId, selectedPath }: { root: str
                 selected={selectedPath === entry.path}
                 runnerId={runnerId}
                 root={root}
-                openDirectory={() => projectFilesManager.navigate(key, entry.path)}
+                openDirectory={() => navigate(entry.path)}
               />
             ))}
           </ul>

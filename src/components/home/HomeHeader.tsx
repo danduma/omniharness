@@ -1,4 +1,4 @@
-import { lazy, memo, useCallback, useSyncExternalStore, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
+import { lazy, memo, Suspense, useCallback, useSyncExternalStore, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
 import { ArrowLeftRight, Bug, ChevronDown, FolderGit2, FolderOpen, GitBranch, GitCommitHorizontal, Menu, MoreHorizontal, PanelLeft, Pencil, Pin, PinOff, RotateCw, SquareTerminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -779,9 +779,9 @@ const HomeHeader = memo(function HomeHeader({
           <SquareTerminal className="h-4 w-4" />
         </Button>
         {mobileTerminalOpen ? (
-          <SheetContent side="right" className="!inset-0 flex h-[100dvh] !w-screen !max-w-none flex-col gap-0 !border-0 bg-black p-0 sm:!max-w-none lg:hidden" showCloseButton={false}>
+          <SheetContent side="right" className="!inset-0 flex h-[100dvh] !w-screen !max-w-none flex-col gap-0 !border-0 bg-black pt-0 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] sm:!max-w-none lg:hidden" showCloseButton={false}>
             <SheetTitle className="sr-only">{t("terminal.title")}</SheetTitle>
-            <div className="flex items-center justify-between border-b border-border/40 bg-background px-3 py-2">
+            <div className="flex items-center justify-between border-b border-border/40 bg-background px-3 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] pb-2">
               <span className="text-sm font-medium">{t("terminal.title")}</span>
               <Button variant="ghost" size="sm" className="h-7" onClick={() => setMobileTerminalOpen(false)}>
                 {t("terminal.close")}
@@ -818,14 +818,17 @@ const HomeHeader = memo(function HomeHeader({
           </Button>
         ) : null}
         {mobileWorkersOpen ? (
-          <SheetContent side="right" className="!inset-0 h-[100dvh] !w-screen !max-w-none gap-0 !border-0 p-0 sm:!max-w-none lg:hidden" showCloseButton={false}>
+          <SheetContent side="right" className="!inset-0 h-[100dvh] !w-screen !max-w-none gap-0 !border-0 bg-background pt-[env(safe-area-inset-top,0px)] pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] sm:!max-w-none lg:hidden" showCloseButton={false}>
             <SheetTitle className="sr-only">{t("projectFiles.workspace")}</SheetTitle>
-            <SideWindow
-              projectRoot={projectRoot}
-              runnerId={workspaceRunnerId}
-              onCloseWindow={onCloseFileWorkspace}
-              closeButtonVariant="back"
-            />
+            {/* Loading this must not suspend the whole app: revealing it again resets the tab just opened. */}
+            <Suspense fallback={null}>
+              <SideWindow
+                projectRoot={projectRoot}
+                runnerId={workspaceRunnerId}
+                onCloseWindow={onCloseFileWorkspace}
+                closeButtonVariant="back"
+              />
+            </Suspense>
           </SheetContent>
         ) : null}
       </Sheet>
