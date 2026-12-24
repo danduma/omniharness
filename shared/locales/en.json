@@ -574,6 +574,7 @@
   "conversation.sidebar.dragProject": "Drag {project}",
   "conversation.sidebar.empty.projects": "No projects added.",
   "conversation.sidebar.empty.active": "No active sessions.",
+  "conversation.sidebar.empty.search": "No matches for your search.",
   "conversation.sidebar.newSession": "New session",
   "conversation.sidebar.searchPlaceholder": "Search",
   "conversation.sidebar.newConversationInProject": "New conversation in {project}",

@@ -971,3 +971,9 @@ test("live event updates reuse sidebar project derivations while typing stays re
   expect(pageSource).toContain("buildActiveConversationGroups({");
   expect(pageSource).toContain("}, [groupedProjects, state.messages, state.workers, state.agents, state.queuedMessages, readMarkers, searchQuery, selectedRunId]);");
 });
+
+test("a sidebar search with no results says so instead of claiming nothing was added", () => {
+  const sidebarSource = readSource("src/components/home/ConversationSidebar.tsx");
+  expect(sidebarSource).toContain('t(searchQuery ? "conversation.sidebar.empty.search" : "conversation.sidebar.empty.projects")');
+  expect(sidebarSource).toContain('t(searchQuery ? "conversation.sidebar.empty.search" : "conversation.sidebar.empty.active")');
+});

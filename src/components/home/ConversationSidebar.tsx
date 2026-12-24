@@ -1658,7 +1658,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
               runRowActions={runRowActions}
               emptyState={hasPinnedItems
                 ? null
-                : <p className="pl-2 text-sm text-muted-foreground">{t("conversation.sidebar.empty.projects")}</p>}
+                : <p className="pl-2 text-sm text-muted-foreground">{t(searchQuery ? "conversation.sidebar.empty.search" : "conversation.sidebar.empty.projects")}</p>}
             />
           ) : (
             <ConversationProjectGroupList
@@ -1680,7 +1680,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
               onOpenProjectFiles={onOpenProjectFiles}
               handleRemoveProject={removeProject}
               runRowActions={runRowActions}
-              emptyState={<p className="pl-2 text-sm text-muted-foreground">{t("conversation.sidebar.empty.active")}</p>}
+              emptyState={<p className="pl-2 text-sm text-muted-foreground">{t(searchQuery ? "conversation.sidebar.empty.search" : "conversation.sidebar.empty.active")}</p>}
             />
           )}
           </div>
