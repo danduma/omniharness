@@ -22,6 +22,7 @@ import type { AgentPeerEvent } from "./agent-peer-events";
 import type { ClaudeSessionModelReason } from "@/lib/claude-session-model";
 import type { GoalAction, GoalMutationAction, GoalPublishedEventKind, GoalSnapshot } from "@/shared/goal-plan";
 import type { AgentCliFailure, AgentCliId, AgentSignInType } from "@/shared/agent-clis";
+import type { LiveVoiceEndReason, VoiceEngineId, VoiceFailure, VoiceModelId } from "@/shared/voice";
 import type { SubscriptionSignIn } from "@/server/accounts/stray-api-keys";
 import { randomBytes } from "node:crypto";
 import {
@@ -42,6 +43,7 @@ export type SurfacedErrorCode =
   | "worker.models.discovery_failed"
   | "agent.update_failed"
   | "agent.sign_in_failed"
+  | "voice.call_failed"
   | "agent_peer.delivery_failed"
   | "plan.review.leftover_state"
   | "plan.review.failed"
@@ -1205,7 +1207,26 @@ export type AgentUpdateEvent =
   | { kind: "agent.sign_in_cancelled"; workerType: AgentSignInType }
   | { kind: "agent.sign_in_failed"; workerType: AgentSignInType; failure: AgentCliFailure };
 
+/** Never carries what was said: these events reach every client and the event log. */
+export type VoiceEvent =
+  | { kind: "voice.engine_selected"; engine: VoiceEngineId }
+  | { kind: "voice.model_download_started"; model: VoiceModelId; bytes: number }
+  | { kind: "voice.model_download_completed"; model: VoiceModelId }
+  | { kind: "voice.model_download_cancelled"; model: VoiceModelId }
+  | { kind: "voice.model_download_failed"; model: VoiceModelId; failure: VoiceFailure; reason: string }
+  | { kind: "voice.model_removed"; model: VoiceModelId }
+  | { kind: "voice.sign_in_check_failed"; reason: string }
+  | { kind: "voice.transcribed"; engine: VoiceEngineId; audioMs: number; tookMs: number }
+  | { kind: "voice.transcription_failed"; engine: VoiceEngineId; failure: VoiceFailure; reason: string }
+  | { kind: "voice.call_started"; callId: string; runId: string }
+  | { kind: "voice.call_ended"; callId: string; runId: string; reason: LiveVoiceEndReason; detail?: string }
+  | { kind: "voice.call_interrupt_failed"; callId: string; runId: string; reason: string }
+  | { kind: "voice.request_sent"; callId: string; runId: string }
+  | { kind: "voice.request_failed"; callId: string; runId: string; reason: string }
+  | { kind: "voice.speech_failed"; callId: string; runId: string; reason: string };
+
 export type NamedEvent =
+  | VoiceEvent
   | { kind: "runtime.worker_type_refused"; workerId?: string; runId?: string; workerType: string; operation: "create" | "start" | "prewarm"; reason: "retired" }
   | { kind: "worker.credentials_bridged"; workerType: "opencode"; source: "opencode_v2"; count: number }
   | { kind: "worker.credentials_bridge_failed"; workerType: "opencode"; source: "opencode_v2" }
@@ -1321,6 +1342,21 @@ const DELTA_ONLY_EVENT_KINDS = new Set<string>([
   "agent.sign_in_completed",
   "agent.sign_in_cancelled",
   "agent.sign_in_failed",
+  "voice.engine_selected",
+  "voice.model_download_started",
+  "voice.model_download_completed",
+  "voice.model_download_cancelled",
+  "voice.model_download_failed",
+  "voice.model_removed",
+  "voice.sign_in_check_failed",
+  "voice.transcribed",
+  "voice.transcription_failed",
+  "voice.call_started",
+  "voice.call_ended",
+  "voice.call_interrupt_failed",
+  "voice.request_sent",
+  "voice.request_failed",
+  "voice.speech_failed",
   "local_port.shared",
   "local_port.share_closed",
   "local_port.share_failed",

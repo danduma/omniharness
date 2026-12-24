@@ -28,6 +28,9 @@ const paths = await packager({
   out: outputRoot,
   overwrite: true,
   asar: true,
+  extendInfo: {
+    NSMicrophoneUsageDescription: "OmniHarness uses the microphone for dictation and for talking with your agents.",
+  },
   extraResource: [path.join(repositoryRoot, "dist/interface-packaged")],
   ignore: [
     /^\/scripts$/,

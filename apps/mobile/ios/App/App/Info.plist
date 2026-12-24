@@ -24,6 +24,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>OmniHarness uses the microphone for dictation and for talking with your agents.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>OmniHarness connects to runner servers that you explicitly add on your local network.</string>
 	<key>NSAppTransportSecurity</key>

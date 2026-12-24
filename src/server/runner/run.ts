@@ -29,6 +29,7 @@ import { getClaudeAccountAuthService } from "@/server/accounts/claude-account-au
 import { configureAgentPeersEndpoint } from "@/server/agent-peers/mcp-config";
 import { readClaudeModelGatewaySettings } from "@/server/integrations/claude-model-gateway/settings";
 import { resolveRestartControlConfig } from "@/server/restart-control";
+import { stopVoiceService } from "@/server/voice/service";
 import { localPortShareManager } from "@/server/tailscale/local-port-share";
 
 export interface RunnerProcessHandle {
@@ -172,6 +173,7 @@ export async function startRunnerProcess(
       hooks: {
         async onStop() {
           claudeAccountAuthService.shutdown();
+          await stopVoiceService();
           localPortShareManager.closeAll();
           getTerminalManager().killAll();
           await getClaudeModelGatewayService().shutdown();

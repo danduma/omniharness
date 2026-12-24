@@ -1,4 +1,5 @@
 import type { AgentCliAction, AgentCliSnapshot } from "@/shared/agent-clis";
+import type { LiveVoiceEvent, LiveVoiceStart, VoiceAction, VoiceSnapshot } from "@/shared/voice";
 import type { ProjectDirectoryResponse, ProjectFileContentResponse } from "@/shared/home-types";
 
 export type RuntimeSurface = "web" | "electron" | "vscode" | "capacitor";
@@ -198,6 +199,16 @@ export interface RuntimeAPIs {
       path: string;
       mimeType?: string;
     }, options?: RuntimeCallOptions): Promise<Blob>;
+  };
+  voice: {
+    load(options?: RuntimeCallOptions): Promise<VoiceSnapshot>;
+    act(input: VoiceAction, options?: RuntimeCallOptions): Promise<VoiceSnapshot>;
+    /** Turns a 16 kHz mono WAV into text. Null only gets the engine ready. */
+    transcribe(audio: Blob | null, options?: RuntimeCallOptions): Promise<{ text: string }>;
+    startCall(input: LiveVoiceStart, options?: RuntimeCallOptions): Promise<{ callId: string; sdp: string }>;
+    /** Answers as soon as something happens after `after`, or empty after a while. */
+    callEvents(input: { callId: string; after: number }, options?: RuntimeCallOptions): Promise<{ events: LiveVoiceEvent[] }>;
+    endCall(input: { callId: string }, options?: RuntimeCallOptions): Promise<unknown>;
   };
   agentClis: {
     /** Versions, updates and sign-ins of the agent CLIs on the runner. */

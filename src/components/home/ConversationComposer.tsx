@@ -25,6 +25,7 @@ import { AcpPlanWidget } from "./AcpPlanWidget";
 import type { PlanSurfaceOwner } from "@/shared/acp-plan";
 import type { GoalSnapshot } from "@/shared/goal-plan";
 import { GoalPlanCard } from "./GoalPlanCard";
+import { ComposerVoiceButtons, ComposerVoiceStatus } from "@/components/voice/ComposerVoice";
 
 interface ConversationComposerProps {
   className: string;
@@ -68,6 +69,7 @@ interface ConversationComposerProps {
   isStopConversationPending: boolean;
   isConversationStoppable: boolean;
   composerBehavior: BusyComposerBehavior;
+  busyMessageAction: BusyMessageAction;
   queuedMessages: QueuedConversationMessageRecord[];
   cancellingQueuedMessageIds: Set<string>;
   interruptingQueuedMessageIds: Set<string>;
@@ -162,6 +164,7 @@ function ConversationComposerInner({
   isStopConversationPending,
   isConversationStoppable,
   composerBehavior,
+  busyMessageAction,
   queuedMessages,
   cancellingQueuedMessageIds,
   interruptingQueuedMessageIds,
@@ -566,6 +569,8 @@ function ConversationComposerInner({
           </div>
         ) : null}
 
+        <ComposerVoiceStatus runId={selectedRunId} />
+
         <div data-composer-controls="true" className="mt-0 flex min-w-0 items-end gap-1 pb-2 sm:gap-2">
           <input
             ref={fileInputRef}
@@ -640,6 +645,13 @@ function ConversationComposerInner({
               permissionMode={permissionModeControl}
             />
           </div>
+
+          <ComposerVoiceButtons
+            commandInputRef={commandInputRef}
+            runId={selectedRunId}
+            busyAction={busyMessageAction}
+            hasDraft={Boolean(trimmedCommand) || hasAttachments}
+          />
 
           {showSeparateStopButton && (
             <Button

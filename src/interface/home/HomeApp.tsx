@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,9 @@ import {
 import { cancelInactiveAutoResumeTimers, isPermanentAutoResumeFailure, shouldFireAutoResumeTimer } from "./auto-resume-selection";
 import { EventStreamStateManager } from "./EventStreamStateManager";
 import { agentCliManager } from "./AgentCliManager";
+import { VoiceSetupDialog } from "@/components/voice/VoiceSetupDialog";
+import { liveVoiceManager } from "@/interface/voice/LiveVoiceManager";
+import { voiceManager } from "@/interface/voice/VoiceManager";
 import { goalPlanManager } from "./GoalPlanManager";
 import { sentConversationMessagesManager } from "./SentConversationMessagesManager";
 import {
@@ -561,7 +564,14 @@ export function HomeApp({
     () => runnerConnection?.getSnapshot().bootstrap?.runner.capabilities?.includes("agent_cli_updates"),
     () => false,
   ));
+  const supportsVoice = Boolean(useSyncExternalStore(
+    useCallback((listener) => runnerConnection?.subscribe(listener) ?? (() => {}), [runnerConnection]),
+    () => runnerConnection?.getSnapshot().bootstrap?.runner.capabilities?.includes("voice_input"),
+    () => false,
+  ));
   const agentCliScope = runnerConnection?.getSnapshot().profileId ?? "local-runner";
+  voiceManager.configure({ scope: agentCliScope, supported: supportsVoice, api: runtimeApis.voice });
+  liveVoiceManager.configure({ scope: agentCliScope, api: runtimeApis.voice });
   agentCliManager.configure({
     scope: agentCliScope,
     api: runtimeApis.agentClis,
@@ -1691,14 +1701,17 @@ export function HomeApp({
             />
           )}
           <div className={`flex h-full min-w-0 flex-1 ${fileWorkspaceExpanded ? "" : `pl-2 transition-transform duration-150 ease-out motion-reduce:transition-none ${rightSidebarOpen ? "translate-x-0" : "translate-x-3"}`}`}>
-            <SideWindow
-              projectRoot={fileWorkspaceRoot}
-              runnerId={workspaceRunnerId}
-              visible={rightSidebarOpen && !isCompactLayout}
-              expanded={fileWorkspaceExpanded}
-              onToggleExpanded={() => sideWindowManager.setExpanded(!fileWorkspaceExpanded)}
-              onCloseWindow={closeFileWorkspace}
-            />
+            {/* Loading this must not suspend the whole app: revealing it again resets the tab just opened. */}
+            <Suspense fallback={null}>
+              <SideWindow
+                projectRoot={fileWorkspaceRoot}
+                runnerId={workspaceRunnerId}
+                visible={rightSidebarOpen && !isCompactLayout}
+                expanded={fileWorkspaceExpanded}
+                onToggleExpanded={() => sideWindowManager.setExpanded(!fileWorkspaceExpanded)}
+                onCloseWindow={closeFileWorkspace}
+              />
+            </Suspense>
           </div>
         </div>
       ) : null}
@@ -1717,6 +1730,8 @@ export function HomeApp({
           void claudeAccountAuthManager.beginLocalSignIn();
         }}
       />
+
+      <VoiceSetupDialog />
 
       <SettingsDialog
         open={showSettings}

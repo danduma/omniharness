@@ -1,0 +1,207 @@
+import { StateManager } from "@/lib/state-manager";
+import type { RuntimeAPIs } from "@/runtime-api/types";
+import { VOICE_MAX_RECORDING_SECONDS, type VoiceAction, type VoiceFailure, type VoiceSnapshot } from "@/shared/voice";
+import { MicrophoneError, startRecording, type MicrophoneFailure, type Recording } from "./recorder";
+
+const TICK_MS = 100;
+const BUSY_POLL_MS = 1_000;
+const IDLE_POLL_MS = 30_000;
+
+export type VoiceProblem = VoiceFailure | MicrophoneFailure | "nothing_heard" | "unreachable";
+
+export type VoiceState = {
+  /** Whether the server being viewed has voice at all. */
+  supported: boolean;
+  /** Null until loaded, and for servers without voice. */
+  snapshot: VoiceSnapshot | null;
+  settingsProblem: VoiceProblem | null;
+  /** The window that asks how to transcribe before the first recording. */
+  setupOpen: boolean;
+  phase: "idle" | "starting" | "recording" | "transcribing";
+  seconds: number;
+  level: number;
+  problem: VoiceProblem | null;
+  /** A recording that couldn't be transcribed is kept for another try. */
+  canRetry: boolean;
+};
+
+type Connection = { scope: string; supported: boolean; api: RuntimeAPIs["voice"] };
+
+const initialState = (supported = false): VoiceState => ({
+  supported,
+  snapshot: null, settingsProblem: null, setupOpen: false, phase: "idle", seconds: 0, level: 0, problem: null, canRetry: false,
+});
+
+/** Names what went wrong from the error a request or the microphone gave. */
+export function voiceProblem(error: unknown): VoiceProblem {
+  if (error instanceof MicrophoneError) return error.failure;
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code !== "string") return "unreachable";
+  const name = code.startsWith("voice.") ? code.slice("voice.".length) : "";
+  const known: VoiceProblem[] = ["network", "disk_full", "corrupt", "permission", "not_installed", "unsupported", "signed_out", "codex_missing", "limit"];
+  return known.find((problem) => problem === name) ?? "failed";
+}
+
+/** Speech to text: the server's engines, and the recording being made for the composer. */
+export class VoiceManager extends StateManager<VoiceState> {
+  private connection: Connection | null = null;
+  private recording: Recording | null = null;
+  private kept: Blob | null = null;
+  private onText: ((text: string) => void) | null = null;
+  private ticker: ReturnType<typeof setInterval> | null = null;
+  private poll: ReturnType<typeof setTimeout> | null = null;
+  private watchers = 0;
+  /** Counts up whenever earlier work stops mattering: another server, a cancelled recording. */
+  private attempt = 0;
+
+  constructor(private readonly record: () => Promise<Recording> = startRecording) {
+    super(initialState());
+  }
+
+  /** Safe to call while rendering: a new server's state replaces the old one without notifying. */
+  configure(connection: Connection) {
+    const changed = this.connection?.scope !== connection.scope || this.connection.supported !== connection.supported;
+    this.connection = connection;
+    if (!changed) return;
+    this.discard();
+    this.update(initialState(connection.supported), false);
+  }
+
+  /** Keeps the snapshot current while something shows it. */
+  watch(): () => void {
+    this.watchers += 1;
+    void this.refresh();
+    return () => {
+      this.watchers -= 1;
+      if (this.watchers === 0 && this.poll) clearTimeout(this.poll);
+    };
+  }
+
+  async refresh() {
+    if (!this.connection?.supported) return;
+    await this.exchange((api) => api.load());
+  }
+
+  act(action: VoiceAction) {
+    return this.exchange((api) => api.act(action));
+  }
+
+  setSetupOpen(setupOpen: boolean) {
+    this.setKey("setupOpen", setupOpen);
+  }
+
+  async start(onText: (text: string) => void) {
+    if (this.getSnapshot().phase !== "idle" || !this.connection) return;
+    const attempt = ++this.attempt;
+    const { api } = this.connection;
+    this.kept = null;
+    this.onText = onText;
+    this.patch({ phase: "starting", problem: null, canRetry: false, seconds: 0, level: 0 });
+    // Fetched every time: the engine may have been changed or deleted elsewhere.
+    await this.refresh();
+    if (attempt !== this.attempt) return;
+    const { snapshot, settingsProblem } = this.getSnapshot();
+    if (!snapshot?.ready) {
+      this.patch({ phase: "idle", problem: snapshot ? null : settingsProblem, setupOpen: Boolean(snapshot) });
+      return;
+    }
+    try {
+      const recording = await this.record();
+      if (attempt !== this.attempt) {
+        recording.cancel();
+        return;
+      }
+      this.recording = recording;
+    } catch (error) {
+      if (attempt === this.attempt) this.patch({ phase: "idle", problem: voiceProblem(error) });
+      return;
+    }
+    // Only a head start: the transcription itself reports what's wrong.
+    void api.transcribe(null).catch(() => {});
+    const startedAt = Date.now();
+    this.patch({ phase: "recording" });
+    this.ticker = setInterval(() => {
+      const seconds = Math.floor((Date.now() - startedAt) / 1000);
+      this.patch({ seconds, level: this.recording?.level() ?? 0 });
+      if (seconds >= VOICE_MAX_RECORDING_SECONDS) void this.finish();
+    }, TICK_MS);
+  }
+
+  async finish() {
+    const { recording, attempt } = this;
+    if (!recording || this.getSnapshot().phase !== "recording") return;
+    this.stopTicker();
+    this.recording = null;
+    this.patch({ phase: "transcribing", level: 0 });
+    try {
+      const audio = await recording.finish();
+      if (attempt !== this.attempt) return;
+      this.kept = audio;
+      await this.transcribe();
+    } catch (error) {
+      if (attempt === this.attempt) this.patch({ phase: "idle", problem: voiceProblem(error) });
+    }
+  }
+
+  async retry() {
+    if (!this.kept || this.getSnapshot().phase !== "idle") return;
+    this.patch({ phase: "transcribing", problem: null, canRetry: false });
+    await this.transcribe();
+  }
+
+  /** Throws the recording away, whether it is being made, transcribed or waiting for another try. */
+  cancel() {
+    this.discard();
+    this.patch({ phase: "idle", problem: null, canRetry: false, level: 0, seconds: 0 });
+  }
+
+  private async transcribe() {
+    const { attempt, connection, kept } = this;
+    if (!connection || !kept) return;
+    try {
+      const { text } = await connection.api.transcribe(kept);
+      if (attempt !== this.attempt) return;
+      this.kept = null;
+      this.patch({ phase: "idle", problem: text ? null : "nothing_heard" });
+      if (text) this.onText?.(text);
+    } catch (error) {
+      if (attempt === this.attempt) this.patch({ phase: "idle", problem: voiceProblem(error), canRetry: true });
+    }
+  }
+
+  private discard() {
+    this.attempt += 1;
+    this.stopTicker();
+    this.recording?.cancel();
+    this.recording = null;
+    this.kept = null;
+  }
+
+  private stopTicker() {
+    if (this.ticker) clearInterval(this.ticker);
+    this.ticker = null;
+  }
+
+  private async exchange(run: (api: Connection["api"]) => Promise<VoiceSnapshot>) {
+    const { connection } = this;
+    if (!connection) return;
+    try {
+      const snapshot = await run(connection.api);
+      if (this.connection?.scope === connection.scope) this.patch({ snapshot, settingsProblem: null });
+    } catch (error) {
+      if (this.connection?.scope === connection.scope) this.setKey("settingsProblem", voiceProblem(error));
+    } finally {
+      this.schedule();
+    }
+  }
+
+  private schedule() {
+    if (this.poll) clearTimeout(this.poll);
+    if (this.watchers === 0) return;
+    const { snapshot } = this.getSnapshot();
+    const busy = snapshot && (snapshot.chatgptSignedIn === null || snapshot.models.some((model) => model.downloadedBytes !== null));
+    this.poll = setTimeout(() => void this.refresh(), busy ? BUSY_POLL_MS : IDLE_POLL_MS);
+  }
+}
+
+export const voiceManager = new VoiceManager();

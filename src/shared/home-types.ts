@@ -391,7 +391,7 @@ export type ClaudeAccountAuthResponse = {
 };
 export type AccountRemovalResponse = { ok: true; accountId: string; profileDataPreserved: true };
 export type AccountPurgeResponse = { ok: true; accountId: string; profileDataPurged: true };
-export type SettingsTab = "general" | "presets" | "credentials" | "agents" | "runtime";
+export type SettingsTab = "general" | "presets" | "credentials" | "agents" | "voice" | "runtime";
 
 export type ConversationSidebarTab = "projects" | "recent";
 

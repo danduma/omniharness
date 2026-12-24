@@ -1,6 +1,6 @@
 import type React from "react";
 import { useCallback, useSyncExternalStore } from "react";
-import { Bot, Box, Bug, ChevronLeft, ChevronRight, KeyRound, Settings, Terminal, X } from "lucide-react";
+import { Bot, Box, Bug, ChevronLeft, ChevronRight, KeyRound, Mic, Settings, Terminal, X } from "lucide-react";
 import { OmniHarnessMark } from "@/components/OmniHarnessMark";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { homeUiStateManager } from "@/interface/home/HomeUiStateManager";
@@ -22,6 +22,8 @@ import { GeneralSettingsPanel } from "./GeneralSettingsPanel";
 import { PresetCommandsSettings } from "./PresetCommandsSettings";
 import { CredentialsSettingsPanel } from "./CredentialsSettingsPanel";
 import { AgentsSettingsPanel } from "./AgentsSettingsPanel";
+import { VoiceSettingsPanel } from "@/components/voice/VoiceSettingsPanel";
+import { voiceManager } from "@/interface/voice/VoiceManager";
 import { RuntimeSettingsPanel } from "./RuntimeSettingsPanel";
 import type { ClaudeAccountAuthManager } from "@/interface/home/ClaudeAccountAuthManager";
 
@@ -30,10 +32,11 @@ const SETTINGS_TABS: Array<{ value: SettingsTab; labelKey: string }> = [
   { value: "presets", labelKey: "settings.tabs.presets" },
   { value: "credentials", labelKey: "settings.tabs.credentials" },
   { value: "agents", labelKey: "settings.tabs.agents" },
+  { value: "voice", labelKey: "settings.tabs.voice" },
   { value: "runtime", labelKey: "settings.tabs.runtime" },
 ];
 
-const tabIcons = { general: Settings, presets: Terminal, credentials: KeyRound, agents: Bot, runtime: Box };
+const tabIcons = { general: Settings, presets: Terminal, credentials: KeyRound, agents: Bot, voice: Mic, runtime: Box };
 
 interface SettingsDialogProps {
   open: boolean;
@@ -100,6 +103,7 @@ export function SettingsDialog({
   const mobile = useIsMobile();
   const menuOpen = useManagerSelector(homeUiStateManager, (state) => state.settingsMenuOpen);
   const showMenu = mobile && menuOpen;
+  const voiceSupported = useManagerSelector(voiceManager, (state) => state.supported);
   const serverSettingsDirty = settingsDraft.dirtyKeys.size > 0;
   const localPreferencesDirty = appearancePreferences.dirtyKeys.size > 0 || subscriptionsDirty;
   const isDirty = serverSettingsDirty || localPreferencesDirty;
@@ -174,7 +178,7 @@ export function SettingsDialog({
                 <div className="mt-1 text-muted-foreground">{t("mainMenu.settings")}</div>
               </div>
             </div>
-            {SETTINGS_TABS.map((tab) => {
+            {SETTINGS_TABS.filter((tab) => tab.value !== "voice" || voiceSupported).map((tab) => {
               const Icon = tabIcons[tab.value];
               const selected = !mobile && tab.value === activeSettingsTab;
               return (
@@ -245,6 +249,9 @@ export function SettingsDialog({
                 settingsDirtyKeys={settingsDraft.dirtyKeys}
                 claudeAccountAuthManager={claudeAccountAuthManager}
               />
+            ) : null}
+            {activeSettingsTab === "voice" ? (
+              <VoiceSettingsPanel />
             ) : null}
             {activeSettingsTab === "runtime" ? (
               <RuntimeSettingsPanel

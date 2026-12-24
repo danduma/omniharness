@@ -11,6 +11,7 @@
     "DELETE /api/notifications",
     "DELETE /api/runs/:id",
     "DELETE /api/terminals/:id",
+    "DELETE /api/voice/calls/:id",
     "GET /api/accounts",
     "GET /api/accounts/:id/auth-operation",
     "GET /api/agent-clis",
@@ -46,6 +47,8 @@
     "GET /api/runtime/bootstrap",
     "GET /api/settings",
     "GET /api/terminals/:id/stream",
+    "GET /api/voice",
+    "GET /api/voice/calls/:id",
     "GET /api/workers/:workerId/entries",
     "OPTIONS /api/auth/browser-authorization/exchange",
     "OPTIONS /api/integrations/claude-model-gateway",
@@ -102,6 +105,9 @@
     "POST /api/terminals",
     "POST /api/terminals/:id/input",
     "POST /api/terminals/:id/resize",
+    "POST /api/voice",
+    "POST /api/voice/calls",
+    "POST /api/voice/transcriptions",
     "PUT /api/fs/files",
     "PUT /api/runs/:id/goal"
   ]

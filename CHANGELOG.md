@@ -7,6 +7,9 @@ here.
 
 ### Added
 
+- Added dictation for every agent, using Parakeet v3, SenseVoice or Whisper on the
+  runner, or ChatGPT through Codex. Settings > Voice manages the models.
+- Added live voice: talk with the agent of an open conversation through ChatGPT.
 - Added binary-first `codex-acp` installation for macOS/Linux on arm64 and x64,
   plus Windows x64.
 - Added a GitHub Actions workflow to build and publish prebuilt `codex-acp`

@@ -20,6 +20,7 @@ export const RUNNER_CAPABILITIES = [
   "site_preview",
   "subscription_usage",
   "unified_worker_stream",
+  "voice_input",
 ] as const;
 
 export type RunnerCapabilityId = typeof RUNNER_CAPABILITIES[number];
@@ -52,10 +53,11 @@ export const ROUTE_CONTRACT_DECLARATION = {
   // the site preview routes (create a token, serve a site folder under it).
   // Added read-only subscription usage for authenticated runner clients. Then by
   // the route that shares a localhost web server over Tailscale. Then by the
-  // agent CLI routes (versions, updates and sign-in).
-  fingerprint: "fnv1a32:9530498e",
+  // agent CLI routes (versions, updates and sign-in). Then by the voice routes
+  // (speech models, transcription and live calls).
+  fingerprint: "fnv1a32:270bbafb",
   classification: "additive-capability",
-  capability: "agent_cli_updates",
+  capability: "voice_input",
   apiRevision: 1,
 } as const;
 

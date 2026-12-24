@@ -1,4 +1,5 @@
 import type { AgentCliSnapshot } from "@/shared/agent-clis";
+import type { LiveVoiceEvent, VoiceSnapshot } from "@/shared/voice";
 import type { ProjectDirectoryResponse, ProjectFileContentResponse } from "@/shared/home-types";
 import { buildRuntimeQuery, type RuntimeDomainRequest } from "../request";
 import type { RuntimeEventStreamOpener } from "../stream";
@@ -349,6 +350,29 @@ export function createRuntimeDomains({
       },
       act(input, options) {
         return post("/api/agent-clis", input, options) as Promise<AgentCliSnapshot>;
+      },
+    },
+    voice: {
+      load(options) {
+        return get("/api/voice", options) as Promise<VoiceSnapshot>;
+      },
+      act(input, options) {
+        return post("/api/voice", input, options) as Promise<VoiceSnapshot>;
+      },
+      transcribe(audio, options) {
+        const form = new FormData();
+        if (audio) form.append("audio", audio, "recording.wav");
+        else form.append("prepare", "true");
+        return request("POST", "/api/voice/transcriptions", { body: form, signal: options?.signal }) as Promise<{ text: string }>;
+      },
+      startCall(input, options) {
+        return post("/api/voice/calls", input, options) as Promise<{ callId: string; sdp: string }>;
+      },
+      callEvents(input, options) {
+        return get(`/api/voice/calls/${encodeURIComponent(input.callId)}?after=${input.after}`, options) as Promise<{ events: LiveVoiceEvent[] }>;
+      },
+      endCall(input, options) {
+        return request("DELETE", `/api/voice/calls/${encodeURIComponent(input.callId)}`, { signal: options?.signal });
       },
     },
     localPorts: {

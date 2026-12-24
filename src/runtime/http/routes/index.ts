@@ -21,6 +21,7 @@ import {
 } from "./account-auth";
 import { handleAgentsRequest } from "./agents";
 import { handleAgentClisRequest } from "./agent-clis";
+import { handleVoiceCallRequest, handleVoiceCallsRequest, handleVoiceRequest, handleVoiceTranscriptionRequest } from "./voice";
 import { handleAgentsCatalogRequest } from "./agents-catalog";
 import { handleAgentAcpRequest, handleAgentDetailRequest, handleAgentElicitationRequest, handleAgentPermissionRequest } from "./agent-detail";
 import { handlePrewarmWorkerRequest } from "./prewarm-worker";
@@ -173,6 +174,12 @@ export function createOmniRuntimeHttpRegistry() {
     .route("GET", "/api/preview/:token/:path*", handleSitePreviewRequest, { auth: "public" })
     .route("GET", "/api/agent-clis", handleAgentClisRequest, { responseKind: "json" })
     .route("POST", "/api/agent-clis", handleAgentClisRequest, { responseKind: "json" })
+    .route("GET", "/api/voice", handleVoiceRequest, { responseKind: "json" })
+    .route("POST", "/api/voice", handleVoiceRequest, { responseKind: "json" })
+    .route("POST", "/api/voice/transcriptions", handleVoiceTranscriptionRequest, { responseKind: "json" })
+    .route("POST", "/api/voice/calls", handleVoiceCallsRequest, { responseKind: "json" })
+    .route("GET", "/api/voice/calls/:id", handleVoiceCallRequest, { responseKind: "json" })
+    .route("DELETE", "/api/voice/calls/:id", handleVoiceCallRequest, { responseKind: "json" })
     .route("POST", "/api/local-ports/share", handleShareLocalPortRequest, { responseKind: "json" })
     .route("POST", "/api/git", handleGitRequest)
     .route("GET", "/api/messages", handleMessagesRequest)

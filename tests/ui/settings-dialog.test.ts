@@ -28,10 +28,10 @@ const generalSettingsSource = [
 const presetCommandsSource = readSource("src/components/settings/PresetCommandsSettings.tsx");
 const workerLaunchControlsSource = readSource("src/components/composer/WorkerLaunchControls.tsx");
 
-test("settings dialog exposes General, Presets, Credentials, Agents, and Runtime tabs in order", () => {
+test("settings dialog exposes General, Presets, Credentials, Agents, Voice, and Runtime tabs in order", () => {
   expect(settingsSource).toContain('const SETTINGS_TABS: Array<{ value: SettingsTab; labelKey: string }> = [');
-  expect(settingsSource).toContain('export type SettingsTab = "general" | "presets" | "credentials" | "agents" | "runtime"');
-  const order = ["general", "presets", "agents", "runtime"].map((tab) => (
+  expect(settingsSource).toContain('export type SettingsTab = "general" | "presets" | "credentials" | "agents" | "voice" | "runtime"');
+  const order = ["general", "presets", "agents", "voice", "runtime"].map((tab) => (
     settingsSource.indexOf(`{ value: "${tab}", labelKey: "settings.tabs.${tab}" }`)
   ));
   for (const index of order) expect(index).toBeGreaterThanOrEqual(0);
