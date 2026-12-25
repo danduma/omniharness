@@ -34,7 +34,7 @@ const TOOLS = [
   },
   {
     name: "send_message",
-    description: "Send a message to another agent session in this project. It arrives in that session as a new turn: queued until its current turn ends if it is busy, and waking it if it is idle. Returns once the message is accepted, not when the peer answers. Any reply comes back to you later as a <peer-message>.",
+    description: "Send a message to another agent session in this project. If the session is idle, the message wakes it with a new turn. If it is busy, the message joins its current turn when possible and otherwise waits for that turn to end. Returns once the message is accepted, not when the peer answers. Any reply comes back to you later as a <peer-message>.",
     inputSchema: {
       type: "object",
       properties: {
@@ -116,7 +116,7 @@ async function callTool(name, args) {
       body: JSON.stringify({ to: args?.to, message: args?.message }),
     });
     const label = payload?.title ? `"${payload.title}" (${payload.to})` : payload?.to ?? String(args?.to);
-    return textResult(`Message accepted for ${label}. It will be delivered as that session's next turn; any reply will arrive as a <peer-message>.`);
+    return textResult(`Message accepted for ${label}. If that session is busy it may only see it when its current turn ends; any reply will arrive as a <peer-message>.`);
   }
   throw Object.assign(new Error(`Unknown tool: ${name}`), { rpcCode: -32602 });
 }

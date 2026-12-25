@@ -265,6 +265,8 @@ function ConversationComposerInner({
       <WaitingAgentMessages
         messages={queuedMessages}
         cancellingMessageIds={cancellingQueuedMessageIds}
+        interruptingMessageIds={interruptingQueuedMessageIds}
+        onSendNow={onInterruptQueuedMessage}
         onDismiss={onCancelQueuedMessage}
       />
       <QueuedMessageDrawer

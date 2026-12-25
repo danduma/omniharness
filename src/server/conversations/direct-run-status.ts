@@ -5,6 +5,7 @@ import { notifyEventStreamSubscribers } from "@/server/events/live-updates";
 import { emitNamedEvent } from "@/server/events/named-events";
 import { recordExecutionEvent } from "@/server/events/execution-event-store";
 import { runMilestoneAutoCommit } from "@/server/git/run-auto-commit";
+import { openHumanInputEntries } from "@/server/workers/open-human-input";
 
 const ACTIVE_QUOTA_INCIDENT_STATUSES = ["open", "recovering", "needs_user"] as const;
 
@@ -64,44 +65,8 @@ function firstNonEmptyText(values: ReadonlyArray<string | null | undefined>) {
   return values.find((value) => typeof value === "string" && value.trim().length > 0) ?? "";
 }
 
-function isOpenHumanInputEntry(entry: OutputEntryLike) {
-  if (entry.type !== "permission" && entry.type !== "elicitation") {
-    return false;
-  }
-  const status = (entry.status ?? "pending").trim().toLowerCase();
-  return !["answered", "approved", "cancelled", "canceled", "completed", "declined", "denied", "failed", "rejected", "skipped"].includes(status);
-}
-
-function entryRequestId(entry: OutputEntryLike) {
-  const raw = entry.raw;
-  if (typeof raw !== "object" || raw === null) {
-    return null;
-  }
-  const requestId = (raw as { requestId?: unknown }).requestId;
-  return typeof requestId === "number" && Number.isFinite(requestId) ? requestId : null;
-}
-
 function entriesHaveOpenHumanInput(entries: readonly OutputEntryLike[]) {
-  const pendingByRequestId = new Map<string, boolean>();
-
-  for (const entry of entries) {
-    if (entry.type !== "permission" && entry.type !== "elicitation") {
-      continue;
-    }
-
-    const open = isOpenHumanInputEntry(entry);
-    const requestId = entryRequestId(entry);
-    if (requestId === null) {
-      if (open) {
-        return true;
-      }
-      continue;
-    }
-
-    pendingByRequestId.set(`${entry.type}:${requestId}`, open);
-  }
-
-  return [...pendingByRequestId.values()].some(Boolean);
+  return openHumanInputEntries(entries, ["permission", "elicitation"]).length > 0;
 }
 
 export function directWorkerOutputHasPendingHumanInput(source: WorkerOutputSource) {

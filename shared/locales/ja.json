@@ -561,6 +561,8 @@
   "conversation.composer.interruptQueuedTitle": "Esc キーで現在のターンを止めて送信します",
   "queued.message.cancelAria": "Cancel queued message",
   "queued.message.peerWaiting": "{peer} からの待機中メッセージ",
+  "queued.message.peerSendNowAria": "{peer} からのメッセージを今すぐ送信",
+  "queued.message.peerSendNowTitle": "今すぐ送信します。エージェントがターン中にメッセージを受け取れない場合のみ、現在のターンを停止します。",
   "queued.message.peerDismissAria": "{peer} からのメッセージを破棄",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",

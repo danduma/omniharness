@@ -589,6 +589,8 @@
   "conversation.composer.interruptQueuedTitle": "Press Escape to stop the current turn and send",
   "queued.message.cancelAria": "Cancel queued message",
   "queued.message.peerWaiting": "Waiting message from {peer}",
+  "queued.message.peerSendNowAria": "Send message from {peer} now",
+  "queued.message.peerSendNowTitle": "Send now. Stops the current turn only if the agent can't take messages mid-turn.",
   "queued.message.peerDismissAria": "Dismiss message from {peer}",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",

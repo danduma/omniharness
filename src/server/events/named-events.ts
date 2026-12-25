@@ -918,7 +918,7 @@ export type ConversationEvent =
       runId: string;
       workerId: string;
       queuedMessageId: string;
-      reason: "pending_elicitation";
+      reason: "pending_elicitation" | "agent_unreachable";
     }
   | {
       kind: "queue.interrupt_requested";

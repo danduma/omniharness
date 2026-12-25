@@ -1,4 +1,4 @@
-import { ArrowDownLeft, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUp, LoaderCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { QueuedConversationMessageRecord } from "@/interface/home/types";
 import { parsePeerMessageEnvelope } from "@/lib/agent-communication";
@@ -8,10 +8,14 @@ import { t, useI18nSnapshot } from "@/lib/i18n";
 export function WaitingAgentMessages({
   messages,
   cancellingMessageIds,
+  interruptingMessageIds,
+  onSendNow,
   onDismiss,
 }: {
   messages: QueuedConversationMessageRecord[];
   cancellingMessageIds: Set<string>;
+  interruptingMessageIds: Set<string>;
+  onSendNow: (messageId: string) => void;
   onDismiss: (messageId: string) => void;
 }) {
   useI18nSnapshot();
@@ -26,6 +30,8 @@ export function WaitingAgentMessages({
         const peer = message.peerSender?.title
           ?? message.peerSender?.agent
           ?? t("conversation.agentCommunication.unknownAgent");
+        const isCancelling = cancellingMessageIds.has(message.id);
+        const isSending = interruptingMessageIds.has(message.id);
         const body = parsePeerMessageEnvelope(message.content)?.body ?? message.content;
         return (
           <div key={message.id} className="flex items-center gap-2 rounded-xl border border-border bg-muted px-3 py-1.5">
@@ -38,7 +44,19 @@ export function WaitingAgentMessages({
               type="button"
               variant="ghost"
               size="icon"
-              disabled={cancellingMessageIds.has(message.id)}
+              disabled={isCancelling || isSending}
+              onClick={() => onSendNow(message.id)}
+              className="h-6 w-6 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+              aria-label={t("queued.message.peerSendNowAria", { peer })}
+              title={t("queued.message.peerSendNowTitle")}
+            >
+              {isSending ? <LoaderCircle className="h-[14px] w-[14px] animate-spin" /> : <ArrowUp className="h-[17px] w-[17px]" />}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={isCancelling || isSending}
               onClick={() => onDismiss(message.id)}
               className="h-6 w-6 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
               aria-label={t("queued.message.peerDismissAria", { peer })}

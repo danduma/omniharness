@@ -561,6 +561,8 @@
   "conversation.composer.interruptQueuedTitle": "按 Esc 停止当前回合并发送",
   "queued.message.cancelAria": "Cancel queued message",
   "queued.message.peerWaiting": "来自 {peer} 的待处理消息",
+  "queued.message.peerSendNowAria": "立即发送来自 {peer} 的消息",
+  "queued.message.peerSendNowTitle": "立即发送。仅当代理无法在回合中接收消息时，才会停止当前回合。",
   "queued.message.peerDismissAria": "忽略来自 {peer} 的消息",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",

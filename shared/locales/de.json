@@ -561,6 +561,8 @@
   "conversation.composer.interruptQueuedTitle": "Escape drücken, um den aktuellen Zug zu stoppen und zu senden",
   "queued.message.cancelAria": "Cancel queued message",
   "queued.message.peerWaiting": "Wartende Nachricht von {peer}",
+  "queued.message.peerSendNowAria": "Nachricht von {peer} jetzt senden",
+  "queued.message.peerSendNowTitle": "Jetzt senden. Der aktuelle Zug wird nur gestoppt, wenn der Agent währenddessen keine Nachrichten annehmen kann.",
   "queued.message.peerDismissAria": "Nachricht von {peer} verwerfen",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",

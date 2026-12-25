@@ -16,6 +16,7 @@ import { appendUserInputOnDelivery } from "@/server/workers/stream-writer";
 import { appendAskResponseFallbackEntry } from "@/server/workers/response-fallback";
 import { readWorkerOutputEntries } from "@/server/workers/output-store";
 import { closeStaleHumanInputEntries } from "@/server/workers/human-input-entries";
+import { openHumanInputEntries } from "@/server/workers/open-human-input";
 import { persistWorkerSnapshot } from "@/server/workers/snapshots";
 import {
   isWorkerTurnGenerationCurrent,
@@ -285,18 +286,7 @@ function asRequestedSchema(value: unknown): ElicitationSchema | null {
   };
 }
 
-function isOpenElicitationEntry(entry: NonNullable<WorkerSnapshot["outputEntries"]>[number]) {
-  if (entry.type !== "elicitation") {
-    return false;
-  }
-  const status = (entry.status ?? "pending").trim().toLowerCase();
-  return !["answered", "approved", "cancelled", "canceled", "completed", "declined", "denied", "failed", "rejected", "skipped"].includes(status);
-}
-
 function pendingElicitationFromEntry(entry: NonNullable<WorkerSnapshot["outputEntries"]>[number]): PendingElicitation | null {
-  if (!isOpenElicitationEntry(entry)) {
-    return null;
-  }
   const raw = asRecord(entry.raw);
   const requestId = raw?.requestId;
   if (!raw || typeof requestId !== "number" || !Number.isFinite(requestId)) {
@@ -312,13 +302,12 @@ function pendingElicitationFromEntry(entry: NonNullable<WorkerSnapshot["outputEn
   };
 }
 
-function selectPendingWorkerElicitation(snapshot: WorkerSnapshot | null): PendingElicitation | null {
+export function selectPendingWorkerElicitation(snapshot: WorkerSnapshot | null): PendingElicitation | null {
   const pending = snapshot?.pendingElicitations?.[0] ?? null;
   if (pending) {
     return pending;
   }
-  const entries = snapshot?.outputEntries ?? [];
-  for (const entry of entries) {
+  for (const entry of openHumanInputEntries(snapshot?.outputEntries, ["elicitation"])) {
     const elicitation = pendingElicitationFromEntry(entry);
     if (elicitation) {
       return elicitation;

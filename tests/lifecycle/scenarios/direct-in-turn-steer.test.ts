@@ -48,6 +48,7 @@ import {
 import { createAgentRuntimeServer } from "@/server/agent-runtime/http";
 import { __getRingForTests, __resetNamedEventsForTests } from "@/server/events/named-events";
 import { readWorkerOutputEntries } from "@/server/workers/output-store";
+import { sendConversationMessage } from "@/server/conversations/send-message";
 import { syncConversationSessionsFromBridge } from "@/server/conversations/sync";
 import { createFakeSteeringAcp, type FakeSteeringAcp, type FakeSteeringAcpOptions } from "@/../tests/helpers/fake-steering-acp";
 import { startLifecycleHarness, type LifecycleServer } from "../harness/server";
@@ -303,6 +304,34 @@ describe("lifecycle — steering a running direct Claude turn", () => {
     expect(fake!.methods().map((entry) => entry.method)).not.toContain("session/cancel");
     const run = await db.select().from(runs).where(eq(runs.id, runId)).get();
     expect(run?.status, await diagnostics(runId)).toBe("done");
+    expect(namedEventKinds(runId).filter((event) => event.kind === "error.surfaced")).toEqual([]);
+  });
+
+  it("delivers another agent's message into the running turn on its own", async () => {
+    await startRuntime({ turnDurationMs: 6_000 });
+    await client.bootstrapSnapshot();
+    await client.subscribe({});
+
+    const runId = await createDirectConversation("Refactor the parser module.");
+    await waitForTurnRunning(runId);
+
+    const peerSender = { conversationId: "peer-run", agent: "claude", title: "Peer side" };
+    await sendConversationMessage({ runId, content: "The lexer moved.", busyAction: "queue", peerSender });
+    await waitUntil(
+      () => fake!.methods().some((entry) => entry.method === "_session/steering"),
+      4_000,
+      "the agent message to reach the running turn",
+    );
+    await waitForRunToSettle(runId);
+
+    const methods = fake!.methods().map((entry) => entry.method);
+    expect(methods, await diagnostics(runId)).not.toContain("session/cancel");
+    expect(methods.filter((method) => method === "session/prompt")).toHaveLength(1);
+    expect(methods.filter((method) => method === "_session/steering")).toHaveLength(1);
+    const queued = await db.select().from(queuedConversationMessages).where(eq(queuedConversationMessages.runId, runId));
+    expect(queued.map((row) => row.status), await diagnostics(runId)).toEqual(["delivered"]);
+    const stored = await db.select().from(messages).where(eq(messages.id, queued[0]!.id)).get();
+    expect(JSON.parse(stored?.peerSenderJson ?? "null")).toEqual(peerSender);
     expect(namedEventKinds(runId).filter((event) => event.kind === "error.surfaced")).toEqual([]);
   });
 

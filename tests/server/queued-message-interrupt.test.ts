@@ -40,6 +40,7 @@ import {
   interruptAndSendQueuedConversationMessageNow,
   interruptWithDraftMessage,
 } from "@/server/conversations/queued-message-interrupt";
+import { drainQueuedWorkerMessagesWithObservation } from "@/server/conversations/sync";
 import {
   __resetWorkerTurnChainsForTests,
   currentWorkerTurnSignal,
@@ -834,6 +835,122 @@ describe("queued conversation message interrupt", () => {
       expect(kinds).toContain("queue.interrupt_inject_fallback");
       expect(kinds).not.toContain("queue.interrupt_injected");
       expect(kinds).not.toContain("queue.interrupt_delivery_failed");
+    });
+
+    describe("another agent's message", () => {
+      const sender = { conversationId: "peer-run", agent: "claude", title: "Peer side" };
+      const agentSnapshot = (overrides: Record<string, unknown>) => ({
+        name: "worker", type: "claude", cwd: "/workspace/app", state: "working", outputEntries: [], pendingElicitations: [],
+        renderedOutput: null, lastText: "", currentText: "", stderrBuffer: [], stopReason: null, ...overrides,
+      });
+      const question = { id: "q", type: "elicitation", text: "Which one?", status: "pending", timestamp: "2026-12-24T00:00:00Z", raw: { requestId: 7 } };
+
+      async function setup() {
+        const runId = await createRun("direct");
+        const workerId = await createBusyWorker(runId);
+        const live = holdLiveTurn(workerId);
+        await delay(5);
+        const queued = await createQueuedConversationMessage({
+          runId, targetWorkerId: workerId, action: "queue", content: "From a peer", peerSender: sender,
+        });
+        const row = async () => (await db.select().from(queuedConversationMessages)
+          .where(eq(queuedConversationMessages.id, queued.id)).get())!;
+        // What a sync pass does while the worker is mid-turn.
+        type Snapshot = Parameters<typeof drainQueuedWorkerMessagesWithObservation>[0]["snapshot"];
+        const pass = async (workerStatus = "working", snapshot: unknown = null) => {
+          await drainQueuedWorkerMessagesWithObservation({
+            runId, workerId, workerStatus, source: "test", snapshot: snapshot as Snapshot,
+          });
+        };
+        const finish = async () => {
+          live.release();
+          await live.turn;
+          await waitForConversationBackgroundTasksForTests();
+        };
+        return { runId, workerId, live, queued, row, pass, finish };
+      }
+
+      it.each(["working", "idle"])("joins the running turn while the worker reports %s", async (workerStatus) => {
+        const { runId, workerId, live, queued, row, pass, finish } = await setup();
+        mockSteerAgentTurn.mockResolvedValue({ name: workerId, outcome: "injected" });
+
+        await pass(workerStatus);
+        await vi.waitFor(async () => expect((await row()).status).toBe("delivered"));
+
+        expect(mockSteerAgentTurn).toHaveBeenCalledTimes(1);
+        expect(mockSteerAgentTurn.mock.calls[0]?.[1]).toBe("From a peer");
+        expect(live.aborted()).toBe(false);
+        expect(mockCancelAgentTurn).not.toHaveBeenCalled();
+        const stored = await db.select().from(messages).where(eq(messages.id, queued.id)).get();
+        expect(JSON.parse(stored?.peerSenderJson ?? "null")).toEqual(sender);
+        await finish();
+        expect(mockAskAgent).not.toHaveBeenCalled();
+        expect(await listPendingQueuedConversationMessages(runId)).toEqual([]);
+      });
+
+      it.each([
+        { outcome: "promptRequired", reason: "unsupported" },
+        { outcome: "failed", reason: "timed out" },
+      ])("waits for the turn to end, without stopping it, when a steer is $reason", async (outcome) => {
+        const { workerId, live, row, pass, finish } = await setup();
+        mockSteerAgentTurn.mockResolvedValue({ name: workerId, ...outcome });
+
+        await pass();
+        await waitForConversationBackgroundTasksForTests();
+        await pass();
+        await waitForConversationBackgroundTasksForTests();
+
+        // Sync passes repeat several times a second; the agent is asked once.
+        expect(mockSteerAgentTurn).toHaveBeenCalledTimes(1);
+        expect((await row()).status).toBe("pending");
+        expect(live.aborted()).toBe(false);
+        expect(mockCancelAgentTurn).not.toHaveBeenCalled();
+
+        await finish();
+        await pass("idle");
+        await waitForConversationBackgroundTasksForTests();
+        expect(mockAskAgent).toHaveBeenCalledTimes(1);
+        expect((await row()).status).toBe("delivered");
+      });
+
+      it("stays out of the turn while the user has an open question", async () => {
+        const { runId, row, pass, finish } = await setup();
+        mockGetAgent.mockResolvedValue(agentSnapshot({ outputEntries: [question] }));
+
+        await pass();
+        await waitForConversationBackgroundTasksForTests();
+
+        expect(mockSteerAgentTurn).not.toHaveBeenCalled();
+        expect((await row()).status).toBe("pending");
+        expect(getNamedEventsSince(0, { runId }).events).toContainEqual(expect.objectContaining({
+          event: expect.objectContaining({ kind: "queue.peer_message_held", reason: "pending_elicitation" }),
+        }));
+        await finish();
+      });
+
+      it("is not held by a question the user already answered", async () => {
+        const { workerId, row, pass, finish } = await setup();
+        const answered = agentSnapshot({
+          outputEntries: [question, { ...question, id: "a", status: "answered", text: "Question answered" }],
+        });
+        mockGetAgent.mockResolvedValue(answered);
+        mockSteerAgentTurn.mockResolvedValue({ name: workerId, outcome: "injected" });
+
+        await pass("working", answered);
+        await vi.waitFor(async () => expect((await row()).status).toBe("delivered"));
+        await finish();
+      });
+
+      it("stops the turn when the user forces it and the agent cannot be steered", async () => {
+        const { runId, live, queued, row } = await setup();
+
+        await interruptAndSendQueuedConversationMessageNow({ runId, messageId: queued.id });
+        await waitForConversationBackgroundTasksForTests();
+
+        expect(live.aborted()).toBe(true);
+        expect(mockAskAgent).toHaveBeenCalledTimes(1);
+        expect((await row()).status).toBe("delivered");
+      });
     });
 
     it.each(["draft", "queued row"])("never lists a %s as queued while a slow agent takes the steer", async (origin) => {

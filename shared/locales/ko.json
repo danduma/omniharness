@@ -561,6 +561,8 @@
   "conversation.composer.interruptQueuedTitle": "Esc 키를 눌러 현재 턴을 멈추고 보냅니다",
   "queued.message.cancelAria": "Cancel queued message",
   "queued.message.peerWaiting": "{peer}의 대기 중인 메시지",
+  "queued.message.peerSendNowAria": "{peer}의 메시지 지금 보내기",
+  "queued.message.peerSendNowTitle": "지금 보냅니다. 에이전트가 턴 도중에 메시지를 받을 수 없는 경우에만 현재 턴을 멈춥니다.",
   "queued.message.peerDismissAria": "{peer}의 메시지 닫기",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",

@@ -561,6 +561,8 @@
   "conversation.composer.interruptQueuedTitle": "Pulsa Escape para detener el turno actual y enviar",
   "queued.message.cancelAria": "Cancel queued message",
   "queued.message.peerWaiting": "Mensaje en espera de {peer}",
+  "queued.message.peerSendNowAria": "Enviar ahora el mensaje de {peer}",
+  "queued.message.peerSendNowTitle": "Enviar ahora. Solo detiene el turno actual si el agente no puede recibir mensajes durante el turno.",
   "queued.message.peerDismissAria": "Descartar el mensaje de {peer}",
   "workers.sidebar.collapseAria": "Collapse workers sidebar",
   "workers.sidebar.activeTab": "Active ({count})",

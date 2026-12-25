@@ -31,10 +31,12 @@ test("another agent's message stays out of the user's queue and is shown under i
   expect(drawer).not.toContain("Is the phone free?");
 
   const waiting = renderToStaticMarkup(React.createElement(WaitingAgentMessages, {
-    messages, cancellingMessageIds: new Set<string>(), onDismiss: noop,
+    messages, cancellingMessageIds: new Set<string>(), interruptingMessageIds: new Set<string>(),
+    onSendNow: noop, onDismiss: noop,
   }));
   expect(waiting).toContain("Waiting message from Competitor map");
   expect(waiting).toContain("Is the phone free?");
+  expect(waiting).toContain("Send message from Competitor map now");
   expect(waiting).toContain("Dismiss message from Competitor map");
   expect(waiting).not.toContain("peer-message");
   expect(waiting).not.toContain("Also check the footer");

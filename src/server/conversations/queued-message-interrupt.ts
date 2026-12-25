@@ -24,6 +24,7 @@ import {
   isCancelledWorkerStatus,
   isEmptyQueuedWorkerOutputError,
   persistDeliveredWorkerResponse,
+  selectPendingWorkerElicitation,
   sendQueuedConversationMessageNowUnlocked,
 } from "./queued-messages";
 import { waitForConcurrentAgentStart } from "@/server/workers/runtime-agent-adoption";
@@ -38,6 +39,7 @@ import {
   isWorkerTurnGenerationCurrent,
   readWorkerTurnGeneration,
   runConversationMutation,
+  runDetachedFromConversationMutation,
   runWorkerTurn,
   trackConversationBackgroundTask,
 } from "./worker-turn-gate";
@@ -53,7 +55,7 @@ type RunRecord = typeof runs.$inferSelect;
 type WorkerRecord = typeof workers.$inferSelect;
 type QueuedRecord = typeof queuedConversationMessages.$inferSelect;
 
-export type InterruptSource = "escape" | "drawer" | "api";
+export type InterruptSource = "escape" | "drawer" | "api" | "peer";
 
 export interface InterruptResult {
   ok: true;
@@ -223,6 +225,8 @@ async function tryInjectSteer(args: {
   source: InterruptSource;
   requestedAt: number;
   onHandedOff: () => void;
+  /** Told why the running turn did not take the message, before `null` is returned. */
+  onNotInjected?: (reason: string) => void;
 }): Promise<InterruptResult | null> {
   const { run, worker, record, source, requestedAt } = args;
   const runId = run.id;
@@ -238,6 +242,7 @@ async function tryInjectSteer(args: {
 
   const antigravity = normalizeWorkerType(worker.type) === "antigravity";
   const fallback = async (reason: string) => {
+    args.onNotInjected?.(reason);
     emitNamedEvent({
       kind: "queue.interrupt_inject_fallback",
       runId,
@@ -251,7 +256,9 @@ async function tryInjectSteer(args: {
       workerId: worker.id,
       eventType: "queued_message_interrupt_inject_fallback",
       details: {
-        summary: `Could not steer ${worker.id}'s running turn; interrupting it instead.`,
+        summary: source === "peer"
+          ? `Could not steer ${worker.id}'s running turn; the agent message stays queued.`
+          : `Could not steer ${worker.id}'s running turn; interrupting it instead.`,
         queuedMessageId: record.id,
         reason,
         source,
@@ -284,7 +291,10 @@ async function tryInjectSteer(args: {
       kind: "queue.interrupt_delivery_failed", runId, workerId: worker.id, queuedMessageId: record.id,
       reason, deferred: !failed, totalInterruptLatencyMs: Date.now() - requestedAt, source,
     });
-    if (!failed) return null;
+    if (!failed) {
+      args.onNotInjected?.(reason);
+      return null;
+    }
     emitNamedEvent({ kind: "error.surfaced", code: "worker.steer.failed", runId, workerId: worker.id, surface: "toast", message: reason });
     notifyEventStreamSubscribers();
     throw refusal(502, reason);
@@ -1143,6 +1153,134 @@ async function handleInterruptDeliveryError(args: {
   }
 
   notifyEventStreamSubscribers();
+}
+
+const PEER_STEER_RETRY_MS = 5_000;
+const peerSteerWorkers = new Set<string>();
+/** When each message may next be offered to a running turn; `Infinity` waits for the turn to end. */
+const peerSteerRetryAt = new Map<string, number>();
+
+async function steerWaitingPeerMessagesUnlocked(runId: string, workerId: string) {
+  const run = await db.select().from(runs).where(eq(runs.id, runId)).get();
+  const worker = await db.select().from(workers).where(eq(workers.id, workerId)).get();
+  if (!run || !isDirectRunMode(run.mode) || worker?.runId !== runId || isCancelledWorkerStatus(worker.status)) {
+    return 0;
+  }
+  const records = (await db.select().from(queuedConversationMessages)
+    .where(and(
+      eq(queuedConversationMessages.runId, runId),
+      eq(queuedConversationMessages.targetWorkerId, workerId),
+      eq(queuedConversationMessages.status, "pending"),
+    ))
+    .orderBy(asc(queuedConversationMessages.createdAt), asc(queuedConversationMessages.id)))
+    .filter((record) => record.peerSenderJson && (peerSteerRetryAt.get(record.id) ?? 0) <= Date.now());
+
+  let steeredCount = 0;
+  for (const record of records) {
+    // The turn may have ended while this waited for the conversation mutex or
+    // the previous steer. The turn-end drain delivers what is left.
+    if (!hasLiveWorkerTurn(workerId)) break;
+
+    const snapshot = await Promise.resolve(getAgent(workerId, { retryIndefinitely: false })).catch(() => null);
+    if (!snapshot || selectPendingWorkerElicitation(snapshot)) {
+      peerSteerRetryAt.set(record.id, Date.now() + PEER_STEER_RETRY_MS);
+      emitNamedEvent({
+        kind: "queue.peer_message_held",
+        runId,
+        workerId,
+        queuedMessageId: record.id,
+        reason: snapshot ? "pending_elicitation" : "agent_unreachable",
+      });
+      break;
+    }
+
+    const claimed = await db.update(queuedConversationMessages).set({
+      status: "delivering",
+      updatedAt: new Date(),
+    }).where(and(
+      eq(queuedConversationMessages.id, record.id),
+      eq(queuedConversationMessages.status, "pending"),
+    )).returning({ id: queuedConversationMessages.id }).get();
+    if (!claimed) continue;
+
+    let handedOff = false;
+    let notInjectedReason = "steer_failed";
+    try {
+      const injected = await tryInjectSteer({
+        run,
+        worker,
+        record,
+        source: "peer",
+        requestedAt: Date.now(),
+        onHandedOff: () => { handedOff = true; },
+        onNotInjected: (reason) => { notInjectedReason = reason; },
+      });
+      if (injected) {
+        peerSteerRetryAt.delete(record.id);
+        steeredCount += 1;
+        continue;
+      }
+    } catch (error) {
+      notInjectedReason = errorMessage(error);
+      emitNamedEvent({
+        kind: "error.surfaced",
+        code: "queue.interrupt.delivery_failed",
+        message: `Agent message could not be steered into the running turn: ${notInjectedReason}`,
+        surface: "log",
+        runId,
+        workerId,
+        cause: null,
+      });
+    }
+
+    // Only a turn that was between prompts is worth another try. An adapter
+    // that cannot steer, or whose answer was lost, gets it when the turn ends.
+    const betweenPrompts = notInjectedReason === "no_prompt_in_flight" || notInjectedReason === "adapter_idle";
+    peerSteerRetryAt.set(record.id, betweenPrompts ? Date.now() + PEER_STEER_RETRY_MS : Infinity);
+    if (!handedOff) {
+      const released = await db.update(queuedConversationMessages).set({
+        status: "pending",
+        updatedAt: new Date(),
+      }).where(and(
+        eq(queuedConversationMessages.id, record.id),
+        eq(queuedConversationMessages.status, "delivering"),
+      )).returning({ id: queuedConversationMessages.id }).get();
+      if (released) {
+        emitNamedEvent({
+          kind: "queue.interrupt_released",
+          runId,
+          queuedMessageId: record.id,
+          status: "pending",
+          reason: notInjectedReason,
+          source: "peer",
+        });
+        notifyEventStreamSubscribers();
+      }
+    }
+    break;
+  }
+  return steeredCount;
+}
+
+/**
+ * Hand other agents' waiting messages to the worker's running turn.
+ *
+ * Unlike a user's steer this never falls back to cancelling the turn: one agent
+ * may add to another's work but not stop it. Whatever the turn does not take
+ * stays queued for the turn-end drain. Sync passes call this several times a
+ * second, so one attempt per worker runs at a time.
+ */
+export async function steerWaitingPeerMessages(args: { runId: string; workerId: string }): Promise<number> {
+  const { runId, workerId } = args;
+  if (peerSteerWorkers.has(workerId)) return 0;
+  peerSteerWorkers.add(workerId);
+  try {
+    return await runDetachedFromConversationMutation(() => (
+      runConversationMutation(runId, () => steerWaitingPeerMessagesUnlocked(runId, workerId))
+    ));
+  } finally {
+    peerSteerWorkers.delete(workerId);
+  }
 }
 
 // ---------------------------------------------------------------------------

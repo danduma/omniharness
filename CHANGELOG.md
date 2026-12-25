@@ -15,6 +15,7 @@ here.
 - Added a GitHub Actions workflow to build and publish prebuilt `codex-acp`
   release assets.
 - Added a Windows PowerShell installer for prebuilt `codex-acp.exe`.
+- Added a button to send a waiting agent message immediately.
 - Added explicit Codex ACP installer modes: `binary`, `cargo`, and `docker`.
 - Added Docker/Podman-backed `codex-acp` wrapper support as a fallback.
 
@@ -25,3 +26,5 @@ here.
 - Documented the supported ACP adapter inventory: Codex uses `codex-acp`,
   Claude uses the npm `claude-agent-acp` package, Gemini uses
   `gemini --experimental-acp`, and OpenCode uses `opencode acp`.
+- Messages from other agents now reach a busy agent during its current turn when
+  its CLI supports that, instead of always waiting for the turn to end.

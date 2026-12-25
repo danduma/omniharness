@@ -13,6 +13,7 @@ import { providerQuotaNoticeText } from "@/server/quota/reset-parser";
 import { handleWorkerQuotaExhaustion } from "@/server/quota/recovery";
 import { isTerminalRunStatus } from "@/server/runs/status";
 import { isLongWorkerCompletionText } from "@/server/workers/completion";
+import { openHumanInputEntries } from "@/server/workers/open-human-input";
 import {
   readWorkerOutputEntries,
   withWorkerOutputWriteFence,
@@ -33,6 +34,7 @@ import {
 } from "@/lib/provider-account-failures";
 import { markAccountLoginRequired } from "@/server/accounts/login-required";
 import { drainQueuedWorkerMessages } from "./queued-messages";
+import { steerWaitingPeerMessages } from "./queued-message-interrupt";
 import { hasLiveWorkerTurn, trackConversationBackgroundTask } from "./worker-turn-gate";
 import { runSyncPassWithStallGuard, type SyncPassProgress } from "./sync-pass-guard";
 import {
@@ -203,7 +205,7 @@ function isOpenWorkEntry(entry: NonNullable<AgentRecord["outputEntries"]>[number
 function hasPendingElicitationSignal(snapshot: ReturnType<typeof normalizeAgentRecord> | null) {
   return Boolean(
     (snapshot?.pendingElicitations?.length ?? 0) > 0
-    || snapshot?.outputEntries?.some((entry) => entry.type === "elicitation" && !isCompletedEntryStatus(entry.status)),
+    || openHumanInputEntries(snapshot?.outputEntries, ["elicitation"]).length > 0,
   );
 }
 
@@ -494,7 +496,20 @@ export async function drainQueuedWorkerMessagesWithObservation(args: {
         ? "worker_drainable"
         : "worker_not_drainable",
   });
+  // Another agent's message does not have to wait out the turn: it can go into
+  // the running one. An open question is the exception, because it holds the turn.
+  const steerPeerMessages = !hasPendingElicitation
+    && pendingCount > fromUserCount
+    && hasLiveWorkerTurn(args.workerId);
   if (!drainable) {
+    if (steerPeerMessages) {
+      trackConversationBackgroundTask(
+        steerWaitingPeerMessages({ runId: args.runId, workerId: args.workerId }),
+        { runId: args.runId },
+      ).catch((error) => {
+        console.error(`Steering agent messages failed for ${args.workerId}:`, error);
+      });
+    }
     return 0;
   }
 
@@ -508,7 +523,12 @@ export async function drainQueuedWorkerMessagesWithObservation(args: {
   // an in-flight delivery leaves `pendingCount` at 0, so overlapping passes
   // return above instead of double-delivering.
   const delivery = trackConversationBackgroundTask((async () => {
-    const deliveredCount = await drainQueuedWorkerMessages({
+    // The agent can look idle between steps of a live turn. A drain would then
+    // claim the row and sit behind that turn, so offer it to the turn first.
+    const steeredCount = steerPeerMessages
+      ? await steerWaitingPeerMessages({ runId: args.runId, workerId: args.workerId })
+      : 0;
+    const deliveredCount = steeredCount + await drainQueuedWorkerMessages({
       runId: args.runId,
       workerId: args.workerId,
       snapshot,

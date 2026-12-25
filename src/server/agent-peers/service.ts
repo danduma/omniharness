@@ -11,8 +11,9 @@ import { AGENT_PEER_MESSAGE_MAX_LENGTH, type AgentPeerSender } from "@/shared/ag
  * Peer messaging between concurrent agent sessions of one project.
  *
  * An agent addresses another session by its conversation id. A message becomes
- * a queued turn in the target conversation, so it waits out a busy worker,
- * wakes an idle one, and goes through the same recovery as a user's message.
+ * a queued turn in the target conversation, so it wakes an idle worker and goes
+ * through the same recovery as a user's message. A busy worker gets it inside
+ * its running turn when its adapter can steer, and at the end of it otherwise.
  */
 
 export class AgentPeerError extends Error {
