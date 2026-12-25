@@ -19,6 +19,7 @@ import { shouldOpenMobileSideWindow } from "./side-window-viewport";
 import type { MessageRecord, RunRecord, SidebarRun } from "./types";
 import { buildInlineError, parseProjectList, reorderExplicitProjectPaths, type ProjectDropPlacement } from "./utils";
 import { useRuntimeAPIs } from "@/runtime-api/provider";
+import { retryTransportFailures } from "@/runtime-api/request";
 
 type MutationsRef = {
   renameRun: { mutate: (vars: { runId: string; title: string }) => void; reset: () => void };
@@ -107,12 +108,24 @@ export function useConversationActions({
     // The draft holds the edit too, so a settings refresh already in flight
     // cannot put the old list back.
     settingsDraftManager.setField("PROJECTS", PROJECTS);
-    const ownsLatestEdit = () => settingsDraftManager.getSnapshot().draft.PROJECTS === PROJECTS;
-    runtimeApis.settings.save({ PROJECTS }).then(() => {
-      if (ownsLatestEdit()) settingsDraftManager.markFieldsSaved({ PROJECTS });
+    const latestEdit = () => settingsDraftManager.getSnapshot().fieldRevisions.PROJECTS;
+    const edit = latestEdit();
+    // Switching servers clears the revision. That is not a newer edit, so this
+    // save still goes through to the server it was made on.
+    const isSuperseded = () => latestEdit() !== undefined && latestEdit() !== edit;
+    // Each save carries the whole list, so repeating one is harmless.
+    retryTransportFailures(() => runtimeApis.settings.save({ PROJECTS }), () => !isSuperseded()).then(() => {
+      if (latestEdit() === edit) settingsDraftManager.markFieldsSaved({ PROJECTS });
     }, (error: unknown) => {
-      if (ownsLatestEdit()) settingsDraftManager.setField("PROJECTS", previous);
-      setApiKeys((current) => current.PROJECTS === PROJECTS ? { ...current, PROJECTS: previous } : current);
+      // The newer save has the full list and reports its own outcome.
+      if (isSuperseded()) return;
+      if (latestEdit() === edit) {
+        // `previous` may itself be an edit that never reached the server.
+        const { baseline, hydrated } = settingsDraftManager.getSnapshot();
+        const saved = hydrated ? baseline.PROJECTS ?? "[]" : previous;
+        settingsDraftManager.setField("PROJECTS", saved);
+        setApiKeys((current) => ({ ...current, PROJECTS: saved }));
+      }
       setRuntimeErrors((current) => mergeAppErrors(current, [
         buildInlineError(error, { source: "Settings", action: "Save project list" }),
       ]));

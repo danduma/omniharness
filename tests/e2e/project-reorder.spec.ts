@@ -146,7 +146,7 @@ test("a finger reorders projects with no hold, in a list that collapses around i
   await context.close();
 });
 
-test("a settings refresh already in flight does not undo a reorder, and Escape cancels one", async ({ page }) => {
+test("a reorder survives dropped connections and stale settings, and Escape cancels one", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await login(page);
@@ -171,6 +171,20 @@ test("a settings refresh already in flight does not undo a reorder, and Escape c
   await page.mouse.up();
   expect((await order()).slice(0, 2)).toEqual(["proj-0", "proj-1"]);
 
+  // A phone's connection drops now and then; the move must survive it.
+  let drops = 0;
+  await page.route("**/api/settings", async (route) => {
+    if (route.request().method() !== "POST" || drops === 2) return route.fallback();
+    drops += 1;
+    await route.abort("connectionreset");
+  });
+  await dragSecondAboveFirst();
+  await page.mouse.up();
+  await expect.poll(async () => (await savedProjects()).slice(0, 2)).toEqual(["proj-1", "proj-0"]);
+  expect(drops).toBe(2);
+  expect((await order()).slice(0, 2)).toEqual(["proj-1", "proj-0"]);
+  await expect(page.getByText("Failed to fetch")).toHaveCount(0);
+
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   let staleRead = () => {};
@@ -186,10 +200,10 @@ test("a settings refresh already in flight does not undo a reorder, and Escape c
   await readStale;
   await dragSecondAboveFirst();
   await page.mouse.up();
-  await expect.poll(async () => (await savedProjects()).slice(0, 2)).toEqual(["proj-1", "proj-0"]);
+  await expect.poll(async () => (await savedProjects()).slice(0, 2)).toEqual(["proj-0", "proj-1"]);
   const delivered = page.waitForResponse((response) => response.url().endsWith("/api/settings") && response.request().method() === "GET");
   release();
   await delivered;
   await page.waitForTimeout(500);
-  expect((await order()).slice(0, 2)).toEqual(["proj-1", "proj-0"]);
+  expect((await order()).slice(0, 2)).toEqual(["proj-0", "proj-1"]);
 });

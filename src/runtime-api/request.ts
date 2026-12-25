@@ -68,6 +68,30 @@ export function isRuntimeTransportFailure(error: unknown) {
   return typeof (error as { code?: unknown } | null | undefined)?.code !== "string";
 }
 
+const TRANSPORT_RETRY_DELAYS_MS = [500, 1_500, 4_000];
+
+/**
+ * Resend a request the server never answered, as happens when a phone wakes up
+ * or changes networks. The lost request may still have been carried out, so
+ * only use this where sending it twice is harmless. `isCurrent` stops a retry
+ * from landing after a newer request that replaced it.
+ */
+export async function retryTransportFailures<T>(
+  send: () => Promise<T>,
+  isCurrent: () => boolean = () => true,
+): Promise<T> {
+  for (const delay of TRANSPORT_RETRY_DELAYS_MS) {
+    try {
+      return await send();
+    } catch (error) {
+      if (!isRuntimeTransportFailure(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (!isCurrent()) throw error;
+    }
+  }
+  return send();
+}
+
 /**
  * Human-readable text for a rejection from the runtime API.
  *

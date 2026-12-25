@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { RuntimeApiProvider, createDefaultWebRuntimeAPIs } from "@/runtime-api/provider";
 import { useConversationActions, type UseConversationActionsParams } from "@/interface/home/useConversationActions";
 import { homeUiStateManager } from "@/interface/home/HomeUiStateManager";
+import { settingsDraftManager } from "@/interface/home/SettingsDraftManager";
 import { gitWorkspaceManager } from "@/interface/home/GitWorkspaceManager";
 
 function renderActions(apis = createDefaultWebRuntimeAPIs()) {
@@ -37,6 +38,7 @@ function renderActions(apis = createDefaultWebRuntimeAPIs()) {
 
 afterEach(() => {
   gitWorkspaceManager.setKey("activeDialog", null);
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -82,6 +84,7 @@ describe("conversation fork actions", () => {
 describe("project list actions", () => {
   function renderWithSave(save: () => Promise<unknown>) {
     const apis = createDefaultWebRuntimeAPIs();
+    settingsDraftManager.hydrate({ PROJECTS: '["/live"]' }, false, "replace");
     homeUiStateManager.patch({ apiKeys: { PROJECTS: '["/live"]', THEME: "dark" }, runtimeErrors: [] }, false);
     return renderActions({ ...apis, settings: { ...apis.settings, save } }).actions;
   }
@@ -95,10 +98,53 @@ describe("project list actions", () => {
     expect(save).toHaveBeenNthCalledWith(2, { PROJECTS: '["/live","/new","/second"]' });
   });
 
-  it("reports a failed save instead of showing a project the server never stored", async () => {
-    const actions = renderWithSave(async () => { throw new Error("offline"); });
+  const projects = () => homeUiStateManager.getSnapshot().apiKeys.PROJECTS;
+  const dropped = () => Promise.reject(new TypeError("Failed to fetch"));
+
+  it("resends a save the connection dropped, without undoing it or showing an error", async () => {
+    vi.useFakeTimers();
+    const save = vi.fn(async () => ({ ok: true })).mockImplementationOnce(dropped).mockImplementationOnce(dropped);
+    const actions = renderWithSave(save);
     actions.handleAddProject("/new");
+    await vi.advanceTimersByTimeAsync(400);
+    expect(projects()).toBe('["/live","/new"]');
+    await vi.runAllTimersAsync();
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(projects()).toBe('["/live","/new"]');
+    expect(settingsDraftManager.getSnapshot().baseline.PROJECTS).toBe('["/live","/new"]');
+    expect(homeUiStateManager.getSnapshot().runtimeErrors).toHaveLength(0);
+  });
+
+  it("never resends an older list after a newer one", async () => {
+    vi.useFakeTimers();
+    const save = vi.fn(async (_values: unknown) => ({ ok: true })).mockImplementationOnce(dropped);
+    const actions = renderWithSave(save as unknown as () => Promise<unknown>);
+    actions.handleAddProject("/new");
+    await vi.advanceTimersByTimeAsync(100);
+    actions.handleAddProject("/second");
+    await vi.runAllTimersAsync();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith({ PROJECTS: '["/live","/new","/second"]' });
+    expect(homeUiStateManager.getSnapshot().runtimeErrors).toHaveLength(0);
+  });
+
+  it("reports a failed save and returns to the list the server has", async () => {
+    vi.useFakeTimers();
+    const actions = renderWithSave(dropped);
+    actions.handleAddProject("/new");
+    await vi.advanceTimersByTimeAsync(100);
+    actions.handleAddProject("/second");
+    await vi.runAllTimersAsync();
+    expect(homeUiStateManager.getSnapshot().runtimeErrors).toHaveLength(1);
+    expect(projects()).toBe('["/live"]');
+    expect(settingsDraftManager.getSnapshot().dirtyKeys.size).toBe(0);
+  });
+
+  it("does not resend a save the server refused", async () => {
+    const save = vi.fn(() => Promise.reject({ code: "runtime.http_403", message: "No" }));
+    renderWithSave(save).handleAddProject("/new");
     await vi.waitFor(() => expect(homeUiStateManager.getSnapshot().runtimeErrors).toHaveLength(1));
-    expect(homeUiStateManager.getSnapshot().apiKeys.PROJECTS).toBe('["/live"]');
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(projects()).toBe('["/live"]');
   });
 });
