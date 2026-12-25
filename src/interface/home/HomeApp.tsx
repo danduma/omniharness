@@ -73,7 +73,7 @@ import { useAppErrors } from "./useAppErrors";
 import { useHomeLifecycle } from "./useHomeLifecycle";
 import { shallowEqualRecord, useManagerSelector, useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import { useRunRecoveryState } from "./useRunRecoveryState";
-import { useRunSelectionEffects } from "./useRunSelectionEffects";
+import { resolveRunComposerSelection, useRunSelectionEffects } from "./useRunSelectionEffects";
 import type { ConversationSidebarTab, EventStreamState, ExecutionEventRecord, RunRecord, SidebarGroup } from "./types";
 import type { HomeBootstrapPayload } from "@/shared/bootstrap";
 import { useHomeQueries } from "./useHomeQueries";
@@ -92,6 +92,7 @@ import { decodeClaudeGatewayModel } from "@/lib/claude-model-gateway";
 import { useRuntimeAPIs } from "@/runtime-api/provider";
 import { gitWorkspaceManager } from "./GitWorkspaceManager";
 import { handoffManager } from "./HandoffManager";
+import type { HandoffReason } from "@/shared/handoff";
 import { selectPromptSuggestion } from "./PromptSuggestionManager";
 import { normalizeWorkerType, SUPPORTED_WORKER_TYPES, type SupportedWorkerType } from "@/shared/worker-types";
 import { hasPendingCliSetup } from "@/components/settings/worker-availability-copy";
@@ -1519,6 +1520,23 @@ export function HomeApp({
     onOpenExternalSessions: openExternalSessions,
   };
 
+  const openHandoff = (reason: HandoffReason, forkedFromMessageId: string | null = null) => {
+    if (!selectedRunId) return;
+    const normalized = normalizeWorkerType(vm.primaryConversationAgent?.type ?? "") as SupportedWorkerType;
+    const sourceWorkerType = SUPPORTED_WORKER_TYPES.includes(normalized) ? normalized : null;
+    const saved = selectedRun && sourceWorkerType
+      ? resolveRunComposerSelection({ run: selectedRun, activeAllowedWorkerTypes: [sourceWorkerType] })
+      : null;
+    handoffManager.open({
+      runId: selectedRunId,
+      workerId: vm.primaryConversationAgent?.name ?? null,
+      sourceWorkerType,
+      sourceSelection: saved && { model: saved.model, effort: saved.effort, accountId: saved.accountId === "auto" ? "" : saved.accountId },
+      forkedFromMessageId,
+      reason,
+    });
+  };
+
   return (
     <div
       className="omni-app-text-scale flex h-dvh w-full overflow-hidden bg-background text-foreground lg:h-screen"
@@ -1581,11 +1599,7 @@ export function HomeApp({
           isAutoCommitChatPending={autoCommitChat.isPending}
           onForkSession={actions.handleForkSession}
           onForkSessionIntoWorktree={actions.handleForkSessionIntoWorktree}
-          onForkSessionToDifferentCli={() => {
-            if (!selectedRunId) return;
-            const normalized = normalizeWorkerType(vm.primaryConversationAgent?.type ?? "");
-            handoffManager.open({ runId: selectedRunId, workerId: vm.primaryConversationAgent?.name ?? null, sourceWorkerType: SUPPORTED_WORKER_TYPES.includes(normalized as SupportedWorkerType) ? normalized as SupportedWorkerType : null, forkedFromMessageId: null, reason: "manual_session" });
-          }}
+          onForkSessionToDifferentCli={() => { openHandoff("manual_session"); }}
           canForkSession={Boolean(selectedRunId && latestUserCheckpoint)}
           onReload={handleReload}
         />
@@ -1626,16 +1640,8 @@ export function HomeApp({
           handleStartEditingMessage={actions.handleStartEditingMessage}
           handleForkMessage={actions.handleForkMessage}
           handleForkMessageIntoWorktree={actions.handleForkMessageIntoWorktree}
-          handleForkMessageToDifferentCli={(message) => {
-            if (!selectedRunId) return;
-            const normalized = normalizeWorkerType(vm.primaryConversationAgent?.type ?? "");
-            handoffManager.open({ runId: selectedRunId, workerId: vm.primaryConversationAgent?.name ?? null, sourceWorkerType: SUPPORTED_WORKER_TYPES.includes(normalized as SupportedWorkerType) ? normalized as SupportedWorkerType : null, forkedFromMessageId: message.id, reason: "manual_message" });
-          }}
-          handleQuotaHandoffToDifferentCli={() => {
-            if (!selectedRunId) return;
-            const normalized = normalizeWorkerType(vm.primaryConversationAgent?.type ?? "");
-            handoffManager.open({ runId: selectedRunId, workerId: vm.primaryConversationAgent?.name ?? null, sourceWorkerType: SUPPORTED_WORKER_TYPES.includes(normalized as SupportedWorkerType) ? normalized as SupportedWorkerType : null, forkedFromMessageId: null, reason: "quota_exhausted" });
-          }}
+          handleForkMessageToDifferentCli={(message) => { openHandoff("manual_message", message.id); }}
+          handleQuotaHandoffToDifferentCli={() => { openHandoff("quota_exhausted"); }}
           handleConfirmForkMessageIntoWorktree={actions.handleConfirmForkMessageIntoWorktree}
           editingMessageId={editingMessageId}
           editingMessageValue={editingMessageValue}
@@ -1793,11 +1799,7 @@ export function HomeApp({
         onClose={() => setShowExternalSessionsPicker(false)}
         onResumed={(runId) => actions.handleSelectRun(runId)}
         canForkCurrent={Boolean(selectedRunId && (selectedRun?.mode === "direct" || selectedRun?.mode === "commit") && vm.primaryConversationAgent)}
-        onForkCurrent={() => {
-          if (!selectedRunId) return;
-          const normalized = normalizeWorkerType(vm.primaryConversationAgent?.type ?? "");
-          handoffManager.open({ runId: selectedRunId, workerId: vm.primaryConversationAgent?.name ?? null, sourceWorkerType: SUPPORTED_WORKER_TYPES.includes(normalized as SupportedWorkerType) ? normalized as SupportedWorkerType : null, forkedFromMessageId: null, reason: "manual_session" });
-        }}
+        onForkCurrent={() => { openHandoff("manual_session"); }}
       />
 
       <Dialog

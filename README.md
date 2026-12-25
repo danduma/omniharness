@@ -73,8 +73,8 @@ It uses the CLI logins and subscriptions you already have. No API keys needed.
   and resumes automatically at the reset time, even across restarts.
 - Several accounts per CLI, picked by priority, round robin, remaining quota, or
   subscription first with API keys as a fallback.
-- Fork a conversation into a different CLI with an inspectable handoff, or into
-  a fresh git worktree.
+- Fork a conversation into the same or a different CLI with an inspectable
+  handoff, or into a fresh git worktree.
 - Resume Claude Code sessions you started in a terminal.
 - Push notifications when an agent asks a question or needs permission.
 - Optional auto-commit of milestones.

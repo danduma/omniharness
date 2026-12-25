@@ -10,6 +10,8 @@ type HandoffDialogRequest = {
   runId: string;
   workerId: string | null;
   sourceWorkerType: SupportedWorkerType | null;
+  /** What the source conversation runs on; the starting point when forking into the same CLI. */
+  sourceSelection?: { model: string; effort: string; accountId: string } | null;
   forkedFromMessageId: string | null;
   reason: HandoffReason;
 };
@@ -42,8 +44,12 @@ export class HandoffManager extends StateManager<HandoffManagerState> {
   constructor() { super(INITIAL); }
   configure(api: RuntimeAPIs["handoffs"]) { this.api = api; }
   configureTargetModels(targetModels: Partial<WorkerModelCatalog> | undefined) { this.targetModels = targetModels; }
-  private getTargetDefaults(targetWorkerType: SupportedWorkerType) {
+  private getTargetDefaults(targetWorkerType: SupportedWorkerType, request: HandoffDialogRequest | null) {
     const options = getWorkerModelOptions(this.targetModels, targetWorkerType);
+    const source = request?.sourceWorkerType === targetWorkerType ? request.sourceSelection : null;
+    if (source?.model) {
+      return { model: source.model, effort: effortForModel(options, source.model, source.effort), accountId: source.accountId };
+    }
     const model = resolveDefaultWorkerModel(options, targetWorkerType);
     return {
       model,
@@ -56,7 +62,7 @@ export class HandoffManager extends StateManager<HandoffManagerState> {
     this.editRevisions = { targetWorkerType: 0, model: 0, effort: 0, accountId: 0, editObjective: 0, editRemaining: 0 };
     const openedAtRevisions = { ...this.editRevisions };
     const targetWorkerType = request.sourceWorkerType === "claude" ? "codex" : "claude";
-    this.update({ ...INITIAL, request, targetWorkerType, ...this.getTargetDefaults(targetWorkerType) });
+    this.update({ ...INITIAL, request, targetWorkerType, ...this.getTargetDefaults(targetWorkerType, request) });
     void this.api?.getActive({ runId: request.runId }).then((response) => {
       if (generation !== this.requestGeneration) return;
       const current = this.getSnapshot();
@@ -83,7 +89,7 @@ export class HandoffManager extends StateManager<HandoffManagerState> {
     this.editRevisions.model += 1;
     this.editRevisions.effort += 1;
     this.editRevisions.accountId += 1;
-    this.patch({ targetWorkerType: value, ...this.getTargetDefaults(value), handoff: null, error: null });
+    this.patch({ targetWorkerType: value, ...this.getTargetDefaults(value, this.getSnapshot().request), handoff: null, error: null });
   }
   setModel(value: string) {
     this.editRevisions.model += 1;

@@ -27,6 +27,22 @@ describe("HandoffManager", () => {
     });
   });
 
+  it("starts a fork into the same CLI from the source conversation's own model, effort and account", () => {
+    const manager = new HandoffManager();
+    manager.configureTargetModels({
+      codex: [{ value: "codex-model", label: "Codex model" }],
+      claude: [{ value: "claude-default", label: "Default" }, { value: "claude-current", label: "Current" }],
+    });
+    manager.open({
+      runId: "source", workerId: "worker", sourceWorkerType: "claude", forkedFromMessageId: null, reason: "manual_session",
+      sourceSelection: { model: "claude-current", effort: "Low", accountId: "account-1" },
+    });
+    expect(manager.getSnapshot()).toMatchObject({ targetWorkerType: "codex", model: "codex-model", effort: "High", accountId: "" });
+
+    manager.setTargetWorkerType("claude");
+    expect(manager.getSnapshot()).toMatchObject({ targetWorkerType: "claude", model: "claude-current", effort: "Low", accountId: "account-1" });
+  });
+
   it("keeps preparation and launch in one durable manager state", async () => {
     const prepared = {
       id: "handoff-1", sourceRunId: "source", sourceWorkerId: "worker", targetRunId: null,

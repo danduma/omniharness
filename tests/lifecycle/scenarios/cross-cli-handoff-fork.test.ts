@@ -114,4 +114,31 @@ describe("lifecycle — cross-CLI handoff fork", () => {
     expect(targetSeed).not.toContain('"contentHash"');
     await client.waitFor("handoff.completed", { predicate: (frame) => (frame.payload as { targetRunId?: string } | null)?.targetRunId === launched.handoff.targetRunId, timeoutMs: 10_000 });
   });
+
+  it("forks into the same CLI with a new effort, but not when that CLI ran out of quota", async () => {
+    await client.bootstrapSnapshot();
+    const json = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const created = await (await client.fetch("/api/conversations", json({ mode: "direct", command: "Implement the feature", preferredWorkerType: "claude", preferredWorkerEffort: "low", projectPath: process.cwd() }))).json() as { runId: string };
+    const sourceWorker = await db.select().from(workers).where(eq(workers.runId, created.runId)).get();
+    const prepare = (reason: string) => client.fetch(`/api/runs/${created.runId}/handoffs`, json({
+      sourceWorkerId: sourceWorker!.id, forkedFromMessageId: null, reason, target: { workerType: "claude", model: null, effort: "high", accountId: null },
+    }));
+
+    const refused = await prepare("quota_exhausted");
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: { code: "handoff_invalid_state" } });
+
+    const preparedResponse = await prepare("manual_session");
+    const prepared = await preparedResponse.json() as { handoff: { id: string; revision: number } };
+    expect(preparedResponse.status, JSON.stringify(prepared)).toBe(201);
+    const launchResponse = await client.fetch(`/api/handoffs/${prepared.handoff.id}/launch?runId=${created.runId}`, json({ expectedRevision: prepared.handoff.revision, operationId: "same-cli-launch" }));
+    const launched = await launchResponse.json() as { handoff: { targetRunId: string; status: string } };
+    expect(launchResponse.status, JSON.stringify(launched)).toBe(200);
+    expect(launched.handoff.status).toBe("completed");
+    expect(launched.handoff.targetRunId).not.toBe(created.runId);
+    const target = await db.select().from(runs).where(eq(runs.id, launched.handoff.targetRunId)).get();
+    const targetWorker = await db.select().from(workers).where(eq(workers.runId, launched.handoff.targetRunId)).get();
+    expect(target).toMatchObject({ parentRunId: created.runId, preferredWorkerType: "claude", preferredWorkerEffort: "high" });
+    expect(targetWorker?.type).toBe("claude");
+  });
 });

@@ -25,7 +25,8 @@ export function CrossCliHandoffDialog({ onCompleted, workerModels, accounts, the
   const state = useManagerSnapshot(handoffManager);
   const editorTab = state.editorTab;
   const packet = state.handoff?.packet;
-  const sourceType = state.request?.sourceWorkerType;
+  // Leaving a CLI that ran out of quota is the one case where staying on it makes no sense.
+  const excludedType = state.request?.reason === "quota_exhausted" ? state.request.sourceWorkerType : null;
   const busy = state.preparing || state.launching || state.revising;
   const controlsDisabled = busy || Boolean(packet);
   const modelOptions = getWorkerModelOptions(workerModels, state.targetWorkerType);
@@ -45,7 +46,7 @@ export function CrossCliHandoffDialog({ onCompleted, workerModels, accounts, the
           <DialogTitle>{t("handoff.dialog.title")}</DialogTitle>
           <DialogDescription>{t("handoff.dialog.description")}</DialogDescription>
         </DialogHeader>
-        <div className="grid min-h-0 gap-4 overflow-y-auto py-2">
+        <div className="-mx-1 grid min-h-0 gap-4 overflow-y-auto px-1 py-2">
           <div data-handoff-target-controls="true" className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>{t("handoff.dialog.targetCli")}</Label>
@@ -53,7 +54,7 @@ export function CrossCliHandoffDialog({ onCompleted, workerModels, accounts, the
                 value={state.targetWorkerType}
                 onChange={(value) => handoffManager.setTargetWorkerType(value as SupportedWorkerType)}
                 disabled={controlsDisabled}
-                options={DEFAULT_WORKER_TYPES.filter((type) => type !== sourceType).map((type) => ({ value: type, label: WORKER_TYPE_LABELS[type] }))}
+                options={DEFAULT_WORKER_TYPES.filter((type) => type !== excludedType).map((type) => ({ value: type, label: WORKER_TYPE_LABELS[type] }))}
                 ariaLabel={t("handoff.dialog.targetCli")}
                 themeMode={themeMode}
                 fullWidth

@@ -252,7 +252,8 @@ const unlockedHandoffCoordinator = createHandoffCoordinator({
   async validateTarget(source, target, context) {
     if (!source.worker) throw new HandoffCoordinatorError("handoff_invalid_state", "The source conversation has no CLI worker to hand off.");
     if (source.run.mode !== "direct" && source.run.mode !== "commit") throw new HandoffCoordinatorError("handoff_invalid_state", "Cross-CLI handoff is only available for direct and commit conversations.");
-    if (normalizeWorkerType(source.worker.type) === target.workerType) throw new HandoffCoordinatorError("handoff_invalid_state", "Choose a different CLI for this handoff.");
+    // A person may fork into the same CLI. Quota failover may not: that CLI is the one that ran out.
+    if (context.reason === "quota_exhausted" && normalizeWorkerType(source.worker.type) === target.workerType) throw new HandoffCoordinatorError("handoff_invalid_state", "Choose a different CLI for this handoff.");
     await validateTargetLaunchOptions(target);
     const available = isSpawnableWorkerType(target.workerType);
     if (!available.ok) throw new HandoffCoordinatorError("handoff_target_unavailable", available.reason ?? "The target CLI is unavailable.");
