@@ -10,6 +10,8 @@ here.
 - Added dictation for every agent, using Parakeet v3, SenseVoice or Whisper on the
   runner, or ChatGPT through Codex. Settings > Voice manages the models.
 - Added live voice: talk with the agent of an open conversation through ChatGPT.
+- The message box now shows the next message Claude Code suggests. Press Tab to fill it
+  in. Settings > Agents turns it off.
 - Added binary-first `codex-acp` installation for macOS/Linux on arm64 and x64,
   plus Windows x64.
 - Added a GitHub Actions workflow to build and publish prebuilt `codex-acp`
@@ -26,5 +28,11 @@ here.
 - Documented the supported ACP adapter inventory: Codex uses `codex-acp`,
   Claude uses the npm `claude-agent-acp` package, Gemini uses
   `gemini --experimental-acp`, and OpenCode uses `opencode acp`.
+- Localhost links open directly when you are on the computer that serves them, even
+  if you opened OmniHarness through its Tailscale or Cloudflare address.
+- A machine where a CLI is signed out no longer adds its own usage icon. Usage comes
+  from a machine that is signed in, and the details list the ones that are not.
+- Claude usage no longer depends on Claude's terminal UI, which failed on machines
+  where its first-run setup was unfinished.
 - Messages from other agents now reach a busy agent during its current turn when
   its CLI supports that, instead of always waiting for the turn to end.

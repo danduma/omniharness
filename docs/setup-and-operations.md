@@ -99,7 +99,11 @@ problem, follow the exact Tailscale error and retry. The setup command leaves
 ### Opening localhost links from another device
 
 When an agent links to `http://localhost:5173`, clicking the link on your phone
-opens it through Tailscale on the computer running the conversation. No setup
+opens it through Tailscale on the computer running the conversation. On that
+computer itself the link opens directly, even if you opened OmniHarness through
+its Tailscale or Cloudflare address. The browser may ask once for permission to
+reach your local network, which is how OmniHarness recognises the computer. If
+you decline, the link opens through Tailscale. No setup
 command is needed: that computer and the phone only have to be connected to the
 same tailnet, with HTTPS certificates enabled in the Tailscale admin console.
 This also works when OmniHarness itself is reached another way, such as through
@@ -327,6 +331,19 @@ normal installation:
 ```bash
 scripts/install-agent-acp.sh --codex-acp=cargo
 ```
+
+### Suggested Next Message
+
+After a reply, Claude Code can suggest what you might say next. OmniHarness shows
+it in the empty message box. Press Tab, or tap "Use" on a phone, to fill it in;
+nothing is sent until you send it. Escape dismisses it, and typing replaces it.
+
+Claude Code writes the suggestion with one small extra request after each turn. It
+skips this in plan mode and when you are close to your usage limit. Codex, OpenCode
+and Antigravity do not send suggestions yet.
+
+To turn this off, use "Suggest the next message" in Settings > Agents. Turning it
+on applies to agents started afterwards.
 
 ### Docker-backed Codex ACP
 
