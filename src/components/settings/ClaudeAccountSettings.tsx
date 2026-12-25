@@ -234,7 +234,7 @@ export function ClaudeAccountSettings({
               </DialogFooter>
             </form>
           ) : (
-            <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
+            <div className="-m-1 min-h-0 space-y-3 overflow-y-auto p-1">
               <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2">
                 <div>
                   <p className="text-xs font-medium text-foreground">{phaseLabel(state.phase)}</p>

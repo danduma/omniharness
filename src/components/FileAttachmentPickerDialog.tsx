@@ -94,7 +94,7 @@ export function FileAttachmentPickerDialog({
           </div>
         </DialogHeader>
 
-        <ScrollArea className="min-h-0 flex-1 p-2">
+        <ScrollArea className="min-h-0 flex-1" viewportClassName="p-2">
           {error ? (
             <div className="mb-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm">
               <div className="font-semibold text-destructive">Load attachable files</div>

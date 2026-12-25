@@ -150,7 +150,7 @@ test("desktop conversation rail constrains overflowing run content", () => {
   expect(pageSource).toContain('transition-[width,opacity] duration-150 ease-out');
   expect(pageSource).toContain('relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#f1f1f0] dark:bg-muted/30');
   expect(pageSource).toContain('space-y-1 px-3 pb-3 pt-2 lg:px-3 lg:pb-3 lg:pt-2');
-  expect(pageSource).toContain('space-y-3 pb-4 pt-0.5');
+  expect(pageSource).toContain('space-y-3 pb-4 pt-1');
   expect(pageSource).not.toContain('space-y-4 py-4');
   expect(pageSource).toContain('className="flex min-w-0 flex-1 items-center gap-2"');
   expect(pageSource).toContain('h-9 min-w-0 flex-1 justify-start px-2 text-sm text-[#333333]');

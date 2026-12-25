@@ -69,7 +69,7 @@ export function ProjectFileBrowser({ root, runnerId, selectedPath, location, onL
                   variant="ghost"
                   title={index === 0 ? root : name}
                   aria-current={index === parts.length ? "page" : undefined}
-                  className={cn("h-8 max-w-44 px-2", index < parts.length && "text-muted-foreground")}
+                  className={cn("h-8 max-w-44 px-2 focus-visible:ring-inset", index < parts.length && "text-muted-foreground")}
                   onClick={() => navigate(parts.slice(0, index).join("/"))}
                 >
                   <span className="truncate">{name}</span>

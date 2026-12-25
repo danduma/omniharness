@@ -725,7 +725,7 @@ function ConversationProjectGroupList({
                 {hiddenSessionCount > 0 ? (
                   <button
                     type="button"
-                    className="ml-7 mt-1 inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="ml-7 mt-1 inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     aria-label={t("conversation.sidebar.showMoreSessions", {
                       count: nextSessionBatchCount,
                       project: group.name,
@@ -1398,7 +1398,7 @@ const ConversationSidebar = memo(function ConversationSidebar({
           className="h-full px-3"
           viewportClassName="touch-pan-y touch-pinch-zoom lg:touch-auto"
         >
-          <div className="space-y-3 pb-4 pt-0.5">
+          <div className="space-y-3 pb-4 pt-1">
           <div className="ml-2 mr-1 flex items-center justify-between">
             <div className="flex items-center gap-1">
               <button

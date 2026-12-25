@@ -141,7 +141,7 @@ export function FolderPickerDialog({
           </div>
         </DialogHeader>
         
-        <ScrollArea className="min-h-0 flex-1 p-2">
+        <ScrollArea className="min-h-0 flex-1" viewportClassName="p-2">
           {isCreatingDirectory ? (
             <form onSubmit={handleCreateDirectory} className="mb-2 space-y-2 border-b px-2 pb-3 pt-1">
               <Label htmlFor="folder-picker-new-folder-name" className="text-xs">

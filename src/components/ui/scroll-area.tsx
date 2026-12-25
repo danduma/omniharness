@@ -21,7 +21,7 @@ function ScrollArea({
       <div
         data-slot="scroll-area-viewport"
         className={cn(
-          "size-full overflow-auto rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 [scrollbar-width:thin]",
+          "size-full overflow-auto rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset focus-visible:outline-1 focus-visible:-outline-offset-1 [scrollbar-width:thin]",
           viewportClassName,
         )}
         tabIndex={props.tabIndex ?? 0}
