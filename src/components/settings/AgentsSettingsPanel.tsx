@@ -20,6 +20,7 @@ import { useRuntimeAPIs } from "@/runtime-api/provider";
 import type { ClaudeAccountAuthManager } from "@/interface/home/ClaudeAccountAuthManager";
 import { SubscriptionSettings } from "@/components/home/SubscriptionStrip";
 import { ClaudeAccountSettings } from "./ClaudeAccountSettings";
+import { PROMPT_SUGGESTIONS_SETTING } from "@/shared/prompt-suggestion";
 import { AgentUpdatesSettings } from "@/components/agent-clis/AgentUpdatesSettings";
 import { AgentSetupButton, useAgentSetup } from "@/components/agent-clis/AgentSetupAction";
 import { sortModelOptions } from "@/shared/model-order";
@@ -419,6 +420,19 @@ export function AgentsSettingsPanel({
         })} />
       ) : null}
       <AgentUpdatesSettings settings={settings} setSetting={setSetting} switchClassName={switchStyle} />
+      <div className="flex items-center gap-4 border-b py-4">
+        <Switch
+          id={PROMPT_SUGGESTIONS_SETTING}
+          aria-describedby="prompt-suggestions-help"
+          className={switchStyle}
+          checked={parseBooleanSetting(settings[PROMPT_SUGGESTIONS_SETTING], true)}
+          onCheckedChange={(checked) => setSetting(PROMPT_SUGGESTIONS_SETTING, checked ? "true" : "false")}
+        />
+        <div className="min-w-0">
+          <label htmlFor={PROMPT_SUGGESTIONS_SETTING} className="text-base font-semibold md:text-sm">{t("settings.agents.promptSuggestions")}</label>
+          <p id="prompt-suggestions-help" className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{t("settings.agents.promptSuggestionsHelp")}</p>
+        </div>
+      </div>
       <div className="flex items-center gap-4 border-b py-4">
         <Switch
           id="WORKER_YOLO_MODE"

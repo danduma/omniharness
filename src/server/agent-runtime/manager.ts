@@ -14,7 +14,9 @@ import {
   findAutoApprovePermissionOptionId as findExtractedAutoApprovePermissionOptionId,
   findPermissionOptionId as findExtractedPermissionOptionId,
   RuntimeClient as ExtractedRuntimeClient,
+  setPromptSuggestion,
 } from "./acp/runtime-client";
+import { PROMPT_SUGGESTIONS_SETTING } from "@/shared/prompt-suggestion";
 import { operationalClientCapabilities } from "./acp/capability-registry";
 import {
   abortWorkerPlanStartup,
@@ -1405,6 +1407,7 @@ export class AgentRuntimeManager {
       renderedOutput: renderOutputEntries(outputEntries),
       outputEntries,
       advertisedCommands: record.advertisedCommands ?? [],
+      promptSuggestion: record.promptSuggestion ?? null,
       outputArchive: record.outputArchive.stats(outputEntries.length),
       stopReason: record.stopReason,
       pendingPermissions: record.pendingPermissions.map((item) => ({
@@ -2547,6 +2550,7 @@ export class AgentRuntimeManager {
     record.lastError = null;
     record.stopReason = null;
     record.promptInFlight = true;
+    setPromptSuggestion(record, null);
     let settlePrompt!: () => void;
     this.promptSettlements.set(record, new Promise<void>((resolve) => { settlePrompt = resolve; }));
     const unsubscribe = onChunk ? this.subscribeChunks(name, onChunk) : null;
@@ -3268,7 +3272,9 @@ export class AgentRuntimeManager {
         const initializeParams = {
           protocolVersion: acp.PROTOCOL_VERSION,
           clientInfo: { name: "OmniHarness", version: "0.1.0" },
-          clientCapabilities: operationalClientCapabilities(),
+          clientCapabilities: operationalClientCapabilities({
+            promptSuggestions: input.env?.[PROMPT_SUGGESTIONS_SETTING] !== "false",
+          }),
         } as Parameters<acp.ClientSideConnection["initialize"]>[0];
         const init = await Promise.race([
           suppressClosedPipeAcpWriteConsoleError(() => connection.initialize(initializeParams)),

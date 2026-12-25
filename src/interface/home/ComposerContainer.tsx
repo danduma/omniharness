@@ -7,7 +7,7 @@ import { ConversationComposer } from "@/components/home/ConversationComposer";
 import type { PendingChatAttachment } from "@/lib/chat-attachments";
 import type { ProjectFileReference } from "@/lib/project-file-links";
 import { getActiveMentionQuery, replaceActiveMention } from "@/lib/mentions";
-import { shallowEqualRecord, useManagerSelector } from "@/lib/use-manager-snapshot";
+import { shallowEqualRecord, useManagerSelector, useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import {
   isManualStopCommand,
   resolveBusyComposerBehavior,
@@ -25,6 +25,8 @@ import { useRuntimeAPIs } from "@/runtime-api/provider";
 import type { PlanSurfaceOwner } from "@/shared/acp-plan";
 import { parseGoalComposerCommand, type GoalSnapshot } from "@/shared/goal-plan";
 import { goalPlanManager } from "./GoalPlanManager";
+import { promptSuggestionManager } from "./PromptSuggestionManager";
+import type { PromptSuggestion } from "@/shared/prompt-suggestion";
 
 type ComposerDraftState = Pick<HomeUiState, "command" | "commandCursor" | "mentionIndex" | "attachments">;
 
@@ -75,6 +77,7 @@ export interface ComposerContainerProps {
   hasBusyConversation: boolean;
   busyMessageAction: BusyMessageAction;
   queuedMessages: QueuedConversationMessageRecord[];
+  promptSuggestion: PromptSuggestion | null;
   cancellingQueuedMessageIds: Set<string>;
   interruptingQueuedMessageIds: Set<string>;
   onEditQueuedMessage: (message: QueuedConversationMessageRecord) => void;
@@ -122,6 +125,7 @@ function ComposerContainerInner({
   hasBusyConversation,
   busyMessageAction,
   queuedMessages,
+  promptSuggestion,
   cancellingQueuedMessageIds,
   interruptingQueuedMessageIds,
   onEditQueuedMessage,
@@ -143,6 +147,14 @@ function ComposerContainerInner({
     selectComposerDraftState,
     shallowEqualRecord,
   );
+
+  const { dismissedIds } = useManagerSnapshot(promptSuggestionManager);
+  const visibleSuggestion = promptSuggestion
+    && !command
+    && attachments.length === 0
+    && !dismissedIds.has(promptSuggestion.id)
+    ? promptSuggestion
+    : null;
 
   const activeMention = getActiveMentionQuery(command, commandCursor);
   const projectFilesQuery = useQuery<ProjectFilesResponse>({
@@ -187,6 +199,17 @@ function ComposerContainerInner({
     requestAnimationFrame(() => {
       commandInputRef.current?.focus();
       commandInputRef.current?.setSelectionRange(nextCursor, nextCursor);
+    });
+  };
+
+  // It becomes an ordinary draft: nothing is sent until the user sends it.
+  const applySuggestion = () => {
+    if (!visibleSuggestion) return;
+    const { text } = visibleSuggestion;
+    setComposerDraft({ command: text, commandCursor: text.length });
+    requestAnimationFrame(() => {
+      commandInputRef.current?.focus();
+      commandInputRef.current?.setSelectionRange(text.length, text.length);
     });
   };
 
@@ -245,6 +268,8 @@ function ComposerContainerInner({
       const goalCommand = parseGoalComposerCommand(content);
       if (goalCommand && executeGoalComposerCommand(goalCommand)) return;
     }
+    // Sending empties the box before the agent has withdrawn its suggestion.
+    if (promptSuggestion) promptSuggestionManager.dismiss(promptSuggestion.id);
     onSendConversationMessage(content, attachments, busyAction);
   };
 
@@ -309,6 +334,9 @@ function ComposerContainerInner({
       composerBehavior={composerBehavior}
       busyMessageAction={busyMessageAction}
       queuedMessages={queuedMessages}
+      suggestion={visibleSuggestion?.text ?? null}
+      onUseSuggestion={applySuggestion}
+      onDismissSuggestion={() => { if (visibleSuggestion) promptSuggestionManager.dismiss(visibleSuggestion.id); }}
       cancellingQueuedMessageIds={cancellingQueuedMessageIds}
       interruptingQueuedMessageIds={interruptingQueuedMessageIds}
       onEditQueuedMessage={onEditQueuedMessage}

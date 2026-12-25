@@ -80,8 +80,13 @@ export const ACP_SESSION_UPDATES = [
 export const ACP_CONTENT_BLOCKS = ["text", "image", "audio", "resource_link", "resource"] as const;
 export const ACP_TOOL_CALL_CONTENT = ["content", "diff", "terminal"] as const satisfies readonly acp.ToolCallContent["type"][];
 
-export function operationalClientCapabilities(): acp.ClientCapabilities {
+/**
+ * `promptSuggestions` costs the agent a small extra request per turn, so it is
+ * only advertised when the suggestions are shown. The SDK has no type for it yet.
+ */
+export function operationalClientCapabilities(options: { promptSuggestions: boolean }): acp.ClientCapabilities {
   return {
+    ...(options.promptSuggestions ? { session: { promptSuggestions: {} } } : {}),
     fs: { readTextFile: true, writeTextFile: true },
     elicitation: { form: {}, url: {} },
     plan: {},

@@ -1,5 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "child_process";
 import type * as acp from "@agentclientprotocol/sdk";
+import type { PromptSuggestion } from "@/shared/prompt-suggestion";
 
 export type AgentState = "starting" | "idle" | "working" | "stopped" | "error";
 
@@ -135,6 +136,8 @@ export type AgentRecord = {
    * goal action needs to know whether `/goal` exists.
    */
   advertisedCommands?: string[];
+  /** What the agent expects the user to say next. Cleared once a new turn starts. */
+  promptSuggestion?: PromptSuggestion | null;
   /** True while `askAgent` awaits a prompt; that call owns `state` for its turn. */
   promptInFlight?: boolean;
   /** Last thread status the provider reported; true while it runs any turn, prompted or not. */

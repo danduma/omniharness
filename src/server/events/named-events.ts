@@ -754,7 +754,6 @@ export type RecoveryEvent =
 
 export type AccountEvent =
   | { kind: "subscription.probe_started"; accountId: string; workerType: string }
-  | { kind: "subscription.claude_default_check_failed"; accountId: string; reason: "signIn" | "unavailable" }
   | { kind: "subscription.probe_finished"; accountId: string; workerType: string; status: "available" | "signIn" | "openAntigravity" | "unavailable" }
   | { kind: "account.detected"; accountId: string; workerType: string; provider: string; authMode: string }
   | { kind: "account.created"; accountId: string; workerType: string | null; provider: string; authMode: string }
@@ -1169,6 +1168,8 @@ export type AcpEvent =
   // and never settled the prompt, so the runtime settled it after `quietMs`
   // with no new turn starting.
   | { kind: "acp.prompt_absorbed"; workerId: string; quietMs: number }
+  // The agent offered, or withdrew, what the user might say next.
+  | { kind: "acp.prompt_suggestion_changed"; workerId: string; available: boolean }
   // A steer was delivered into the running turn via `_session/steering`.
   | { kind: "acp.steer_injected"; workerId: string }
   // The runtime did not attempt or complete an in-turn steer; the control

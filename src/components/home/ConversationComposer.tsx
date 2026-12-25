@@ -71,6 +71,10 @@ interface ConversationComposerProps {
   composerBehavior: BusyComposerBehavior;
   busyMessageAction: BusyMessageAction;
   queuedMessages: QueuedConversationMessageRecord[];
+  /** Offered in the empty box in place of the placeholder. */
+  suggestion: string | null;
+  onUseSuggestion: () => void;
+  onDismissSuggestion: () => void;
   cancellingQueuedMessageIds: Set<string>;
   interruptingQueuedMessageIds: Set<string>;
   onEditQueuedMessage: (message: QueuedConversationMessageRecord) => void;
@@ -166,6 +170,9 @@ function ConversationComposerInner({
   composerBehavior,
   busyMessageAction,
   queuedMessages,
+  suggestion,
+  onUseSuggestion,
+  onDismissSuggestion,
   cancellingQueuedMessageIds,
   interruptingQueuedMessageIds,
   onEditQueuedMessage,
@@ -237,7 +244,7 @@ function ConversationComposerInner({
       resizeComposerTextarea(textarea, collectScrolledAncestors(textarea));
       keepComposerEndInView(textarea);
     }
-  }, [attachments.length, command, commandInputRef]);
+  }, [attachments.length, command, commandInputRef, suggestion]);
 
   return (
   <div className={cn("relative z-20 w-full shrink-0 bg-background px-1.5 py-3 sm:p-4", className)}>
@@ -477,6 +484,15 @@ function ConversationComposerInner({
               }
             }
 
+            // Shift+Tab, and Tab once the suggestion is gone, still move the focus.
+            const isPlainKey = !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing;
+            if (suggestion && isPlainKey && (e.key === "Tab" || e.key === "Escape")) {
+              e.preventDefault();
+              if (e.key === "Tab") onUseSuggestion();
+              else onDismissSuggestion();
+              return;
+            }
+
             if (shouldSubmitComposerKeyDown({
               key: e.key,
               shiftKey: e.shiftKey,
@@ -516,17 +532,34 @@ function ConversationComposerInner({
               }
             }
           }}
-          placeholder={composerPlaceholder}
+          placeholder={suggestion ?? composerPlaceholder}
+          aria-description={suggestion ? t("conversation.composer.suggestion.description", { suggestion }) : undefined}
           rows={1}
           className={cn(
             "omni-composer-input w-full resize-none bg-transparent outline-none",
             "min-h-[56px] sm:min-h-[72px] overflow-y-auto",
+            suggestion && "pr-16",
             selectedRunId ? "max-h-[100px] sm:max-h-[120px]" : "max-h-[min(50dvh,max(5rem,calc(var(--omni-viewport-height,100dvh)-15rem)))] sm:max-h-[120px]",
             themeMode === "night"
               ? "text-foreground placeholder:text-muted-foreground/80"
               : "text-[#454545] placeholder:text-[#c4c4c2] dark:text-foreground dark:placeholder:text-muted-foreground/80",
           )}
         />
+          {suggestion ? (
+            <button
+              type="button"
+              data-composer-suggestion="true"
+              // Keep the typing position, and the phone's keyboard, where they are.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={onUseSuggestion}
+              aria-label={t("conversation.composer.suggestion.use", { suggestion })}
+              title={t("conversation.composer.suggestion.title")}
+              className="absolute right-3 top-3 rounded-md border border-border bg-background/60 px-2 py-0.5 text-xs text-muted-foreground transition-colors after:absolute after:-inset-2.5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 sm:right-5 sm:top-4"
+            >
+              <span className="hidden sm:inline">{t("conversation.composer.suggestion.key")}</span>
+              <span className="sm:hidden">{t("conversation.composer.suggestion.short")}</span>
+            </button>
+          ) : null}
 
         {attachments.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-2">

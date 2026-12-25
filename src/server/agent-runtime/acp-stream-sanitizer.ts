@@ -71,6 +71,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Carries `prompt_suggestions_update`, which this SDK does not know yet. */
+export const PROMPT_SUGGESTIONS_ENVELOPE_KEY = "omniharness/prompt-suggestions";
+
 /**
  * Top-level sanitizer. For `session/update` notifications, pre-validate
  * `params` against the SDK schema and salvage any zod issues. For all
@@ -98,6 +101,14 @@ export function sanitizeIncomingMessage(message: unknown): unknown {
       sessionUpdate: "user_message_chunk",
       content: { type: "text", text },
       _meta: { "omniharness/session-message": update },
+    };
+  }
+
+  // Same for the next message the agent suggests: `RuntimeClient` reads it back.
+  if (update?.sessionUpdate === "prompt_suggestions_update") {
+    params.update = {
+      sessionUpdate: "session_info_update",
+      _meta: { [PROMPT_SUGGESTIONS_ENVELOPE_KEY]: update.suggestions ?? [] },
     };
   }
 

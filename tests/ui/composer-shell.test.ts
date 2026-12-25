@@ -373,10 +373,10 @@ test("an in-flight send never locks the composer out of typing or sending again"
   );
   const textarea = composerSource.slice(
     composerSource.indexOf('<textarea'),
-    composerSource.indexOf('placeholder={composerPlaceholder}'),
+    composerSource.indexOf('placeholder={suggestion ?? composerPlaceholder}'),
   );
   expect(textarea).not.toContain("disabled=");
-  expect(composerSource).not.toContain("placeholder={composerPlaceholder}\n          disabled=");
+  expect(composerSource).not.toContain("placeholder={suggestion ?? composerPlaceholder}\n          disabled=");
   // Enter must be gated on genuinely blocking state only, never on a send that
   // is still waiting for the worker.
   expect(composerSource).toContain("if (!isComposerSubmitBlocked && (trimmedCommand || hasAttachments)) {");

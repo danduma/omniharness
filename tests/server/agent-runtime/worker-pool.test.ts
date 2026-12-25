@@ -51,6 +51,10 @@ function makeMember(key: string, opts: { warmedAt?: number; child?: FakeChild; a
 }
 
 describe("computeEnvFingerprint", () => {
+  it("does not hand a prewarmed agent to a launch with prompt suggestions switched the other way", () => {
+    expect(computeEnvFingerprint({ PROMPT_SUGGESTIONS: "false" })).not.toBe(computeEnvFingerprint({ PROMPT_SUGGESTIONS: "true" }));
+  });
+
   it("separates prewarmed workers by account-specific CLI homes", () => {
     const baseEnv: NodeJS.ProcessEnv = {
       NODE_ENV: "test",

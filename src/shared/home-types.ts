@@ -214,6 +214,8 @@ export type AgentSnapshot = {
     maxTokens?: number | null;
     fullnessPercent?: number | null;
   } | null;
+  /** What the agent expects the user to say next. */
+  promptSuggestion?: import("./prompt-suggestion").PromptSuggestion | null;
   outputEntries?: AgentOutputEntry[];
   lastText?: string;
   currentText?: string;

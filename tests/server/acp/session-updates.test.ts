@@ -47,3 +47,34 @@ it("does not fabricate receipts for peer origins without a decoded body", () => 
     _meta: { "_claude/origin": { kind: "peer", from: "sender" } },
   })).toMatchObject({ kind: "entry", entry: { type: "usage" } });
 });
+
+it("hands a suggested next message to the runtime client, which keeps it apart from the agent's activity", async () => {
+  const { sanitizeIncomingMessage } = await import("@/server/agent-runtime/acp-stream-sanitizer");
+  const { zSessionNotification } = await import("@agentclientprotocol/sdk/dist/schema/zod.gen.js");
+  const { RuntimeClient } = await import("@/server/agent-runtime/acp/runtime-client");
+  const { __getRingForTests, __resetNamedEventsForTests } = await import("@/server/events/named-events");
+  __resetNamedEventsForTests();
+  const record = { name: "worker", state: "idle", updatedAt: "2026-01-01T00:00:00.000Z", outputEntries: [], promptSuggestion: null as { id: string; text: string } | null };
+  const client = new RuntimeClient(() => record as never, () => undefined);
+  const deliver = async (suggestions: unknown) => {
+    const frame = sanitizeIncomingMessage({ jsonrpc: "2.0", method: "session/update", params: {
+      sessionId: "s", update: { sessionUpdate: "prompt_suggestions_update", suggestions },
+    } }) as { params: unknown };
+    await client.sessionUpdate(zSessionNotification.parse(frame.params) as acp.SessionNotification);
+  };
+  const offer = [{ prompt: [{ type: "text", text: "run the secret tests" }] }];
+
+  await deliver(offer);
+  const first = record.promptSuggestion;
+  expect(first?.text).toBe("run the secret tests");
+  await deliver(offer);
+  // A later reply can suggest the same words; dismissing the first must not hide it.
+  expect(record.promptSuggestion?.id).not.toBe(first?.id);
+  await deliver([]);
+  await deliver([]);
+  expect(record).toMatchObject({ promptSuggestion: null, state: "idle", updatedAt: "2026-01-01T00:00:00.000Z", outputEntries: [] });
+
+  const events = __getRingForTests().map((entry) => entry.event).filter((event) => event.kind === "acp.prompt_suggestion_changed");
+  expect(events.map((event) => "available" in event && event.available)).toEqual([true, true, false]);
+  expect(JSON.stringify(events)).not.toContain("secret");
+});

@@ -1259,6 +1259,29 @@ exec /bin/sh "$@"
     expect(await launch("codex")).toMatchObject({ OPENAI_API_KEY: signedIn ? null : "stray-openai", ANTHROPIC_API_KEY: "stray-anthropic" });
   });
 
+  it.each([[undefined, {}], ["true", {}], ["false", undefined]])("asks the agent for prompt suggestions unless they are off (%s)", async (setting, expected) => {
+    const projectDir = createTempDir("omni-runtime-suggestions-project-");
+    const binDir = createTempDir("omni-runtime-suggestions-bin-");
+    const requestLog = join(projectDir, "requests.jsonl");
+    const fakeAgent = createExecutable(binDir, "fake-acp-agent", fakeAcpAgentScript);
+    const server = createAgentRuntimeServer({
+      env: { ...process.env, OMNIHARNESS_RUNTIME_DISABLE_LOGIN_PATH: "1", PATH: `${binDir}:${dirname(process.execPath)}:/usr/bin:/bin` },
+    });
+    const baseUrl = `http://127.0.0.1:${await listen(server)}`;
+    const response = await fetch(`${baseUrl}/agents`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "custom", command: fakeAgent, cwd: projectDir, name: "suggestions",
+        env: { FAKE_ACP_REQUEST_LOG: requestLog, ...(setting ? { PROMPT_SUGGESTIONS: setting } : {}) },
+      }),
+    });
+    expect(response.status).toBe(201);
+    expect((await response.json()).promptSuggestion).toBeNull();
+    const initialize = JSON.parse(readFileSync(requestLog, "utf8").split("\n")[0]);
+    expect(initialize.params.clientCapabilities.session?.promptSuggestions).toEqual(expected);
+  });
+
   it("applies command-backed external credential profiles without exposing secret values", async () => {
     const projectDir = createTempDir("omni-runtime-command-credential-project-");
     const binDir = createTempDir("omni-runtime-command-credential-bin-");

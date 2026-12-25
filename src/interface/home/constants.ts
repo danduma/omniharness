@@ -1,4 +1,5 @@
 import { AGENT_AUTO_UPDATE_SETTING } from "@/shared/agent-clis";
+import { PROMPT_SUGGESTIONS_SETTING } from "@/shared/prompt-suggestion";
 import type { ComposerWorkerOption, WorkerModelCatalog, WorkerType } from "./types";
 import { DEFAULT_WORKER_TYPES, WORKER_TYPE_LABELS } from "@/shared/worker-types";
 import {
@@ -89,6 +90,7 @@ export const DEFAULT_SERVER_SETTINGS: Record<string, string> = {
   WORKER_ALLOWED_TYPES: "",
   WORKER_YOLO_MODE: "true",
   [AGENT_AUTO_UPDATE_SETTING]: "true",
+  [PROMPT_SUGGESTIONS_SETTING]: "true",
   OMNIHARNESS_CREDENTIAL_PROFILES_DIR: "",
   OMNIHARNESS_CREDENTIAL_COMMAND_CODEX: "",
   OMNIHARNESS_CREDENTIAL_COMMAND_ARGS_CODEX: "",

@@ -23,6 +23,8 @@ export type RunnerBootstrapIdentity = {
   bridgeState: RunnerBridgeState;
   readinessState: RunnerReadinessState;
   streamEpoch: string;
+  /** Port on the runner's own localhost. Missing from older runners. */
+  localPort?: number | null;
 };
 
 export type HomeBootstrapPayload = {

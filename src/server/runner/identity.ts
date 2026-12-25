@@ -39,6 +39,7 @@ type ReadinessSource = {
 };
 
 let readinessSource: ReadinessSource | null = null;
+let localPort: number | null = null;
 
 const databaseIdentityStore: RunnerIdentityStore = {
   async read() {
@@ -175,6 +176,10 @@ export function configureRunnerReadinessSource(source: ReadinessSource | null) {
   readinessSource = source;
 }
 
+export function configureRunnerLocalPort(port: number | null) {
+  localPort = port;
+}
+
 export async function buildRunnerBootstrapIdentity(): Promise<RunnerBootstrapIdentity> {
   const identity = await ensureRunnerIdentity();
   const readiness = readinessSource?.getSnapshot() ?? {
@@ -189,5 +194,6 @@ export async function buildRunnerBootstrapIdentity(): Promise<RunnerBootstrapIde
     bridgeState: readiness.bridgeStatus === "ready" ? "ready" : "degraded",
     readinessState: readiness.status,
     streamEpoch: getEventStreamEpoch(),
+    localPort,
   };
 }

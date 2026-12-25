@@ -849,7 +849,7 @@ test("command input uses mode-aware helper placeholders instead of echoing the s
   expect(pageSource).toContain("const composerPlaceholder = selectedRunId");
   expect(pageSource).toContain('t("conversation.composer.placeholder.direct")');
   expect(pageSource).toContain('t("conversation.composer.placeholder.default")');
-  expect(pageSource).toContain("placeholder={composerPlaceholder}");
+  expect(pageSource).toContain("placeholder={suggestion ?? composerPlaceholder}");
   expect(pageSource).not.toContain('placeholder={draftProjectPath ? `${draftProjectPath}/...` : "e.g. vibes/test-plan.md or fix the login flow"}');
 });
 

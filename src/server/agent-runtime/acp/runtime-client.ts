@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
@@ -36,6 +37,8 @@ import type {
   ElicitationResponse,
 } from "../types";
 import { applyProviderConfigOptions } from "../config-state";
+import { PROMPT_SUGGESTIONS_ENVELOPE_KEY } from "../acp-stream-sanitizer";
+import { readPromptSuggestionText } from "@/shared/prompt-suggestion";
 
 const MAX_TEXT_FIELD_CHARS = 100_000;
 const ELICITATION_CREATE_METHOD = "elicitation/create";
@@ -110,6 +113,17 @@ function readProviderThreadStatus(update: unknown): "active" | "idle" | null {
 }
 
 /**
+ * Not a sign of work: it follows a finished turn, so it must not touch the
+ * agent's state or `updatedAt`. The event is what makes the runner push the
+ * new snapshot; it leaves out the text, which can quote the conversation.
+ */
+export function setPromptSuggestion(record: AgentRecord, text: string | null) {
+  if (text === null && !record.promptSuggestion) return;
+  record.promptSuggestion = text === null ? null : { id: randomUUID(), text };
+  emitNamedEvent({ kind: "acp.prompt_suggestion_changed", workerId: record.name, available: text !== null });
+}
+
+/**
  * Track turns the provider runs without a prompt from us. A Codex /goal keeps
  * starting turns after the prompted one ends; without this the agent read as
  * idle (or working forever) and the runner settled a conversation that was
@@ -126,6 +140,7 @@ function applyProviderThreadStatus(record: AgentRecord, status: "active" | "idle
     record.currentText = "";
     record.activeOutputEntryId = null;
     record.stopReason = null;
+    setPromptSuggestion(record, null);
     emitNamedEvent({ kind: "acp.provider_turn_started", workerId: record.name });
   } else if (status === "idle" && record.state === "working") {
     endProviderTurn(record);
@@ -554,6 +569,11 @@ export class RuntimeClient implements acp.Client {
 
   async sessionUpdate(params: acp.SessionNotification): Promise<void> {
     const record = this.getRecord();
+    const suggestions = params.update._meta?.[PROMPT_SUGGESTIONS_ENVELOPE_KEY];
+    if (suggestions !== undefined) {
+      if (record) setPromptSuggestion(record, readPromptSuggestionText(suggestions));
+      return;
+    }
     const goalWorkerId = record?.name ?? this.startupPlanContext?.workerId;
     if (goalWorkerId && isAcpGoalNotification(params.update) && !isAcpPlanNotification(params.update)) {
       await handleAcpGoalSessionUpdateForWorker({

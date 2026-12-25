@@ -24,7 +24,7 @@ import type { RunnerConfig } from "./config";
 import { RunnerReadinessManager } from "./readiness-manager";
 import { acquireRunnerLock } from "./runner-lock";
 import { emitRunnerStaticUiStatus } from "./static-ui-status";
-import { configureRunnerReadinessSource } from "./identity";
+import { configureRunnerLocalPort, configureRunnerReadinessSource } from "./identity";
 import { getClaudeAccountAuthService } from "@/server/accounts/claude-account-auth-service";
 import { configureAgentPeersEndpoint } from "@/server/agent-peers/mcp-config";
 import { readClaudeModelGatewaySettings } from "@/server/integrations/claude-model-gateway/settings";
@@ -200,6 +200,7 @@ export async function startRunnerProcess(
         }),
     });
     const runnerPort = server.getPort();
+    configureRunnerLocalPort(runnerPort);
     configureAgentPeersEndpoint({ host: config.host, port: runnerPort, repositoryRoot: config.repositoryRoot });
     localPortShareManager.configure({
       // Privileged local services: agent output must not be able to publish them.

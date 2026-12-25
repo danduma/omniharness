@@ -13,6 +13,7 @@ import { createHash } from "crypto";
 import type { ChildProcessWithoutNullStreams } from "child_process";
 import type * as acp from "@agentclientprotocol/sdk";
 import type { AgentRecord } from "./types";
+import { PROMPT_SUGGESTIONS_SETTING } from "@/shared/prompt-suggestion";
 
 export type WorkerPoolMember = {
   key: string;
@@ -61,6 +62,8 @@ export function computeEnvFingerprint(env: NodeJS.ProcessEnv): string {
       k.startsWith("AGY_") ||
       k.startsWith("XDG_") ||
       k.includes("API_KEY") ||
+      // Read once, when the agent starts.
+      k === PROMPT_SUGGESTIONS_SETTING ||
       k === "PATH" ||
       k === "HOME"
     ) {

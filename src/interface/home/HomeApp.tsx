@@ -92,6 +92,7 @@ import { decodeClaudeGatewayModel } from "@/lib/claude-model-gateway";
 import { useRuntimeAPIs } from "@/runtime-api/provider";
 import { gitWorkspaceManager } from "./GitWorkspaceManager";
 import { handoffManager } from "./HandoffManager";
+import { selectPromptSuggestion } from "./PromptSuggestionManager";
 import { normalizeWorkerType, SUPPORTED_WORKER_TYPES, type SupportedWorkerType } from "@/shared/worker-types";
 import { hasPendingCliSetup } from "@/components/settings/worker-availability-copy";
 import { CrossCliHandoffDialog } from "@/components/home/CrossCliHandoffDialog";
@@ -1392,6 +1393,12 @@ export function HomeApp({
       hasBusyConversation={hasBusyConversation}
       busyMessageAction={busyMessageAction}
       queuedMessages={selectedQueuedMessages}
+      promptSuggestion={selectPromptSuggestion({
+        settings: apiKeys,
+        isDirectConversation,
+        isBusy: hasBusyConversation || isConversationStoppable,
+        agent: vm.primaryConversationAgent,
+      })}
       cancellingQueuedMessageIds={busyMessageQueueState.cancellingMessageIds}
       interruptingQueuedMessageIds={busyMessageQueueState.interruptingMessageIds}
       onEditQueuedMessage={handleComposerEditQueuedMessage}
