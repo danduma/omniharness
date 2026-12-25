@@ -1,10 +1,12 @@
 const DRAG_INTENT_SLOP_PX = 10;
+const TOUCH_GUARD_SLOP_PX = 3;
 const HORIZONTAL_DOMINANCE_RATIO = 1.5;
 // Fraction of the drawer width a drag must travel, in its own direction, to
 // commit when released without a flick.
 const COMMIT_DISTANCE_RATIO = 0.25;
 const FLING_VELOCITY_PX_PER_MS = 0.5;
 const FALLBACK_DRAWER_WIDTH_RATIO = 0.85;
+const HORIZONTAL_SCROLL_EPSILON_PX = 1;
 
 type SwipePointer = {
   button: number;
@@ -14,6 +16,14 @@ type SwipePointer = {
   pointerId: number;
   pointerType: string;
   timeStamp: number;
+  target?: EventTarget | null;
+  currentTarget?: EventTarget | null;
+};
+
+type SwipeTouch = {
+  identifier: number;
+  clientX: number;
+  clientY: number;
 };
 
 // "open" drags start on the conversation with the drawer closed;
@@ -34,6 +44,76 @@ type ActiveSwipe = {
   velocityX: number;
 };
 
+type ActiveTouchGuard = {
+  identifier: number;
+  mode: MobileDrawerSwipeMode;
+  startX: number;
+  startY: number;
+  decision: "undecided" | "swipe" | "native";
+};
+
+type ScrollableElementLike = {
+  scrollLeft: number;
+  scrollWidth: number;
+  clientWidth: number;
+  parentElement: ScrollableElementLike | null;
+  ownerDocument?: {
+    defaultView?: {
+      getComputedStyle(element: ScrollableElementLike): { overflowX: string };
+    } | null;
+  } | null;
+};
+
+function isScrollableElementLike(value: unknown): value is ScrollableElementLike {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.scrollLeft === "number"
+    && typeof candidate.scrollWidth === "number"
+    && typeof candidate.clientWidth === "number"
+    && "parentElement" in candidate
+  );
+}
+
+function resolveElement(target: EventTarget | null | undefined): ScrollableElementLike | null {
+  if (!target || typeof target !== "object") {
+    return null;
+  }
+  if (isScrollableElementLike(target)) {
+    return target;
+  }
+  const parent = (target as { parentElement?: unknown }).parentElement;
+  return isScrollableElementLike(parent) ? parent : null;
+}
+
+// Yields to a nested horizontally scrollable box (such as a wide diff, code
+// block, or table) only when it still has scroll room in the gesture's
+// direction. At scrollLeft === 0 an "open" right-swipe cannot scroll the box
+// any further left, so it should open the drawer instead.
+export function hasScrollableHorizontalAncestor(
+  target: EventTarget | null | undefined,
+  boundary: EventTarget | null | undefined,
+  mode: MobileDrawerSwipeMode,
+): boolean {
+  let element = resolveElement(target);
+  while (element && element !== (boundary as unknown)) {
+    const canScrollInGestureDirection = mode === "open"
+      ? element.scrollLeft > HORIZONTAL_SCROLL_EPSILON_PX
+      : element.scrollLeft + element.clientWidth < element.scrollWidth - HORIZONTAL_SCROLL_EPSILON_PX;
+    if (canScrollInGestureDirection && element.scrollWidth > element.clientWidth + HORIZONTAL_SCROLL_EPSILON_PX) {
+      const ownerWindow = element.ownerDocument?.defaultView;
+      const overflowX = ownerWindow ? ownerWindow.getComputedStyle(element).overflowX : "";
+      if (overflowX === "auto" || overflowX === "scroll") {
+        return true;
+      }
+    }
+    element = element.parentElement;
+  }
+  return false;
+}
+
 export type MobileDrawerDragSnapshot =
   | { phase: "idle" }
   // offsetPx is how much of the drawer is revealed, from 0 to its width.
@@ -45,6 +125,7 @@ const IDLE_SNAPSHOT: MobileDrawerDragSnapshot = { phase: "idle" };
 
 export class MobileConversationSwipeManager {
   private activeSwipe: ActiveSwipe | null = null;
+  private activeTouchGuard: ActiveTouchGuard | null = null;
   private drawerWidth: number | null = null;
   private snapshot: MobileDrawerDragSnapshot = IDLE_SNAPSHOT;
   private listeners = new Set<() => void>();
@@ -100,6 +181,7 @@ export class MobileConversationSwipeManager {
       || pointer.pointerType !== "touch"
       || !pointer.isPrimary
       || pointer.button !== 0
+      || hasScrollableHorizontalAncestor(pointer.target, pointer.currentTarget, mode)
     ) {
       return false;
     }
@@ -118,6 +200,84 @@ export class MobileConversationSwipeManager {
       velocityX: 0,
     };
     return true;
+  }
+
+  startTouch(
+    touch: SwipeTouch,
+    compactLayout: boolean,
+    mode: MobileDrawerSwipeMode = "open",
+    target: EventTarget | null = null,
+    currentTarget: EventTarget | null = null,
+  ) {
+    this.activeTouchGuard = null;
+    if (!compactLayout || hasScrollableHorizontalAncestor(target, currentTarget, mode)) {
+      return false;
+    }
+    this.activeTouchGuard = {
+      identifier: touch.identifier,
+      mode,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      decision: "undecided",
+    };
+    return true;
+  }
+
+  // Prevents nested scroll containers (e.g. diff panes, code blocks, or tables
+  // at scrollLeft === 0) from claiming a drawer-opening horizontal swipe and
+  // firing pointercancel, while leaving vertical scrolling, pinch-zoom, and
+  // opposite-direction horizontal scrolling native.
+  shouldPreventTouchMove(touches: ArrayLike<SwipeTouch>) {
+    const guard = this.activeTouchGuard;
+    if (!guard || !this.activeSwipe) {
+      return false;
+    }
+    if (touches.length !== 1) {
+      guard.decision = "native";
+      return false;
+    }
+    const touch = touches[0];
+    if (!touch || touch.identifier !== guard.identifier) {
+      return false;
+    }
+    if (this.activeSwipe.dragging || guard.decision === "swipe") {
+      guard.decision = "swipe";
+      return true;
+    }
+    if (guard.decision === "native") {
+      return false;
+    }
+    const horizontalDelta = touch.clientX - guard.startX;
+    const horizontalDistance = guard.mode === "open" ? horizontalDelta : -horizontalDelta;
+    const verticalDistance = Math.abs(touch.clientY - guard.startY);
+    if (horizontalDistance >= TOUCH_GUARD_SLOP_PX && horizontalDistance >= verticalDistance * HORIZONTAL_DOMINANCE_RATIO) {
+      guard.decision = "swipe";
+      return true;
+    }
+    if (
+      (verticalDistance >= TOUCH_GUARD_SLOP_PX && verticalDistance > Math.abs(horizontalDelta))
+      || (-horizontalDistance >= TOUCH_GUARD_SLOP_PX && -horizontalDistance >= verticalDistance * HORIZONTAL_DOMINANCE_RATIO)
+    ) {
+      guard.decision = "native";
+    }
+    return false;
+  }
+
+  endTouch(changedTouches?: ArrayLike<Pick<SwipeTouch, "identifier">>) {
+    const guard = this.activeTouchGuard;
+    if (!guard) {
+      return;
+    }
+    if (!changedTouches) {
+      this.activeTouchGuard = null;
+      return;
+    }
+    for (let index = 0; index < changedTouches.length; index += 1) {
+      if (changedTouches[index]?.identifier === guard.identifier) {
+        this.activeTouchGuard = null;
+        return;
+      }
+    }
   }
 
   // Returns true on the move that turns the touch into a drawer drag, so an

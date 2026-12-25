@@ -302,7 +302,7 @@ export function GoalPlanCard({ goal, onSnapshot, onOpenPlanArtifact }: GoalPlanC
         {expanded ? (
           <div className={cn("space-y-3 border-t border-border/60 p-3 sm:p-4", editing && "border-t-0 pt-0")}>
             {goal.planSource.kind === "markdown" ? (
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-xl bg-muted/40 p-3 text-sm text-foreground">{goal.planSource.markdown}</pre>
+              <pre className="max-h-64 overflow-auto touch-pan-y touch-pinch-zoom lg:touch-auto whitespace-pre-wrap rounded-xl bg-muted/40 p-3 text-sm text-foreground">{goal.planSource.markdown}</pre>
             ) : <PlanProgress items={goal.plan} source={goal.planSource.kind === "uri" && goal.plan.every((item) => item.providerId === null) ? "file" : "agent"} />}
             {goal.planSource.kind === "uri" && onOpenPlanArtifact ? (
               <Button type="button" size="sm" variant="outline" onClick={() => onOpenPlanArtifact(goal.planSource.kind === "uri" ? goal.planSource.uri : "")}>

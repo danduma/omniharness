@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { MobileConversationSwipeManager } from "@/interface/home/MobileConversationSwipeManager";
+import {
+  hasScrollableHorizontalAncestor,
+  MobileConversationSwipeManager,
+} from "@/interface/home/MobileConversationSwipeManager";
 
 const DRAWER_WIDTH = 300;
 
-function touchPoint(clientX: number, clientY: number, timeStamp = 0, pointerId = 1) {
+function touchPoint(
+  clientX: number,
+  clientY: number,
+  timeStamp = 0,
+  pointerId = 1,
+  target?: EventTarget | null,
+  currentTarget?: EventTarget | null,
+) {
   return {
     button: 0,
     clientX,
@@ -12,7 +22,13 @@ function touchPoint(clientX: number, clientY: number, timeStamp = 0, pointerId =
     pointerId,
     pointerType: "touch",
     timeStamp,
+    target,
+    currentTarget,
   };
+}
+
+function touchSample(clientX: number, clientY: number, identifier = 1) {
+  return { identifier, clientX, clientY };
 }
 
 function createManager() {
@@ -178,5 +194,92 @@ describe("MobileConversationSwipeManager", () => {
     unsubscribe();
     manager.move(touchPoint(80, 160, 60));
     expect(notifications).toBe(2);
+  });
+
+  it("guards horizontal right-swipes against nested scroll containers while preserving vertical scroll, left scroll, and pinch-zoom", () => {
+    const manager = createManager();
+
+    // Rightward movement locks the touch guard to prevent native scroll cancellation.
+    manager.start(touchPoint(40, 160), true, "open");
+    expect(manager.startTouch(touchSample(40, 160), true, "open")).toBe(true);
+    expect(manager.shouldPreventTouchMove([touchSample(41, 160)])).toBe(false);
+    expect(manager.shouldPreventTouchMove([touchSample(45, 160)])).toBe(true);
+    expect(manager.shouldPreventTouchMove([touchSample(80, 164)])).toBe(true);
+    manager.endTouch([{ identifier: 1 }]);
+    expect(manager.shouldPreventTouchMove([touchSample(100, 164)])).toBe(false);
+
+    // Leftward movement allows native horizontal scrolling inside wide code/diff boxes.
+    manager.start(touchPoint(260, 160), true, "open");
+    manager.startTouch(touchSample(260, 160), true, "open");
+    expect(manager.shouldPreventTouchMove([touchSample(252, 160)])).toBe(false);
+    // Once locked native, reversing direction mid-scroll does not hijack it.
+    expect(manager.shouldPreventTouchMove([touchSample(310, 160)])).toBe(false);
+    manager.endTouch([{ identifier: 1 }]);
+
+    // Vertical movement allows native vertical scrolling.
+    manager.start(touchPoint(80, 160), true, "open");
+    manager.startTouch(touchSample(80, 160), true, "open");
+    expect(manager.shouldPreventTouchMove([touchSample(81, 170)])).toBe(false);
+    expect(manager.shouldPreventTouchMove([touchSample(140, 172)])).toBe(false);
+    manager.endTouch([{ identifier: 1 }]);
+
+    // Multi-touch (pinch-zoom) never prevents default.
+    manager.start(touchPoint(80, 160), true, "open");
+    manager.startTouch(touchSample(80, 160), true, "open");
+    expect(manager.shouldPreventTouchMove([touchSample(90, 160, 1), touchSample(200, 160, 2)])).toBe(false);
+    manager.endTouch();
+  });
+
+  it("yields to horizontally scrolled ancestors only when scroll room remains in the swipe direction", () => {
+    const overflowByElement = new WeakMap<object, string>();
+    const ownerDocument = {
+      defaultView: {
+        getComputedStyle(element: object) {
+          return { overflowX: overflowByElement.get(element) ?? "visible" };
+        },
+      },
+    };
+    const boundary = {
+      scrollLeft: 0,
+      scrollWidth: 390,
+      clientWidth: 390,
+      parentElement: null,
+      ownerDocument,
+    };
+    let scrollLeft = 0;
+    const scroller = {
+      get scrollLeft() { return scrollLeft; },
+      scrollWidth: 900,
+      clientWidth: 300,
+      parentElement: boundary,
+      ownerDocument,
+    };
+    overflowByElement.set(scroller, "auto");
+    const code = {
+      scrollLeft: 0,
+      scrollWidth: 900,
+      clientWidth: 900,
+      parentElement: scroller,
+      ownerDocument,
+    };
+    const textNode = { parentElement: code };
+
+    const manager = createManager();
+
+    // At scrollLeft === 0, an "open" right-swipe cannot scroll the box left, so it opens the drawer.
+    expect(hasScrollableHorizontalAncestor(textNode as unknown as EventTarget, boundary as unknown as EventTarget, "open")).toBe(false);
+    expect(manager.start(touchPoint(40, 160, 0, 1, textNode as unknown as EventTarget, boundary as unknown as EventTarget), true, "open")).toBe(true);
+    expect(manager.startTouch(touchSample(40, 160), true, "open", textNode as unknown as EventTarget, boundary as unknown as EventTarget)).toBe(true);
+
+    // When scrolled right (scrollLeft > 0), right-swipe yields so the user can scroll back left.
+    scrollLeft = 120;
+    expect(hasScrollableHorizontalAncestor(textNode as unknown as EventTarget, boundary as unknown as EventTarget, "open")).toBe(true);
+    expect(manager.start(touchPoint(40, 160, 0, 1, textNode as unknown as EventTarget, boundary as unknown as EventTarget), true, "open")).toBe(false);
+    expect(manager.startTouch(touchSample(40, 160), true, "open", textNode as unknown as EventTarget, boundary as unknown as EventTarget)).toBe(false);
+
+    // In "close" mode (swiping left), yields while room remains to scroll right, then allows at the right edge.
+    expect(hasScrollableHorizontalAncestor(code as unknown as EventTarget, boundary as unknown as EventTarget, "close")).toBe(true);
+    scrollLeft = 600;
+    expect(hasScrollableHorizontalAncestor(code as unknown as EventTarget, boundary as unknown as EventTarget, "close")).toBe(false);
   });
 });

@@ -522,6 +522,48 @@ const ConversationMain = memo(function ConversationMain({
       behavior: "smooth",
     });
   };
+  const swipeSurfaceRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isCompactLayout) {
+      return;
+    }
+    const surface = swipeSurfaceRef.current;
+    if (!surface) {
+      return;
+    }
+    const handleTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) {
+        mobileConversationSwipeManager.endTouch();
+        return;
+      }
+      mobileConversationSwipeManager.startTouch(
+        event.touches[0],
+        true,
+        "open",
+        event.target,
+        surface,
+      );
+    };
+    const handleTouchMove = (event: TouchEvent) => {
+      if (event.cancelable && mobileConversationSwipeManager.shouldPreventTouchMove(event.touches)) {
+        event.preventDefault();
+      }
+    };
+    const handleTouchEnd = (event: TouchEvent) => {
+      mobileConversationSwipeManager.endTouch(event.changedTouches);
+    };
+    surface.addEventListener("touchstart", handleTouchStart, { passive: true });
+    surface.addEventListener("touchmove", handleTouchMove, { passive: false });
+    surface.addEventListener("touchend", handleTouchEnd, { passive: true });
+    surface.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    return () => {
+      surface.removeEventListener("touchstart", handleTouchStart);
+      surface.removeEventListener("touchmove", handleTouchMove);
+      surface.removeEventListener("touchend", handleTouchEnd);
+      surface.removeEventListener("touchcancel", handleTouchEnd);
+      mobileConversationSwipeManager.endTouch();
+    };
+  }, [isCompactLayout]);
   const handleConversationPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     mobileConversationSwipeManager.start(event, isCompactLayout, "open");
   }, [isCompactLayout]);
@@ -560,6 +602,7 @@ const ConversationMain = memo(function ConversationMain({
 
   return (
   <div
+    ref={swipeSurfaceRef}
     className="relative min-h-0 flex-1"
     onPointerDown={handleConversationPointerDown}
     onPointerMove={handleConversationPointerMove}

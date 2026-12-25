@@ -1,5 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { test, expect, type CDPSession } from "@playwright/test";
 import { unlockApp } from "./helpers";
+import { disposeRunnerSet, startRunnerSet } from "./multi-runner-harness";
 
 async function dispatchTouchGesture(
   client: CDPSession,
@@ -143,4 +147,128 @@ test("mobile swipes open and close the conversation list", async ({ page }) => {
   await endTouchDrag(client);
   await expect(mobileConversationList).toBeHidden();
   await expect(page.getByRole("button", { name: "Open navigation" })).toBeVisible();
+});
+
+test("mobile right-swipe opens the conversation list over command output and code boxes", async ({ browser }) => {
+  const runners = await startRunnerSet(["SwipeOutputs"]);
+  try {
+    const [runner] = runners;
+    const project = path.join(fs.realpathSync(runner.root), "project");
+    fs.mkdirSync(project, { recursive: true });
+    const response = await fetch(`${runner.origin}/api/settings`, {
+      method: "POST",
+      headers: { cookie: await runner.loginCookie(), "content-type": "application/json", origin: runner.origin },
+      body: JSON.stringify({ PROJECTS: JSON.stringify([project]) }),
+    });
+    expect(response.ok).toBe(true);
+
+    const now = Math.floor(Date.now() / 1000);
+    const [database] = execFileSync("find", [runner.root, "-name", "sqlite.db"], { encoding: "utf8" }).trim().split("\n");
+    execFileSync("sqlite3", [database, `PRAGMA busy_timeout=5000; BEGIN;
+      INSERT INTO plans VALUES('p1','${project}/x.md','done',${now},${now});
+      INSERT INTO runs(id,plan_id,status,created_at,updated_at,project_path,title)
+      VALUES('r1','p1','done',${now},${now},'${project}','Command outputs');
+      INSERT INTO workers(id,run_id,type,status,cwd,created_at,updated_at)
+      VALUES('w1','r1','claude','idle','${project}',${now},${now});
+      COMMIT;`]);
+    const streams = path.join(path.dirname(database), "run-data", "r1");
+    fs.mkdirSync(streams, { recursive: true });
+    const isoNow = new Date().toISOString();
+    const wideCodeLine = "const very_long_command_output_token = 'abcdefghijklmnopqrstuvwxyz_0123456789_abcdefghijklmnopqrstuvwxyz_0123456789';";
+    fs.writeFileSync(path.join(streams, "w1.jsonl"), [
+      JSON.stringify({
+        id: "t1",
+        seq: 1,
+        type: "tool_call",
+        toolCallId: "cmd-1",
+        toolKind: "bash",
+        status: "in_progress",
+        timestamp: isoNow,
+        text: "Run ls -la",
+        raw: {
+          title: "bash",
+          rawInput: { command: "ls -la" },
+          rawOutput: "command-output-line-1\ncommand-output-line-2\ncommand-output-line-3\ncommand-output-line-4",
+        },
+      }),
+      JSON.stringify({
+        id: "m1",
+        seq: 2,
+        type: "message",
+        timestamp: isoNow,
+        text: `Here is a wide code block:\n\n\`\`\`ts\n${wideCodeLine}\n\`\`\``,
+      }),
+    ].join("\n") + "\n");
+
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    const client = await context.newCDPSession(page);
+    await client.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    await page.addInitScript(() => window.localStorage.setItem("omni.onboarding.seen", "1"));
+    await page.goto(runner.origin);
+    await page.locator("#omni-password").fill(runner.options.password);
+    await page.getByRole("button", { name: "Unlock OmniHarness" }).click();
+
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await page.locator('[data-conversation-sidebar-surface="mobile"] [data-conversation-run-id="r1"]').getByText("Command outputs").click();
+
+    const mobileConversationList = page.locator('[data-slot="sheet-content"]');
+    await expect(mobileConversationList).toBeHidden();
+
+    // 1. Swiping right directly over the command output box (ActivityPane <pre>) opens the drawer.
+    const commandOutputPre = page.locator("pre", { hasText: "command-output-line-1" });
+    await expect(commandOutputPre).toBeVisible();
+    await expect(commandOutputPre).toHaveCSS("touch-action", "pan-y pinch-zoom");
+    const cmdBox = await commandOutputPre.boundingBox();
+    expect(cmdBox).not.toBeNull();
+    if (!cmdBox) return;
+    const cmdY = cmdBox.y + cmdBox.height / 2;
+    await startTouchDrag(client, { x: cmdBox.x + 24, y: cmdY }, { x: cmdBox.x + 40, y: cmdY });
+    await moveTouchDrag(client, { x: cmdBox.x + 40, y: cmdY }, { x: cmdBox.x + 220, y: cmdY + 4 });
+    await page.waitForTimeout(150);
+    await endTouchDrag(client);
+    await expect(mobileConversationList).toBeVisible();
+
+    // Close the drawer via the collapse button before testing the wide code block.
+    await mobileConversationList.getByRole("button", { name: "Collapse conversations sidebar" }).click();
+    await expect(mobileConversationList).toBeHidden();
+
+    // 2. Swiping right over a wide horizontally-scrollable code block at scrollLeft === 0 opens the drawer.
+    const wideCodePre = page.locator("pre", { hasText: "very_long_command_output_token" });
+    await expect(wideCodePre).toBeVisible();
+    expect(await wideCodePre.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    const wideBox = await wideCodePre.boundingBox();
+    expect(wideBox).not.toBeNull();
+    if (!wideBox) return;
+    const wideY = wideBox.y + wideBox.height / 2;
+    await startTouchDrag(client, { x: wideBox.x + 24, y: wideY }, { x: wideBox.x + 40, y: wideY });
+    await moveTouchDrag(client, { x: wideBox.x + 40, y: wideY }, { x: wideBox.x + 220, y: wideY + 2 });
+    await page.waitForTimeout(150);
+    await endTouchDrag(client);
+    await expect(mobileConversationList).toBeVisible();
+
+    await mobileConversationList.getByRole("button", { name: "Collapse conversations sidebar" }).click();
+    await expect(mobileConversationList).toBeHidden();
+
+    // 3. Swiping left on the wide code block (clear of the top-right copy button) still scrolls it horizontally without opening the drawer.
+    const swipeLeftStartX = wideBox.x + wideBox.width - 56;
+    await startTouchDrag(client, { x: swipeLeftStartX, y: wideY }, { x: swipeLeftStartX - 16, y: wideY });
+    await moveTouchDrag(client, { x: swipeLeftStartX - 16, y: wideY }, { x: wideBox.x + 24, y: wideY });
+    await endTouchDrag(client);
+    await expect(mobileConversationList).toBeHidden();
+    const scrolledLeft = await wideCodePre.evaluate((el) => el.scrollLeft);
+    expect(scrolledLeft).toBeGreaterThan(20);
+
+    // 4. While scrollLeft > 0, swiping right scrolls the code block back left instead of opening the drawer.
+    await startTouchDrag(client, { x: wideBox.x + 24, y: wideY }, { x: wideBox.x + 40, y: wideY });
+    await moveTouchDrag(client, { x: wideBox.x + 40, y: wideY }, { x: wideBox.x + 220, y: wideY });
+    await endTouchDrag(client);
+    await expect(mobileConversationList).toBeHidden();
+    const scrolledBackLeft = await wideCodePre.evaluate((el) => el.scrollLeft);
+    expect(scrolledBackLeft).toBeLessThan(scrolledLeft);
+
+    await context.close();
+  } finally {
+    await disposeRunnerSet(runners);
+  }
 });

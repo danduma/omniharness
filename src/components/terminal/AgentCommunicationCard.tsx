@@ -38,7 +38,7 @@ export function AgentCommunicationCard({ communication, direction, status, detai
       {details ? (
         <details className="mt-2 text-xs text-muted-foreground">
           <summary className="cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t("conversation.agentCommunication.details")}</summary>
-          <div className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{details}</div>
+          <div className="mt-2 max-h-80 overflow-auto touch-pan-y touch-pinch-zoom lg:touch-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{details}</div>
         </details>
       ) : null}
     </section>

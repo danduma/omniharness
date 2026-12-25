@@ -913,6 +913,7 @@ function ActivityPane({
         </div>
         <pre className={cn(
           "min-w-0 flex-1 overflow-auto px-2.5 py-2 font-mono whitespace-pre-wrap break-words [overflow-wrap:anywhere]",
+          "touch-pan-y touch-pinch-zoom lg:touch-auto",
           "text-[length:var(--terminal-pane-size)]",
           variant === "native" ? "leading-[1.5]" : "leading-[1.55]",
           clipped && "line-clamp-[3]",
@@ -1988,7 +1989,7 @@ function ProtocolActivityContent({
   }
   if (activity.protocolType === "content" && content?.type === "terminal") {
     const output = typeof content.output === "string" ? content.output : activity.text;
-    return <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-border bg-background p-3 font-mono text-xs">{output}</pre>;
+    return <pre className="mt-2 max-h-80 overflow-auto touch-pan-y touch-pinch-zoom lg:touch-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-border bg-background p-3 font-mono text-xs">{output}</pre>;
   }
   if (activity.protocolType === "content" && content?.type === "resource_link") {
     const uri = typeof content.uri === "string" ? content.uri : activity.text;
@@ -2002,7 +2003,7 @@ function ProtocolActivityContent({
       ? content.resource as Record<string, unknown>
       : null;
     const resourceText = typeof resource?.text === "string" ? resource.text : activity.text;
-    return <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-border bg-muted/30 p-3 text-xs">{resourceText}</pre>;
+    return <pre className="mt-2 max-h-80 overflow-auto touch-pan-y touch-pinch-zoom lg:touch-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-border bg-muted/30 p-3 text-xs">{resourceText}</pre>;
   }
   if (activity.protocolType === "plan" || activity.protocolType === "plan_update") {
     return (
