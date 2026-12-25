@@ -68,7 +68,7 @@ export function antigravityWindows(report: unknown) {
   return windows;
 }
 
-// The interactive probe runs in UTC. Claude omits the date for short windows.
+// The probe runs in UTC. Claude omits the date for short windows.
 function claudeReset(text: string, now: number) {
   const match = /resets\s*(?:([a-z]{3})\s*(\d{1,2})\s*(?:at|,)?\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(text);
   if (!match) return null;

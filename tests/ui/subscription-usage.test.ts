@@ -131,5 +131,25 @@ it("does not show an extra Claude icon for an unidentified failed lookup on anot
   expect(groupSubscriptions([missing], {}, now)).toHaveLength(1);
   expect(groupSubscriptions([missing, source], {}, now)).toHaveLength(2);
   expect(groupSubscriptions([{ ...missing, identity: "other" }, available], {}, now)).toHaveLength(2);
-  expect(groupSubscriptions([{ ...missing, problem: "signIn" }, available], {}, now)).toHaveLength(2);
+  expect(groupSubscriptions([{ ...missing, label: "Work" }, available], {}, now)).toHaveLength(2);
+});
+
+it("shows another machine's usage when this one is signed out, and says which machine is", () => {
+  const blank = { ...source, provider: "claude", identity: null, plan: null, observedAt: null, windows: [] } as const;
+  const signedOut: SubscriptionSource = { ...blank, windows: [], machine: "MiniMax", key: "a", problem: "signIn" };
+  const failing: SubscriptionSource = { ...blank, windows: [], machine: "MMBP", key: "b", active: false, problem: "unavailable" };
+  const available: SubscriptionSource = { ...source, provider: "claude", machine: "MMBP", key: "b", active: false };
+
+  const [group, ...others] = groupSubscriptions([signedOut, available], {}, now);
+  expect(others).toEqual([]);
+  expect(group.windows).toMatchObject([{ remainingPercent: 60, stale: false }]);
+  expect(group.sources.map((row) => row.machine)).toEqual(["MMBP"]);
+  expect(group.signedOut.map((row) => row.machine)).toEqual(["MiniMax"]);
+
+  // Nothing to show anywhere: one icon that explains each machine.
+  const none = groupSubscriptions([signedOut, failing, source], {}, now);
+  expect(none.map((row) => row.sources.map((item) => [item.provider, item.machine, item.problem]))).toEqual([
+    [["codex", "Studio", null]],
+    [["claude", "MiniMax", "signIn"], ["claude", "MMBP", "unavailable"]],
+  ]);
 });

@@ -37,15 +37,22 @@ export type SubscriptionGroup = {
   key: string;
   sources: SubscriptionSource[];
   windows: (QuotaWindow & { stale: boolean; observedAt: number })[];
+  /** Machines that cannot use this provider until someone signs in there. */
+  signedOut: SubscriptionSource[];
 };
 
 export function groupSubscriptions(sources: SubscriptionSource[], links: Preferences["links"], now: number) {
   const groups = new Map<string, SubscriptionGroup>();
   const ordered = [...sources].sort((a, b) => Number(b.active) - Number(a.active));
+  const blanks: SubscriptionSource[] = [];
   for (const source of ordered) {
+    if (!source.identity && !source.label && !source.windows.length && !links[source.key]) {
+      blanks.push(source);
+      continue;
+    }
     // An explicit link applies only while a provider cannot attest identity.
     const key = JSON.stringify([source.provider, source.identity ?? links[source.key] ?? source.key]);
-    const group: SubscriptionGroup = groups.get(key) ?? { key, sources: [], windows: [] };
+    const group: SubscriptionGroup = groups.get(key) ?? { key, sources: [], windows: [], signedOut: [] };
     group.sources.push(source);
     groups.set(key, group);
   }
@@ -64,14 +71,16 @@ export function groupSubscriptions(sources: SubscriptionSource[], links: Prefere
     }
     group.windows = [...windows.values()];
   }
+  // Without a reading there is no telling whose subscription a machine would
+  // use, so it never gets an icon next to one that has usage to show.
   const result = [...groups.values()];
-  // A failed first probe has no identity. Keep it available for retries on
-  // the machine, without assigning it to another machine's Claude account.
-  if (!result.some(group => group.sources[0].provider === "claude" && group.windows.length)) return result;
-  return result.filter(group => group.windows.length || !group.sources.every(source =>
-    source.provider === "claude" && source.problem === "unavailable" &&
-    source.identity === null && source.label === null && source.observedAt === null
-  ));
+  for (const provider of new Set(blanks.map((source) => source.provider))) {
+    const unread = blanks.filter((source) => source.provider === provider);
+    const available = result.filter((group) => group.sources[0].provider === provider && group.windows.length);
+    for (const group of available) group.signedOut = unread.filter((source) => source.problem === "signIn");
+    if (!available.length) result.push({ key: JSON.stringify([provider]), sources: unread, windows: [], signedOut: [] });
+  }
+  return result;
 }
 
 type IndicatorPreferences = Pick<Preferences, "display" | "scope">;

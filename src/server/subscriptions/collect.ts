@@ -2,19 +2,22 @@ import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline";
-import { promisify, stripVTControlCharacters } from "node:util";
+import { promisify } from "node:util";
 import { join } from "node:path";
 import { buildClaudeAuthChildEnv, CLAUDE_STATUS_ARGS } from "@/server/accounts/claude-auth-contract";
 import { resolveAccountCliHome, resolveClaudeConfigDir } from "@/server/accounts/cli-home";
 import { stripAmbientCodexSessionEnv, withManagedPath } from "@/server/agent-runtime/tool-env";
-import { emitNamedEvent } from "@/server/events/named-events";
-import type { QuotaWindow, SubscriptionProvider } from "@/shared/subscription-usage";
+import type { SubscriptionProvider } from "@/shared/subscription-usage";
 import { antigravityKeychainCredentialsExist } from "@/server/workers/availability";
 import { desktopQuota } from "./antigravity-desktop";
 import { antigravityWindows, claudeWindows, codexWindows, record, stringField } from "./windows";
 
 const run = promisify(execFile);
 const timeout = 12_000;
+const CLAUDE_USAGE_ARGS = [
+  "-p", "/usage", "--output-format", "json", "--no-session-persistence",
+  "--safe-mode", "--strict-mcp-config", "--setting-sources", "user", "--tools", "",
+] as const;
 export class SubscriptionSignInRequired extends Error {}
 export class AntigravityDesktopRequired extends Error {}
 export type SubscriptionAccount = {
@@ -74,53 +77,12 @@ async function codex(env: NodeJS.ProcessEnv) {
   }
 }
 
-// Only submit after the CLI has offered the built-in /usage command. Never
-// acknowledge trust, onboarding, permission or sign-in dialogs in a probe.
-async function claudePanel(env: NodeJS.ProcessEnv) {
-  const { spawn: openTerminal } = await import("node-pty");
-  const terminal = openTerminal("claude", [
-    "--safe-mode", "--strict-mcp-config", "--setting-sources", "user", "--tools", "",
-  ], { env: { ...env, TZ: "UTC", DISABLE_AUTOUPDATER: "1" }, cols: 180, rows: 55 });
-  let deadline: ReturnType<typeof setTimeout> | undefined;
-  let settled: ReturnType<typeof setTimeout> | undefined;
-  let input: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await new Promise<QuotaWindow[]>((resolve, reject) => {
-      let state: "prompt" | "menu" | "panel" = "prompt";
-      let output = "";
-      deadline = setTimeout(() => reject(new Error("Claude usage timeout")), timeout);
-      terminal.onExit(() => reject(new Error("Claude usage closed")));
-      terminal.onData((chunk) => {
-        output = (output + chunk).slice(-100_000);
-        const text = stripVTControlCharacters(output.replace(/\x1b\[\d*C/g, " ")).replace(/\s+/g, " ");
-        if (state === "prompt" && text.includes("❯") && /\/effort|shift\s*\+\s*tab|for\s*shortcuts/i.test(text)) {
-          state = "menu";
-          output = "";
-          input = setTimeout(() => terminal.write("/usage"), 250);
-        } else if (state === "menu" && /\/usage\s*show\s*session\s*cost/i.test(text)) {
-          state = "panel";
-          output = "";
-          terminal.write("\r");
-        } else if (state === "panel" && /current\s*(session|week)/i.test(text)) {
-          clearTimeout(settled);
-          settled = setTimeout(() => {
-            const windows = claudeWindows(text);
-            if (windows.length) resolve(windows);
-          }, 350);
-        }
-      });
-    });
-  } finally {
-    clearTimeout(input);
-    clearTimeout(deadline);
-    clearTimeout(settled);
-    terminal.kill();
-  }
-}
-
 async function report(command: string, args: readonly string[], env: NodeJS.ProcessEnv) {
   try {
-    const { stdout } = await run(command, args, { env, timeout, maxBuffer: 512 * 1024, encoding: "utf8" });
+    const reading = run(command, args, { env, timeout, maxBuffer: 512 * 1024, encoding: "utf8" });
+    // Claude's print mode waits seconds for piped input unless it is closed.
+    reading.child?.stdin?.end();
+    const { stdout } = await reading;
     return record(JSON.parse(stdout));
   } catch (error) {
     const { stdout, stderr } = record(error);
@@ -151,27 +113,14 @@ export async function collectSubscription(account: SubscriptionAccount) {
     const auth = await report("claude", CLAUDE_STATUS_ARGS, scoped);
     if (!auth.loggedIn || auth.authMethod !== "claude.ai") throw new SubscriptionSignInRequired();
     const key = identity(auth.email, auth.orgId);
-    // An explicit ~/.claude config directory can open first-run onboarding
-    // even on an already configured terminal. Use the default UI only if its
-    // signed-in account matches the runner's local session.
-    let panelEnv: NodeJS.ProcessEnv = scoped;
-    if (!account.isolated && key) {
-      const current = await report("claude", CLAUDE_STATUS_ARGS, env).catch((error: unknown) => {
-        // The default CLI may be signed out independently of the verified session.
-        emitNamedEvent({
-          kind: "subscription.claude_default_check_failed", accountId: account.id,
-          reason: error instanceof SubscriptionSignInRequired ? "signIn" : "unavailable",
-        });
-        return null;
-      });
-      if (current?.loggedIn && current.authMethod === "claude.ai" && identity(current.email, current.orgId) === key) {
-        panelEnv = env;
-      }
-    }
+    // Print mode answers /usage locally, without a model call. Claude's terminal
+    // UI can be signed in and still stop on its first-run setup screen, which a
+    // probe must not answer.
+    const usage = await report("claude", CLAUDE_USAGE_ARGS, { ...scoped, TZ: "UTC", DISABLE_AUTOUPDATER: "1" });
     return {
       identity: key,
       plan: stringField(auth.subscriptionType),
-      windows: await claudePanel(panelEnv),
+      windows: claudeWindows(typeof usage.result === "string" ? usage.result : ""),
     };
   }
   try {

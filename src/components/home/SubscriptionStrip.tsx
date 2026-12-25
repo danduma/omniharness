@@ -194,7 +194,8 @@ function Details({ manager, group, title }: { manager: SubscriptionUsageManager;
     && !target.sources[0].identity && target.windows.length);
   const time = new Intl.DateTimeFormat(locale, { weekday: "short", hour: "numeric", minute: "2-digit" });
   const machines = showsMachines(group, groups);
-  const canUnlink = !source.identity && scope === "all" && group.sources.length > 1;
+  const canUnlink = !source.identity && scope === "all" && group.windows.length > 0 && group.sources.length > 1;
+  const rows = [...(machines ? group.sources : []), ...group.signedOut];
   return <>
     <div className="flex items-center gap-2">
       <CliBrandIcon workerType={source.provider} className="size-5 shrink-0" />
@@ -219,8 +220,8 @@ function Details({ manager, group, title }: { manager: SubscriptionUsageManager;
         </div>;
       })}
     </div>
-    {(machines || canUnlink) && <div className="space-y-2 border-t pt-3 text-xs">
-      {machines && group.sources.map((row) => <div key={row.key} className="flex items-center gap-2">
+    {(rows.length > 0 || canUnlink) && <div className="space-y-2 border-t pt-3 text-xs">
+      {rows.map((row) => <div key={row.key} className="flex items-center gap-2">
         <span className={cn("size-1.5 shrink-0 rounded-full", row.online ? "bg-emerald-500" : "bg-muted-foreground")} />
         <span className="min-w-0 flex-1 break-words">{row.machine}</span>
         <span className="max-w-[65%] text-right text-muted-foreground">
