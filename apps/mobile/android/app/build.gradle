@@ -1,5 +1,10 @@
 apply plugin: 'com.android.application'
 
+// Every app shares the version in the repository's package.json.
+def appVersion = new groovy.json.JsonSlurper().parse(file('../../../../package.json')).version
+def (major, minor, patch) = appVersion.tokenize('-')[0].tokenize('.').collect { it as int }
+def releaseKeystore = System.getenv('OMNI_ANDROID_KEYSTORE')
+
 android {
     namespace = "dev.omniharness.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +12,8 @@ android {
         applicationId "dev.omniharness.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode major * 1000000 + minor * 1000 + patch
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +21,24 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    buildFeatures {
+        buildConfig = true
+    }
+    signingConfigs {
+        if (releaseKeystore) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv('OMNI_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('OMNI_ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('OMNI_ANDROID_KEY_PASSWORD') ?: System.getenv('OMNI_ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            // Without a release key the APK still installs, but it cannot be updated by
+            // one signed with the real key and Google Play will not accept it.
+            signingConfig releaseKeystore ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

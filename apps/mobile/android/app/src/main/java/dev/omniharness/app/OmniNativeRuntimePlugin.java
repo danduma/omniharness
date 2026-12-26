@@ -102,6 +102,13 @@ public final class OmniNativeRuntimePlugin extends Plugin {
         }
     }
 
+    /** Nothing saved can sign in to this server, so the user has to log in again. */
+    private static final class UnauthorizedException extends IllegalStateException {
+        UnauthorizedException() {
+            super("Runner authorization is required.");
+        }
+    }
+
     @PluginMethod
     public void request(PluginCall call) {
         try {
@@ -116,7 +123,7 @@ public final class OmniNativeRuntimePlugin extends Plugin {
                 call.getObject("headers", new JSObject()),
                 call.getString("bodyText"),
                 call.getArray("formData"),
-                requiresCredential(method, path)
+                target.credentialRef != null || requiresCredential(method, path)
             );
             OkHttpClient client = clientFor(target);
             Call nativeCall = client.newCall(request);
@@ -146,7 +153,13 @@ public final class OmniNativeRuntimePlugin extends Plugin {
                 }
             });
         } catch (Exception error) {
-            call.reject(error.getMessage(), "runtime.native_invalid", error);
+            call.reject(
+                error.getMessage(),
+                error instanceof UnauthorizedException
+                    ? "runtime.unauthorized"
+                    : "runtime.native_invalid",
+                error
+            );
         }
     }
 
@@ -514,7 +527,7 @@ public final class OmniNativeRuntimePlugin extends Plugin {
             emitFrame(
                 configuration,
                 "error",
-                new JSONObject()
+                new JSObject()
                     .put("code", "runtime.stream_failed")
                     .put("message", error.getMessage())
                     .toString(),
@@ -608,7 +621,7 @@ public final class OmniNativeRuntimePlugin extends Plugin {
             fingerprint -> preferences.edit()
                 .putString(
                     pendingKey(target.profileId),
-                    new JSONObject()
+                    new JSObject()
                         .put("origin", target.baseUrl)
                         .put("fingerprint", fingerprint)
                         .toString()
@@ -670,7 +683,7 @@ public final class OmniNativeRuntimePlugin extends Plugin {
                             : record.optString("runnerInstanceId")
                     )
             ) {
-                throw new IllegalStateException("Runner authorization is required.");
+                throw new UnauthorizedException();
             }
             builder.header(
                 "Authorization",

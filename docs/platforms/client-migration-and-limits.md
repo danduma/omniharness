@@ -14,10 +14,11 @@ runner reports epoch mismatch, cursor eviction, or subscriber overflow.
 
 ## Electron migration
 
-The desktop app no longer owns or starts a runner. On upgrade it imports the
+The desktop app has no runner inside it. On macOS and Linux it can install the
+ordinary server and start it as a separate process; see the
+[desktop README](../../apps/electron/README.md). On upgrade it imports the
 versioned legacy preferences/drafts export transactionally and creates an
-explicit former-local profile at `http://127.0.0.1:3050`. The user must start
-that runner separately and log in with its shared password.
+explicit former-local profile at `http://127.0.0.1:3050`.
 
 Profile import writes a new version only after validation. A parse/write
 failure restores the previous profile document and keeps the export for retry.

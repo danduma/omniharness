@@ -5,6 +5,14 @@ import Security
 import UIKit
 import UserNotifications
 
+// Capacitor only finds plugins that come from npm packages. This one lives in the
+// app, so it has to be registered here.
+class MainViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(OmniNativeRuntimePlugin())
+    }
+}
+
 private struct RunnerTarget {
     let profileId: String
     let baseURL: URL
@@ -314,7 +322,8 @@ public class OmniNativeRuntimePlugin: CAPPlugin, CAPBridgedPlugin {
                 headers: stringDictionary(call.getObject("headers")),
                 bodyText: call.getString("bodyText"),
                 formData: call.getArray("formData"),
-                requireCredential: requiresCredential(method: method, path: path)
+                requireCredential: target.credentialRef != nil
+                    || requiresCredential(method: method, path: path)
             )
             perform(
                 request: request,
@@ -323,6 +332,8 @@ public class OmniNativeRuntimePlugin: CAPPlugin, CAPBridgedPlugin {
                 responseType: call.getString("responseType"),
                 call: call
             )
+        } catch NativeRuntimeError.unauthorized {
+            call.reject("Runner authorization is required.", "runtime.unauthorized")
         } catch {
             call.reject(error.localizedDescription, "runtime.native_invalid", error)
         }
