@@ -186,6 +186,12 @@ export function showsMachines(group: SubscriptionGroup, groups: SubscriptionGrou
     && other.sources[0].provider === group.sources[0].provider);
 }
 
+export function groupObservedAt(group: SubscriptionGroup) {
+  const fresh = group.windows.filter((meter) => !meter.stale);
+  const meters = fresh.length ? fresh : group.windows;
+  return meters.length ? Math.max(...meters.map((meter) => meter.observedAt)) : null;
+}
+
 function Details({ manager, group, title }: { manager: SubscriptionUsageManager; group: SubscriptionGroup; title: string }) {
   const { locale } = useI18nSnapshot();
   const { groups, now, busy, scope } = useManagerSnapshot(manager);
@@ -194,12 +200,18 @@ function Details({ manager, group, title }: { manager: SubscriptionUsageManager;
     && !target.sources[0].identity && target.windows.length);
   const time = new Intl.DateTimeFormat(locale, { weekday: "short", hour: "numeric", minute: "2-digit" });
   const machines = showsMachines(group, groups);
+  const updatedAt = machines ? null : groupObservedAt(group);
   const canUnlink = !source.identity && scope === "all" && group.windows.length > 0 && group.sources.length > 1;
   const rows = [...(machines ? group.sources : []), ...group.signedOut];
   return <>
     <div className="flex items-center gap-2">
       <CliBrandIcon workerType={source.provider} className="size-5 shrink-0" />
-      <Popover.Title className="min-w-0 flex-1 truncate font-semibold">{title}</Popover.Title>
+      <div className="min-w-0 flex-1">
+        <Popover.Title className="truncate font-semibold">{title}</Popover.Title>
+        {updatedAt != null && (
+          <p className="text-xs text-muted-foreground">{subscriptionUpdatedLabel(updatedAt, now, time)}</p>
+        )}
+      </div>
       <button type="button" className="grid size-9 place-items-center rounded-lg hover:bg-muted" aria-label={t("subscriptions.refresh")}
         disabled={busy} onClick={manager.refresh}><RefreshCw className={cn("size-4", busy && "animate-spin")} /></button>
       <Popover.Close className="grid size-9 place-items-center rounded-lg hover:bg-muted" aria-label={t("common.close")}><X className="size-4" /></Popover.Close>

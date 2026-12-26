@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { primaryMeters, showsMachines, subscriptionUpdatedLabel } from "@/components/home/SubscriptionStrip";
+import { groupObservedAt, primaryMeters, showsMachines, subscriptionUpdatedLabel } from "@/components/home/SubscriptionStrip";
 import { groupSubscriptions, SubscriptionUsageManager, type SubscriptionSource } from "@/interface/runners/SubscriptionUsageManager";
 import type { RunnerRegistry } from "@/interface/runners/RunnerRegistry";
 
@@ -47,6 +47,23 @@ it("lists machines only for separate accounts or missing usage", () => {
   expect(visible([...shared, { ...source, key: "c", provider: "claude" }])).toEqual([false, false]);
   expect(visible([...shared, { ...source, key: "c", identity: "other" }])).toEqual([true, true]);
   expect(visible([{ ...source, windows: [], observedAt: null, problem: "signIn" }])).toEqual([true]);
+});
+
+it("picks the freshest active timestamp for a subscription group, falling back to stale windows", () => {
+  const [mixed] = groupSubscriptions([
+    { ...source, key: "a", observedAt: now - 5_000 },
+    {
+      ...source, key: "b", online: false, observedAt: now - 1_000,
+      windows: [{ ...source.windows[0], id: "short", minutes: 300 }],
+    },
+  ], {}, now);
+  expect(groupObservedAt(mixed)).toBe(now - 5_000);
+
+  const [staleOnly] = groupSubscriptions([{ ...source, online: false, observedAt: now - 60_000 }], {}, now);
+  expect(groupObservedAt(staleOnly)).toBe(now - 60_000);
+
+  const [empty] = groupSubscriptions([{ ...source, windows: [], observedAt: null, problem: "signIn" }], {}, now);
+  expect(groupObservedAt(empty)).toBeNull();
 });
 
 it("keeps unknown subscriptions separate unless linked and never merges different verified identities", () => {

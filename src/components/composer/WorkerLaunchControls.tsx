@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Shield } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import type { WorkerModelOption } from "@/interface/home/types";
@@ -94,6 +95,7 @@ export function WorkerLaunchControls({
       {permissionMode && permissionMode.options.length > 1 ? (
         <ComposerSelect
           ariaLabel={t("conversation.composer.permissionMode.ariaLabel")}
+          icon={Shield}
           value={permissionMode.value}
           options={permissionMode.options}
           onChange={permissionMode.onChange}
