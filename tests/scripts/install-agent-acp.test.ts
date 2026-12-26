@@ -947,29 +947,33 @@ fi
     expect(result.stdout).toContain("would install Docker-backed `codex-acp` wrapper");
   });
 
-  it("uses Podman as the container runtime when Docker is absent", () => {
+  it("starts Colima when no Docker daemon is running, in the installer and the wrapper", () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "install-agent-acp-"));
     const binDir = path.join(tempDir, "bin");
     const homeDir = path.join(tempDir, "home");
+    const daemon = path.join(tempDir, "daemon-running");
     tempDirs.push(tempDir);
     fs.mkdirSync(binDir, { recursive: true });
-    createFakeBin("claude-agent-acp", binDir);
     fs.mkdirSync(homeDir, { recursive: true });
-
+    createFakeBin("claude-agent-acp", binDir);
     createFakeBin("codex", binDir);
-    createFakeBin("podman", binDir);
+    createFakeBin("docker", binDir, `#!/bin/sh\n[ "$1" != info ] || [ -f "${daemon}" ]\n`);
+    createFakeBin("colima", binDir, `#!/bin/sh\necho "colima $1"\ntouch "${daemon}"\n`);
+    const env = { ...process.env, HOME: homeDir, PATH: `${binDir}:/usr/bin:/bin`, OMNIHARNESS_DOCKER_BIN: "" };
 
-    const result = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--dry-run", "--codex-acp=docker"], {
+    const install = spawnSync("/bin/bash", ["scripts/install-agent-acp.sh", "--only=codex", "--codex-acp=docker"], {
       cwd: process.cwd(),
-      env: {
-        ...process.env,
-        HOME: homeDir,
-        PATH: `${binDir}:/usr/bin:/bin`,
-      },
+      env,
       encoding: "utf8",
     });
+    expect(install.status, install.stderr).toBe(0);
+    expect(install.stdout).toContain("starting Colima");
 
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("would build missing image with `podman build");
+    fs.rmSync(daemon);
+    const wrapper = spawnSync(path.join(homeDir, ".local/bin/codex-acp"), [], { cwd: tempDir, env, encoding: "utf8" });
+    expect(wrapper.status, wrapper.stderr).toBe(0);
+    // stdout belongs to the ACP protocol.
+    expect(wrapper.stdout).toBe("");
+    expect(wrapper.stderr).toContain("colima start");
   });
 });

@@ -49,6 +49,47 @@ node_version_ok() {
   ' "$MIN_NODE" "$MAX_NODE_EXCL" 2>/dev/null
 }
 
+# A Node this launcher downloaded earlier because nothing else worked.
+OWN_NODE_DIR="${HOME:-}/.omniharness/node"
+if ! node_version_ok && [ -x "$OWN_NODE_DIR/bin/node" ]; then
+  export PATH="$OWN_NODE_DIR/bin:$PATH"
+fi
+
+# nvm refuses to install on a Mac without Apple's developer tools, so fetch the
+# official build straight from nodejs.org and check it against the published hash.
+download_node() {
+  local major="${1%%.*}" os arch base sums name expected work
+  command -v curl >/dev/null 2>&1 || return 1
+  case "$(uname -s)" in
+    Darwin) os="darwin" ;;
+    Linux) os="linux" ;;
+    *) return 1 ;;
+  esac
+  case "$(uname -m)" in
+    arm64 | aarch64) arch="arm64" ;;
+    x86_64 | amd64) arch="x64" ;;
+    *) return 1 ;;
+  esac
+  base="https://nodejs.org/dist/latest-v${major}.x"
+  sums="$(curl -fsSL "$base/SHASUMS256.txt")" || return 1
+  read -r expected name < <(printf '%s\n' "$sums" | grep -E "node-v[0-9.]+-${os}-${arch}\.tar\.gz\$") || return 1
+  echo "[omniharness] Downloading Node.js into $OWN_NODE_DIR..." >&2
+  mkdir -p "$HOME/.omniharness"
+  work="$(mktemp -d "$HOME/.omniharness/node-download.XXXXXX")" || return 1
+  if curl -fsSL "$base/$name" -o "$work/node.tar.gz" \
+    && [ "$({ shasum -a 256 "$work/node.tar.gz" 2>/dev/null || sha256sum "$work/node.tar.gz"; } | cut -d' ' -f1)" = "$expected" ] \
+    && mkdir "$work/node" \
+    && tar -xzf "$work/node.tar.gz" -C "$work/node" --strip-components=1; then
+    rm -rf "$OWN_NODE_DIR"
+    mv "$work/node" "$OWN_NODE_DIR"
+    rm -rf "$work"
+    export PATH="$OWN_NODE_DIR/bin:$PATH"
+    return 0
+  fi
+  rm -rf "$work"
+  return 1
+}
+
 if ! node_version_ok && [ "${OMNIHARNESS_SKIP_NODE_AUTOINSTALL:-0}" != "1" ]; then
   echo "[omniharness] Node $(node --version 2>/dev/null || echo 'missing') is unsupported (need >=$MIN_NODE <$MAX_NODE_EXCL); switching via nvm..." >&2
 
@@ -68,6 +109,11 @@ if ! node_version_ok && [ "${OMNIHARNESS_SKIP_NODE_AUTOINSTALL:-0}" != "1" ]; th
     nvm install "$NODE_TARGET" >/dev/null 2>&1
     nvm use "$NODE_TARGET" >/dev/null 2>&1
     set -eu
+  fi
+
+  if ! node_version_ok; then
+    hash -r
+    download_node "$NODE_TARGET" || echo "[omniharness] Could not download Node.js from nodejs.org." >&2
   fi
 fi
 
@@ -178,6 +224,15 @@ if [ ! -d "$ROOT_DIR/node_modules" ] \
   || [ ! -f "$ROOT_DIR/node_modules/.modules.yaml" ] \
   || [ ! -d "$ROOT_DIR/node_modules/.pnpm" ] \
   || [ "$INSTALLED_DEPENDENCY_FINGERPRINT" != "$CURRENT_DEPENDENCY_FINGERPRINT" ]; then
+  # node-pty has no ready-made Linux build, so it is compiled during the install.
+  if [ "$(uname -s)" = "Linux" ]; then
+    for build_tool in python3 make g++; do
+      if ! command -v "$build_tool" >/dev/null 2>&1; then
+        echo "OmniHarness needs python3, make and g++ to install. On Debian or Ubuntu run: sudo apt install build-essential python3" >&2
+        exit 1
+      fi
+    done
+  fi
   echo "[omniharness] Installing dependencies with $PACKAGE_MANAGER..."
   env pnpm_config_dangerously_allow_all_builds=true "${PNPM_CMD[@]}" install
   node --input-type=module - "$DEPENDENCY_FINGERPRINT_FILE" "$CURRENT_DEPENDENCY_FINGERPRINT" <<'NODE'

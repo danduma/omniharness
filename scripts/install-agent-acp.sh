@@ -33,15 +33,8 @@ if [ -z "$CLAUDE_ACP_NPM_ROOT" ] && [ -n "${HOME:-}" ]; then
   CLAUDE_ACP_NPM_ROOT="$HOME/.local/share/omniharness/claude-acp"
 fi
 
-if [ -z "$DOCKER_BIN" ]; then
-  if command -v docker >/dev/null 2>&1; then
-    DOCKER_BIN="docker"
-  elif command -v podman >/dev/null 2>&1; then
-    DOCKER_BIN="podman"
-  else
-    DOCKER_BIN="docker"
-  fi
-fi
+# Colima provides the daemon where there is none; the client is always docker.
+DOCKER_BIN="${DOCKER_BIN:-docker}"
 
 for arg in "$@"; do
   case "$arg" in
@@ -612,7 +605,7 @@ docker_image_exists() {
 
 ensure_container_runtime() {
   if ! have_command "$DOCKER_BIN"; then
-    echo "  -> cannot install Docker-backed \`codex-acp\`: $DOCKER_BIN is not on PATH" >&2
+    echo "  -> cannot install Docker-backed \`codex-acp\`: $DOCKER_BIN is not on PATH. On a Mac, run: brew install colima docker" >&2
     return 1
   fi
 
@@ -620,15 +613,15 @@ ensure_container_runtime() {
     return 0
   fi
 
-  if [ "$(basename "$DOCKER_BIN")" = "podman" ]; then
-    echo "  -> starting Podman machine for Docker-backed \`codex-acp\`"
-    podman machine start >/dev/null 2>&1 || true
+  if have_command colima; then
+    echo "  -> starting Colima for Docker-backed \`codex-acp\`"
+    colima start </dev/null >&2 || true
     if "$DOCKER_BIN" info >/dev/null 2>&1; then
       return 0
     fi
   fi
 
-  echo "  -> cannot install Docker-backed \`codex-acp\`: $DOCKER_BIN is installed but its daemon/machine is not reachable" >&2
+  echo "  -> cannot install Docker-backed \`codex-acp\`: $DOCKER_BIN is installed but its daemon is not reachable. Start it, for example with: colima start" >&2
   return 1
 }
 
@@ -656,8 +649,8 @@ if ! command -v "$DOCKER_BIN" >/dev/null 2>&1; then
 fi
 
 if ! "$DOCKER_BIN" info >/dev/null 2>&1; then
-  if [ "$(basename "$DOCKER_BIN")" = "podman" ]; then
-    podman machine start >/dev/null 2>&1 || true
+  if command -v colima >/dev/null 2>&1; then
+    colima start </dev/null >&2 || true
   fi
 fi
 
