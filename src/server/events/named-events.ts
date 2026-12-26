@@ -286,7 +286,7 @@ export type RuntimeEvent =
   | {
       kind: "runtime.agent_reap_skipped";
       workerId: string;
-      reason: "active_goal" | "armed_wake";
+      reason: "active_goal" | "armed_wake" | "running_server";
     }
   | {
       kind: "runtime.armed_wake_persisted";

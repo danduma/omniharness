@@ -76,6 +76,7 @@ import {
 } from "./worker-pool";
 import { MemoryTracer } from "./memory-trace";
 import { hasArmedWake } from "./acp/armed-wakes";
+import { hasRunningServer, RUNNING_SERVER_MAX_IDLE_MS } from "./running-servers";
 import {
   resolveRuntimeResourceSettings,
   RUNTIME_RESOURCE_SETTING_KEYS,
@@ -1254,8 +1255,10 @@ export class AgentRuntimeManager {
   }
 
   /**
-   * Stop idle agents, except those pursuing a goal or waiting on a wake they
-   * armed (Monitor, ScheduleWakeup). Such an agent ends its turn while the work
+   * Stop idle agents, except those running a server for the user, pursuing a
+   * goal, or waiting on a wake they armed (Monitor, ScheduleWakeup). A server
+   * the agent started dies with it, which broke the link it had just given the
+   * user. An agent with a goal or a wake ends its turn while the work
    * it started runs in the background and is woken by that work's
    * notification. Reaping it killed the agent and its monitors, so the
    * notification had nothing to wake and the work stalled until the user
@@ -1279,7 +1282,11 @@ export class AgentRuntimeManager {
         if (!record || !this.isStaleIdleAgent(record, now)) continue;
         const skipReason = goalHolders.has(name)
           ? "active_goal"
-          : hasArmedWake(record, now) ? "armed_wake" : null;
+          : hasArmedWake(record, now)
+            ? "armed_wake"
+            : await this.isRunningServer(record, now) ? "running_server" : null;
+        // The server check yields, so the agent may have started a turn since.
+        if (this.agents.get(name) !== record || !this.isStaleIdleAgent(record, Date.now())) continue;
         if (skipReason) {
           if (this.reapSkippedIdleSince.get(name) !== record.updatedAt) {
             this.reapSkippedIdleSince.set(name, record.updatedAt);
@@ -1301,6 +1308,18 @@ export class AgentRuntimeManager {
       }
     } finally {
       this.idleReapInFlight = false;
+    }
+  }
+
+  private async isRunningServer(record: AgentRecord, now: number) {
+    const pid = record.child.pid;
+    if (pid === undefined || now - Date.parse(record.updatedAt) >= RUNNING_SERVER_MAX_IDLE_MS) return false;
+    try {
+      return await hasRunningServer(pid);
+    } catch (error) {
+      // Without lsof this would fail for every agent, and none would ever be stopped.
+      process.stderr.write(`[runtime-sweep] could not check ${record.name} for running servers: ${describeUnknownError(error)}\n`);
+      return false;
     }
   }
 

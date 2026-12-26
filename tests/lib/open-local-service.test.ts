@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isRunnerOnThisMachine, parseLocalServiceUrl } from "@/lib/use-open-local-service";
+import { isRunnerOnThisMachine, parseLocalServiceUrl, failureMessage } from "@/lib/use-open-local-service";
 import { askLocalhostForRunner } from "@/runtime-api/local-runner";
 
 describe("localhost links", () => {
@@ -42,5 +42,12 @@ describe("localhost links", () => {
     await expect(askLocalhostForRunner("mine", 3050)).resolves.toBe(false);
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     await expect(askLocalhostForRunner("mine", 3050)).resolves.toBe(false);
+  });
+});
+
+describe("localhost link failures", () => {
+  it("names the computer that answered, not just localhost", () => {
+    expect(failureMessage({ code: "local_port.not_listening" }, 3066, "MiniMax"))
+      .toBe("MiniMax has nothing running on port 3066. Ask the agent to start it again.");
   });
 });

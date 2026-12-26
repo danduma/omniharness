@@ -357,7 +357,7 @@
   "localLink.action": "ローカルリンクを開く",
   "localLink.tailscaleUnavailable": "この会話を実行しているコンピューターで Tailscale が接続されていません。接続してからもう一度お試しください。",
   "localLink.httpsUnavailable": "Tailscale の管理コンソールで HTTPS 証明書を有効にしてから、もう一度お試しください。",
-  "localLink.notListening": "localhost:{port} では何も実行されていません。エージェントに再起動を依頼してください。",
+  "localLink.notListening": "{machine} のポート {port} では何も実行されていません。エージェントに再起動を依頼してください。",
   "localLink.reserved": "ポート {port} は OmniHarness が使用しているため、この方法では開けません。",
   "localLink.clickAgain": "ブラウザが新しいタブをブロックしました。localhost:{port} へのリンクをもう一度クリックしてください。",
   "localLink.failed": "Tailscale 経由で localhost:{port} を開けませんでした。",

@@ -357,7 +357,7 @@
   "localLink.action": "Apri link locale",
   "localLink.tailscaleUnavailable": "Tailscale non è connesso sul computer che esegue questa conversazione. Connettilo e riprova.",
   "localLink.httpsUnavailable": "Attiva i certificati HTTPS nella console di amministrazione di Tailscale e riprova.",
-  "localLink.notListening": "Nulla è in esecuzione su localhost:{port}. Chiedi all'agente di riavviarlo.",
+  "localLink.notListening": "Su {machine} non è in esecuzione nulla sulla porta {port}. Chiedi all'agente di riavviarlo.",
   "localLink.reserved": "La porta {port} appartiene a OmniHarness e non può essere aperta in questo modo.",
   "localLink.clickAgain": "Il browser ha bloccato la nuova scheda. Fai di nuovo clic sul link a localhost:{port}.",
   "localLink.failed": "Impossibile aprire localhost:{port} tramite Tailscale.",

@@ -16,6 +16,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { AgentRuntimeManager } from "@/server/agent-runtime/manager";
 import { ARMED_WAKE_GRACE_MS } from "@/server/agent-runtime/acp/armed-wakes";
+import { agentWorkProcesses, RUNNING_SERVER_MAX_IDLE_MS } from "@/server/agent-runtime/running-servers";
 import { acquireWorkerSpawnResources } from "@/server/agent-runtime/resource-admission";
 import { __resetNamedEventsForTests, getNamedEventsSince } from "@/server/events/named-events";
 
@@ -287,6 +288,65 @@ describe("AgentRuntimeManager idle-agent sweep", () => {
       if (manager.agents.has("armed-wake")) await manager.stopAgent("armed-wake");
       manager.shutdownPools();
     }
+  });
+
+  // An agent rebuilt a website, left it running and linked to it. The reaper
+  // stopped the agent half an hour later and the site went down with it.
+  it("keeps idle agents whose server is still running, then reaps them once it stops", async () => {
+    const dir = createTempDir("omni-reaper-server-");
+    const pidFile = join(dir, "server.pid");
+    const command = createExecutable(dir, "acp-with-server.js", `${minimalAcpScript}
+const server = require("child_process").spawn(process.execPath, ["-e",
+  "require('http').createServer().listen(0, '127.0.0.1', () => console.log('up'))"], { stdio: ["ignore", "pipe", "ignore"] });
+server.stdout.once("data", () => require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(server.pid)));
+`);
+    const manager = new AgentRuntimeManager({
+      env: {
+        ...process.env,
+        OMNIHARNESS_AGENT_EXIT_GRACE_MS: "10000",
+        OMNIHARNESS_AGENT_IDLE_TIMEOUT_MS: "1000",
+        OMNIHARNESS_RUNTIME_SWEEP_INTERVAL_MS: "30",
+        OMNIHARNESS_MEMORY_TRACE: "0",
+      } as Record<string, string>,
+      findGoalHoldingAgents: async () => new Set<string>(),
+    });
+    let serverPid = 0;
+    try {
+      await manager.startAgent({ type: "opencode", name: "server-owner", cwd: dir, command, args: [] });
+      await vi.waitFor(() => { serverPid = Number(readFileSync(pidFile, "utf8")); expect(serverPid).toBeGreaterThan(0); }, { timeout: 5_000 });
+      const record = manager.agents.get("server-owner")!;
+      record.state = "idle";
+      record.updatedAt = new Date(Date.now() - 5_000).toISOString();
+
+      await vi.waitFor(() => {
+        expect(getNamedEventsSince(0).events.map((entry) => entry.event)).toContainEqual(
+          { kind: "runtime.agent_reap_skipped", workerId: "server-owner", reason: "running_server" },
+        );
+      }, { timeout: 5_000 });
+      expect(manager.agents.get("server-owner")?.state).toBe("idle");
+
+      process.kill(serverPid);
+      serverPid = 0;
+      await vi.waitFor(() => expect(manager.agents.has("server-owner")).toBe(false), { timeout: 8_000 });
+    } finally {
+      if (serverPid) process.kill(serverPid);
+      if (manager.agents.has("server-owner")) await manager.stopAgent("server-owner");
+      manager.shutdownPools();
+    }
+  });
+
+  it("does not count the agent's own MCP servers, or other processes, as servers it runs", () => {
+    const processes = [
+      { pid: 10, ppid: 1, command: "claude-acp" },
+      { pid: 11, ppid: 10, command: "claude" },
+      { pid: 12, ppid: 11, command: "node /x/scripts/omni-peers-mcp.mjs" },
+      { pid: 13, ppid: 12, command: "node helper.js" },
+      { pid: 14, ppid: 11, command: "zsh -c pnpm start" },
+      { pid: 15, ppid: 14, command: "next-server" },
+      { pid: 20, ppid: 1, command: "postgres" },
+    ];
+    expect([...agentWorkProcesses(processes, 10)].sort()).toEqual([11, 14, 15]);
+    expect(RUNNING_SERVER_MAX_IDLE_MS).toBeGreaterThan(12 * 60 * 60_000);
   });
 
   it("reaps nothing when the goal lookup fails", async () => {

@@ -115,6 +115,10 @@ without use, or when OmniHarness stops. Your saved Serve routes are not changed.
 While the address is open, any device your tailnet access rules allow can reach
 that server, and it does not ask for the OmniHarness password.
 
+A Claude agent's background servers stop when OmniHarness stops the agent, which
+normally happens after 30 idle minutes. An agent with a server still running is
+kept for up to 24 hours after its last activity, so its links keep working.
+
 OmniHarness's own ports cannot be opened this way. A page whose scripts call a
 second server at a hardcoded `localhost` address will load, but those calls fail
 on the phone.

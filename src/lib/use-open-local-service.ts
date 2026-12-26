@@ -86,11 +86,12 @@ export async function openLocalService(options: {
   }
 }
 
-function failureMessage(error: unknown, port: number) {
+/** `machine` is the computer that answered: "localhost" alone reads as the one in front of the user. */
+export function failureMessage(error: unknown, port: number, machine: string) {
   switch ((error as { code?: unknown } | null)?.code) {
     case "local_port.tailscale_unavailable": return t("localLink.tailscaleUnavailable");
     case "local_port.https_unavailable": return t("localLink.httpsUnavailable");
-    case "local_port.not_listening": return t("localLink.notListening", { port });
+    case "local_port.not_listening": return t("localLink.notListening", { port, machine });
     case "local_port.reserved": return t("localLink.reserved", { port });
     default: return t("localLink.failed", { port });
   }
@@ -126,7 +127,7 @@ export function useOpenLocalService() {
       openExternal: native ? (url) => native.openExternal({ url }) : undefined,
     }).then(
       (opened) => { if (!opened) showError(t("localLink.clickAgain", { port: service.port })); },
-      (error) => showError(failureMessage(error, service.port)),
+      (error) => showError(failureMessage(error, service.port, connection?.runnerName ?? new URL(getOrigin()).hostname)),
     );
     return true;
   }, [getOrigin, registry, runtimeApis]);
