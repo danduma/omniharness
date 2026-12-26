@@ -2,6 +2,7 @@ import { errorResponse } from "@/server/api-errors";
 import { requireApiSession } from "@/server/auth/guards";
 import { sendConversationMessage, type WorkerPreferencePatch } from "@/server/conversations/send-message";
 import { normalizeChatAttachments } from "@/lib/chat-attachments";
+import { parseElicitationReplyContext } from "@/lib/acp/elicitation-questions";
 import { db } from "@/server/db";
 import { runs } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
@@ -107,6 +108,7 @@ export const handleConversationMessagesRequest: OmniHttpHandler = async (request
         attachments,
         busyAction,
         preferencePatch,
+        questionReply: parseElicitationReplyContext(body?.questionReply),
       });
       probe.mark("sendConversationMessage");
       const response = Response.json(result);

@@ -9,6 +9,7 @@ import { notifyEventStreamSubscribers } from "@/server/events/live-updates";
 import { reconcileRunRecovery } from "@/server/runs/recovery-reconciler";
 import { isAgentBusyError } from "@/server/bridge-client/retry";
 import { appendAttachmentContext, normalizeChatAttachments, resolveImageAttachments, serializeChatAttachments, type ChatAttachment } from "@/lib/chat-attachments";
+import { elicitationReplyContent } from "@/lib/acp/elicitation-questions";
 import { getAppDataPath } from "@/server/app-root";
 import type { AgentPeerSender } from "@/shared/agent-peers";
 import { serializeMessageRecord } from "./message-records";
@@ -43,7 +44,6 @@ type WorkerSnapshot = Awaited<ReturnType<typeof getAgent>>;
 export type WorkerResponseRun = Pick<typeof runs.$inferSelect, "id" | "mode">;
 type PendingElicitation = NonNullable<WorkerSnapshot["pendingElicitations"]>[number];
 type ElicitationSchema = PendingElicitation["requestedSchema"];
-type ElicitationContent = Record<string, string | number | boolean | string[]>;
 
 export class EmptyQueuedWorkerOutputError extends Error {
   constructor(
@@ -316,21 +316,6 @@ export function selectPendingWorkerElicitation(snapshot: WorkerSnapshot | null):
   return null;
 }
 
-function elicitationAnswerContent(text: string, requestedSchema: ElicitationSchema | null | undefined): ElicitationContent {
-  const properties = requestedSchema?.properties ?? {};
-  const propertyNames = Object.keys(properties);
-  if (propertyNames.includes("customAnswer")) {
-    return { customAnswer: text };
-  }
-
-  const nonCustomFields = propertyNames.filter((name) => name !== "customAnswer");
-  if (nonCustomFields.length === 1 && nonCustomFields[0]) {
-    return { [nonCustomFields[0]]: text };
-  }
-
-  return { response: text };
-}
-
 async function answerPendingWorkerElicitation(args: {
   run: typeof runs.$inferSelect;
   worker: typeof workers.$inferSelect;
@@ -346,7 +331,7 @@ async function answerPendingWorkerElicitation(args: {
   try {
     await respondElicitation(args.worker.id, {
       action: "accept",
-      content: elicitationAnswerContent(args.content, elicitation.requestedSchema),
+      content: elicitationReplyContent(args.content, elicitation.requestedSchema),
     });
   } catch (error) {
     if (!isElicitationNoLongerPendingError(error)) {

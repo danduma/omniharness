@@ -25,6 +25,7 @@ import { readWorkerAllocatedAccountId } from "@/server/workers/allocated-account
 import { allocateWorkerAccount } from "@/server/accounts/account-allocator";
 import { readRuntimeEnvFromSettings } from "@/server/settings/runtime-env";
 import { appendAttachmentContext, normalizeChatAttachments, parseChatAttachmentsJson, resolveImageAttachments, serializeChatAttachments, type ChatAttachment } from "@/lib/chat-attachments";
+import { elicitationReplyContent, type ElicitationReplyContext } from "@/lib/acp/elicitation-questions";
 import { getAppDataPath } from "@/server/app-root";
 import { normalizeWorkerType, SUPPORTED_WORKER_TYPES, type SupportedWorkerType } from "@/shared/worker-types";
 import {
@@ -73,9 +74,6 @@ import { normalizeReasoningEffort } from "@/shared/reasoning-effort";
 
 type RunRecord = typeof runs.$inferSelect;
 type WorkerRecord = typeof workers.$inferSelect;
-type DirectWorkerSnapshot = Awaited<ReturnType<typeof getAgent>>;
-type ElicitationSchema = NonNullable<DirectWorkerSnapshot["pendingElicitations"]>[number]["requestedSchema"];
-type ElicitationContent = Record<string, string | number | boolean | string[]>;
 
 function canonicalProviderModelAlias(value: string | null | undefined) {
   return value?.trim().toLowerCase().replace(/^openai\//, "") || null;
@@ -370,21 +368,6 @@ async function applyDirectWorkerPermissionMode(run: RunRecord, worker: WorkerRec
   });
 }
 
-function elicitationAnswerContent(text: string, requestedSchema: ElicitationSchema | null | undefined): ElicitationContent {
-  const properties = requestedSchema?.properties ?? {};
-  const propertyNames = Object.keys(properties);
-  if (propertyNames.includes("customAnswer")) {
-    return { customAnswer: text };
-  }
-
-  const nonCustomFields = propertyNames.filter((name) => name !== "customAnswer");
-  if (nonCustomFields.length === 1 && nonCustomFields[0]) {
-    return { [nonCustomFields[0]]: text };
-  }
-
-  return { response: text };
-}
-
 async function answerDirectWorkerElicitation(args: {
   run: RunRecord;
   worker: WorkerRecord;
@@ -395,10 +378,25 @@ async function answerDirectWorkerElicitation(args: {
   messageId: string;
   operationFingerprint: string;
   deliveryOptionsJson: string;
+  questionReply: ElicitationReplyContext | null;
 }) {
   const snapshot = await Promise.resolve(getAgent(args.worker.id)).catch(() => null);
   const elicitation = snapshot?.pendingElicitations?.[0] ?? null;
-  if (!elicitation) {
+  const questionReply = args.questionReply && args.questionReply.requestId === elicitation?.requestId
+    ? args.questionReply
+    : null;
+  if (args.questionReply && !questionReply) {
+    // The form the user was looking at has closed. Its picks must not leak
+    // into another question; the message itself is still delivered.
+    emitNamedEvent({
+      kind: "elicitation.reply_stale",
+      runId: args.run.id,
+      workerId: args.worker.id,
+      requestId: args.questionReply.requestId,
+      pendingRequestId: elicitation?.requestId ?? null,
+    });
+  }
+  if (!elicitation || (!questionReply && args.run.status !== "awaiting_user")) {
     return null;
   }
 
@@ -443,7 +441,7 @@ async function answerDirectWorkerElicitation(args: {
       await db.insert(messages).values(userMessage);
       await respondElicitation(args.worker.id, {
         action: "accept",
-        content: elicitationAnswerContent(args.workerText || args.userText, elicitation.requestedSchema),
+        content: elicitationReplyContent(args.workerText || args.userText, elicitation.requestedSchema, questionReply),
       });
       await db.update(workers).set({
         status: "working",
@@ -1234,6 +1232,8 @@ type SendConversationMessageArgs = {
   preferredWorkerAccountId?: string | null;
   allowedWorkerTypes?: string[] | string | null;
   preferencePatch?: WorkerPreferencePatch;
+  /** Sent while the user had this question open, so it answers the question. */
+  questionReply?: ElicitationReplyContext | null;
   /** The agent session that sent this, when it was not the user. Requires `busyAction: "queue"`. */
   peerSender?: AgentPeerSender | null;
 };
@@ -1902,6 +1902,8 @@ async function sendConversationMessageUnlocked(args: SendConversationMessageArgs
     busyAction = null,
     peerSender = null,
   } = args;
+  // An open question is the user's to answer, never another agent's.
+  const questionReply = peerSender ? null : args.questionReply ?? null;
   const preferencePatch: WorkerPreferencePatch = args.preferencePatch ?? {
     ...(args.preferredWorkerType?.trim() ? { workerType: { operation: "set", value: args.preferredWorkerType } as const } : {}),
     ...(args.preferredWorkerModel?.trim() ? { model: { operation: "set", value: args.preferredWorkerModel } as const } : {}),
@@ -1970,7 +1972,7 @@ async function sendConversationMessageUnlocked(args: SendConversationMessageArgs
   }
 
   try {
-  if (busyAction === "queue") {
+  const enqueue = async () => {
     const worker = preflightWorker;
     await reconcileWorkerUserMessagesInStream(runId, worker.id);
 
@@ -1995,7 +1997,10 @@ async function sendConversationMessageUnlocked(args: SendConversationMessageArgs
       void flushQueuedWorkerMessagesAfterEnqueue(runId, worker.id);
     });
     return { ok: true, queuedMessage };
-  }
+  };
+  // The turn cannot end until its question is answered, so an answer must not
+  // wait in the queue behind it.
+  if (busyAction === "queue" && !questionReply) return enqueue();
 
   let worker = preflightWorker;
   if (retryableAcceptedMessage && await workerStreamHasProgressAfterMessage(runId, worker.id, retryableAcceptedMessage.id)) {
@@ -2008,7 +2013,7 @@ async function sendConversationMessageUnlocked(args: SendConversationMessageArgs
   const allowCancelledWorkerResume = isWorkerCancelled(worker);
   await reconcileWorkerUserMessagesInStream(runId, worker.id);
 
-  if (run.status === "awaiting_user") {
+  if (run.status === "awaiting_user" || questionReply) {
     const elicitationAnswer = await answerDirectWorkerElicitation({
       run,
       worker,
@@ -2019,6 +2024,7 @@ async function sendConversationMessageUnlocked(args: SendConversationMessageArgs
       messageId: userMessageId,
       operationFingerprint,
       deliveryOptionsJson,
+      questionReply,
     });
     if (elicitationAnswer) {
       await retireMatchingQueuedDirectAnswers({
@@ -2035,6 +2041,8 @@ async function sendConversationMessageUnlocked(args: SendConversationMessageArgs
       };
     }
   }
+
+  if (busyAction === "queue") return enqueue();
 
   // `worker.status` is a persisted snapshot and lags the turn gate, so a steer
   // aimed at a worker that is genuinely mid-turn could miss this branch and

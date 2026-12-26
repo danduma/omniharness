@@ -1087,6 +1087,46 @@ describe("POST /api/conversations/[id]/messages", () => {
     expect(updatedWorker?.status).toBe("working");
   });
 
+  it.each([
+    { name: "answers the open question at once, even when sent to the queue", requestId: 7, answered: true },
+    { name: "does not apply picks from a form that has since closed", requestId: 6, answered: false },
+  ])("$name", async ({ requestId, answered }) => {
+    const planId = randomUUID();
+    const runId = randomUUID();
+    const workerId = `${runId}-worker-1`;
+    const now = new Date();
+    await db.insert(plans).values({ id: planId, path: "vibes/ad-hoc/question-reply.md", status: "running", createdAt: now, updatedAt: now });
+    await db.insert(runs).values({ id: runId, planId, mode: "direct", status: "running", createdAt: now, updatedAt: now });
+    await db.insert(workers).values({
+      id: workerId, runId, type: "antigravity", status: "working", cwd: "/workspace/app",
+      outputLog: "", outputEntriesJson: "[]", currentText: "", lastText: "", createdAt: now, updatedAt: now,
+    });
+    const choice = { type: "string", oneOf: [{ const: "1", title: "Red" }, { const: "2", title: "Blue" }] };
+    mockGetAgent.mockResolvedValueOnce({
+      name: workerId, type: "antigravity", cwd: "/workspace/app", state: "working", sessionId: "s", sessionMode: "full-access",
+      outputEntries: [], currentText: "", lastText: "", stderrBuffer: [], stopReason: null,
+      pendingElicitations: [{
+        requestId: 7, requestedAt: now.toISOString(), sessionId: "s", toolCallId: "t", message: "The agent has 2 questions.",
+        requestedSchema: { type: "object", properties: { q1: choice, q1_other: { type: "string" }, q2: choice, q2_other: { type: "string" } } },
+      }],
+    });
+
+    const response = await POST(new Request(`http://localhost/api/conversations/${runId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ content: "Green", busyAction: "queue", questionReply: { requestId, openQuestion: "q2", content: { q1: "2" } } }),
+    }), { params: Promise.resolve({ id: runId }) });
+
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    if (answered) {
+      expect(payload.message).toMatchObject({ content: "Green", role: "user" });
+      expect(mockRespondElicitation).toHaveBeenCalledWith(workerId, { action: "accept", content: { q1: "2", q2_other: "Green" } });
+    } else {
+      expect(payload.queuedMessage).toMatchObject({ content: "Green" });
+      expect(mockRespondElicitation).not.toHaveBeenCalledWith(workerId, expect.objectContaining({ content: expect.objectContaining({ q1: "2" }) }));
+    }
+  });
+
   it("refuses an elicitation answer whose runtime lookup was overtaken by Stop", async () => {
     const planId = randomUUID();
     const runId = randomUUID();
