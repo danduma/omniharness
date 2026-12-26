@@ -95,6 +95,7 @@ export function createWebRuntimeAPIs(options: WebRuntimeApiOptions = {}): Runtim
         nextSource.addEventListener("exit", emit);
         nextSource.addEventListener("update_error", emit);
         nextSource.addEventListener("worker.entry_appended", emit);
+        nextSource.addEventListener("worker.branch_superseded", emit);
         nextSource.addEventListener("stream.resync_required", emit);
         nextSource.addEventListener("auth.session_revoked", emit);
         nextSource.addEventListener("runner.stopping", emit);

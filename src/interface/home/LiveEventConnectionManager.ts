@@ -11,6 +11,7 @@ import {
 import { safeSetBrowserStorageItem } from "@/lib/browser-storage";
 import type { EventStreamState } from "./types";
 import { workerEntriesManager } from "./WorkerEntriesManager";
+import { conversationTranscriptManager, type ConversationTranscriptManager } from "./ConversationTranscriptManager";
 import { sidebarWorkerActivityManager, type SidebarWorkerActivityManager } from "./SidebarWorkerActivityManager";
 import { acpPlanManager, type AcpPlanManager } from "./AcpPlanManager";
 import type { GoalSnapshot } from "@/shared/goal-plan";
@@ -45,7 +46,8 @@ interface LiveEventConnectionManagerOptions {
     fallback: Partial<AppErrorDescriptor>,
   ) => Promise<SnapshotPollResult>;
   getSnapshotChecksum?: () => string | null | undefined;
-  workerEntries?: Pick<typeof workerEntriesManager, "onKnownSeqs" | "onStreamResync" | "onWakeUp">;
+  workerEntries?: Pick<typeof workerEntriesManager, "onKnownSeqs" | "onStreamResync" | "onWakeUp"> & Partial<Pick<typeof workerEntriesManager, "onBranchSuperseded" | "hasSubscribers">>;
+  conversationTranscript?: Pick<ConversationTranscriptManager, "onWakeUp" | "onBranchSuperseded" | "onStreamResync">;
   planManager?: Pick<AcpPlanManager, "onKnownSeqs" | "onStreamResync" | "onWakeUp">;
   sidebarWorkerActivity?: Pick<SidebarWorkerActivityManager, "onKnownSeqs" | "onWakeUp">;
   applyUpdate: (state: EventStreamState) => void;
@@ -192,7 +194,8 @@ export class LiveEventConnectionManager {
   private readonly selectedRunId?: string | null;
   private readonly events: Pick<RuntimeAPIs["events"], "snapshot" | "open">;
   private readonly getSnapshotChecksum?: () => string | null | undefined;
-  private readonly workerEntries: Pick<typeof workerEntriesManager, "onKnownSeqs" | "onStreamResync" | "onWakeUp">;
+  private readonly workerEntries: Pick<typeof workerEntriesManager, "onKnownSeqs" | "onStreamResync" | "onWakeUp"> & Partial<Pick<typeof workerEntriesManager, "onBranchSuperseded" | "hasSubscribers">>;
+  private readonly conversationTranscript: Pick<ConversationTranscriptManager, "onWakeUp" | "onBranchSuperseded" | "onStreamResync">;
   private readonly planManager: Pick<AcpPlanManager, "onKnownSeqs" | "onStreamResync" | "onWakeUp">;
   private readonly sidebarWorkerActivity: Pick<SidebarWorkerActivityManager, "onKnownSeqs" | "onWakeUp">;
   private readonly applyUpdate: (state: EventStreamState) => void;
@@ -227,6 +230,7 @@ export class LiveEventConnectionManager {
     });
     this.getSnapshotChecksum = options.getSnapshotChecksum;
     this.workerEntries = options.workerEntries ?? workerEntriesManager;
+    this.conversationTranscript = options.conversationTranscript ?? conversationTranscriptManager;
     this.planManager = options.planManager ?? acpPlanManager;
     this.sidebarWorkerActivity = options.sidebarWorkerActivity ?? sidebarWorkerActivityManager;
     this.applyUpdate = options.applyUpdate;
@@ -298,6 +302,8 @@ export class LiveEventConnectionManager {
           this.handleUpdateErrorEvent(streamEvent.payload);
         } else if (streamEvent.kind === "worker.entry_appended") {
           this.handleWorkerEntryAppended(streamEvent.payload);
+        } else if (streamEvent.kind === "worker.branch_superseded") {
+          this.handleWorkerBranchSuperseded(streamEvent.payload);
         } else if (streamEvent.kind === "worker.plan_updated" || streamEvent.kind === "worker.plan_boundary_started") {
           this.handlePlanWakeUp(streamEvent.payload);
         } else if (streamEvent.kind?.startsWith("goal.")) {
@@ -376,12 +382,46 @@ export class LiveEventConnectionManager {
       if (!workerId || seq == null) {
         return;
       }
+      const hasDirectWorkerSubscriber = this.workerEntries.hasSubscribers?.(workerId) ?? false;
       this.workerEntries.onWakeUp({ workerId, seq });
+      if (runId) {
+        this.conversationTranscript.onWakeUp({
+          runId,
+          workerId,
+          seq,
+          hasDirectWorkerSubscriber,
+        });
+      }
       this.planManager.onWakeUp({ workerId, seq, runId });
       this.sidebarWorkerActivity.onWakeUp({ workerId, seq, runId });
     } catch {
       // Malformed frames are ignored — the next valid frame (or the
       // periodic snapshot poll) will re-sync any missed entries.
+    }
+  }
+
+  private handleWorkerBranchSuperseded(payload: unknown) {
+    try {
+      const data = payload as {
+        runId?: unknown;
+        workerId?: unknown;
+        fromSeq?: unknown;
+        throughSeq?: unknown;
+      };
+      const runId = typeof data.runId === "string" ? data.runId : null;
+      const workerId = typeof data.workerId === "string" ? data.workerId : null;
+      const fromSeq = typeof data.fromSeq === "number" ? data.fromSeq : null;
+      const throughSeq = typeof data.throughSeq === "number" ? data.throughSeq : null;
+      if (!workerId || fromSeq == null || throughSeq == null) {
+        return;
+      }
+      this.workerEntries.onBranchSuperseded?.({ workerId, fromSeq, throughSeq });
+      if (runId) {
+        this.conversationTranscript.onBranchSuperseded({ runId, workerId, fromSeq, throughSeq });
+      }
+    } catch {
+      // Malformed frames are ignored — the next snapshot carries the durable
+      // `supersededSeqRanges` column per worker.
     }
   }
 
@@ -433,6 +473,7 @@ export class LiveEventConnectionManager {
 
   private async handleStreamResyncRequired() {
     this.workerEntries.onStreamResync();
+    this.conversationTranscript.onStreamResync();
     this.planManager.onStreamResync();
     this.onStreamResync?.();
     if (!this.active || this.reconnectingAfterResync) {

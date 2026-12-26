@@ -565,4 +565,27 @@ describe("WorkerEntriesManager.hasEverLoaded", () => {
     await manager.ensureLoaded("w1");
     expect(manager.hasEverLoaded("w1")).toBe(true);
   });
+
+  it("evicts superseded entries immediately without breaking cursor continuity and tracks subscribers", async () => {
+    const listEntries = vi.fn(async () => ({
+      entries: [entry(1), entry(2), entry(3)],
+      latestSeq: 3,
+      hasOlder: false,
+    }));
+    const manager = new WorkerEntriesManager({ listEntries });
+    expect(manager.hasSubscribers("w1")).toBe(false);
+    const unsub = manager.subscribe("w1", () => {});
+    expect(manager.hasSubscribers("w1")).toBe(true);
+
+    await manager.ensureLoaded("w1");
+    manager.onBranchSuperseded({ workerId: "w1", fromSeq: 2, throughSeq: 3 });
+
+    const state = manager.getState("w1");
+    expect(state.entries.map((item) => item.seq)).toEqual([1]);
+    expect(state.latestContiguousSeq).toBe(3);
+    expect(state.latestKnownSeq).toBe(3);
+
+    unsub();
+    expect(manager.hasSubscribers("w1")).toBe(false);
+  });
 });

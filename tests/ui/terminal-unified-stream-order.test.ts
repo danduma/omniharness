@@ -584,6 +584,38 @@ test("a rewound message renders once, at its re-delivery, not back where it was 
   expect(html.indexOf("when I reload it opens the same video")).toBeLessThan(html.indexOf("Answer after the edit"));
 });
 
+test("renders edited user message content immediately before the replacement worker writes its new stream entry", () => {
+  Object.assign(globalThis, { React });
+
+  const entries: WorkerEntry[] = [
+    {
+      id: "edited-msg-1",
+      seq: 119,
+      type: "user_input",
+      text: "Can you connect to my email",
+      timestamp: "2026-12-26T06:22:29.048Z",
+      authorRole: "user",
+      attachments: [],
+    },
+  ];
+
+  const html = renderToStaticMarkup(React.createElement(Terminal, {
+    entries,
+    userMessages: [
+      {
+        id: "edited-msg-1",
+        content: "But do apps get access to the user's data?",
+        editedFromMessageId: "edited-msg-1",
+        createdAt: "2026-12-26T06:22:29.000Z",
+      },
+    ],
+    showTextSizeControl: false,
+  }));
+
+  expect(html).toContain("But do apps get access to the user&#x27;s data?");
+  expect(html).not.toContain("Can you connect to my email");
+});
+
 test("ordering does not flip from seq to timestamp when the transcript page arrives", () => {
   Object.assign(globalThis, { React });
 

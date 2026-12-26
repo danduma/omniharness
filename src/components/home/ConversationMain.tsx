@@ -302,14 +302,32 @@ const ConversationMain = memo(function ConversationMain({
   });
   // The server re-parses `supersededSeqRanges` into a fresh array on every
   // snapshot, so depending on it by identity would invalidate the merge below
-  // on every frame even though its contents almost never change. The list is
-  // tiny (usually empty), so round-tripping it is far cheaper than the rebuild
-  // it prevents.
-  const supersededSeqRangesKey = JSON.stringify(primaryConversationAgent?.supersededSeqRanges ?? []);
-  const supersededSeqRanges = useMemo(
-    () => JSON.parse(supersededSeqRangesKey) as SupersededSeqRange[],
-    [supersededSeqRangesKey],
+  // on every frame even though its contents almost never change. Collect ranges
+  // across *every* worker in the run (not just the primary one) so an edit or
+  // retry that supersedes a prior worker and spawns a replacement never lets
+  // the old worker's cached transcript entries reappear when the primary flips.
+  const supersededSeqRangesByWorkerKey = JSON.stringify(
+    Object.fromEntries(
+      conversationAgents
+        .filter((agent) => (agent.supersededSeqRanges?.length ?? 0) > 0)
+        .map((agent) => [agent.name, agent.supersededSeqRanges!]),
+    ),
   );
+  const supersededSeqRangesByWorker = useMemo(
+    () => JSON.parse(supersededSeqRangesByWorkerKey) as Record<string, SupersededSeqRange[]>,
+    [supersededSeqRangesByWorkerKey],
+  );
+  const workerOrder = useMemo(() => {
+    const ordered = [...conversationTranscript.workerIds];
+    const seen = new Set(ordered);
+    for (const agent of conversationAgents) {
+      if (agent.name && !seen.has(agent.name)) {
+        seen.add(agent.name);
+        ordered.push(agent.name);
+      }
+    }
+    return ordered;
+  }, [conversationAgents, conversationTranscript.workerIds]);
   // Memoized because this array is the `entries` prop Terminal keys its
   // activity derivation on. Rebuilding it every render handed Terminal a new
   // reference each time, so the activity rebuild — measured at ~3ms for a
@@ -319,15 +337,15 @@ const ConversationMain = memo(function ConversationMain({
     () => selectDirectConversationEntries({
       transcriptEntries: conversationTranscript.entries,
       directWorkerEntries: directWorkerStream.entries,
-      supersededSeqRanges,
+      supersededSeqRangesByWorker,
       primaryWorkerId: primaryConversationWorkerId,
-      workerOrder: conversationTranscript.workerIds,
+      workerOrder,
     }),
     [
       conversationTranscript.entries,
-      conversationTranscript.workerIds,
+      workerOrder,
       directWorkerStream.entries,
-      supersededSeqRanges,
+      supersededSeqRangesByWorker,
       primaryConversationWorkerId,
     ],
   );

@@ -339,7 +339,7 @@ test("direct-control terminal user messages render attachment metadata", () => {
   expect(terminalSource).toContain('attachments: message.attachments ?? []');
   expect(terminalSource).toContain('actions: entry.entry.type === "user_input" ? getUserMessageActions?.({');
   expect(terminalSource).toContain('id: entry.entry.id,');
-  expect(terminalSource).toContain('content: entry.entry.text,');
+  expect(terminalSource).toContain('content: authoritativeText,');
   expect(terminalSource).toContain('createdAt: authoritativeTimestamp,');
   expect(terminalSource).toContain('activity.attachments.length > 0');
   expect(terminalSource).toContain('className="max-w-none whitespace-pre-wrap break-words [overflow-wrap:anywhere]"');

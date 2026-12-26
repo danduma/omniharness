@@ -299,4 +299,28 @@ describe("shouldShowDirectWorkerStreamInitialLoading", () => {
       supersededSeqRanges: [],
     })).toEqual(entries);
   });
+
+  it("still filters a prior worker's superseded branch after primaryWorkerId switches to a replacement worker", () => {
+    const keptTurn = { ...entry(116), id: "turn-1-answer", text: "first answer", workerId: "worker-1" };
+    const oldEditedPrompt = { ...entry(119), id: "msg-2", type: "user_input" as const, text: "old prompt", workerId: "worker-1" };
+    const discardedOldAnswer = { ...entry(133), id: "old-answer", text: "Depends on which you mean:", workerId: "worker-1" };
+    const newEditedPrompt = { ...entry(7), id: "msg-2", type: "user_input" as const, text: "edited prompt", timestamp: "2026-12-26T06:26:02.190Z" };
+    const newAnswer = { ...entry(56), id: "new-answer", text: "new answer", timestamp: "2026-12-26T06:26:40.099Z" };
+
+    const selected = selectDirectConversationEntries({
+      transcriptEntries: [keptTurn, oldEditedPrompt, discardedOldAnswer],
+      directWorkerEntries: [newEditedPrompt, newAnswer],
+      supersededSeqRangesByWorker: {
+        "worker-1": [{ from: 119, through: 138 }],
+      },
+      primaryWorkerId: "worker-2",
+      workerOrder: ["worker-1", "worker-2"],
+    });
+
+    expect(selected.map((item) => ({ id: item.id, text: item.text }))).toEqual([
+      { id: "turn-1-answer", text: "first answer" },
+      { id: "msg-2", text: "edited prompt" },
+      { id: "new-answer", text: "new answer" },
+    ]);
+  });
 });

@@ -109,6 +109,7 @@ export function createLegacyLiveEventAPIs(options: {
         "update",
         "update_error",
         "worker.entry_appended",
+        "worker.branch_superseded",
         "worker.plan_updated",
         "worker.plan_boundary_started",
         "stream.resync_required",

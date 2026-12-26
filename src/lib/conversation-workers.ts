@@ -21,6 +21,8 @@ export type ConversationWorkerAgent = {
   lastError?: string | null;
   stopReason?: string | null;
   bridgeMissing?: boolean;
+  pendingPermissions?: ReadonlyArray<unknown>;
+  pendingElicitations?: ReadonlyArray<unknown>;
 };
 
 const ACTIVE_WORKER_STATES = new Set(["starting", "working", "idle", "stuck", "recovering"]);
@@ -189,17 +191,26 @@ function hasActiveReadableAgentOutput(agent: ConversationWorkerAgent) {
   return isWorkerActiveStatus(agent.state) && hasReadableAgentOutput(agent);
 }
 
+function isActivelyWorkingOrInteractive(agent: ConversationWorkerAgent) {
+  return (
+    normalizeWorkerStatus(agent.state) === "working"
+    || (agent.pendingPermissions?.length ?? 0) > 0
+    || (agent.pendingElicitations?.length ?? 0) > 0
+  );
+}
+
 export function selectPrimaryConversationAgent<T extends ConversationWorkerAgent>(agents: T[], directConversation: boolean) {
   if (!directConversation) {
     return agents[0] ?? null;
   }
 
   return (
-    agents.find((agent) => !isCancelledAgent(agent) && hasActiveReadableAgentOutput(agent))
+    [...agents].reverse().find((agent) => !isCancelledAgent(agent) && hasActiveReadableAgentOutput(agent))
+    ?? [...agents].reverse().find((agent) => !isCancelledAgent(agent) && hasReadableAgentOutput(agent))
+    ?? [...agents].reverse().find((agent) => !isCancelledAgent(agent) && isActivelyWorkingOrInteractive(agent))
     ?? [...agents].reverse().find(hasReadableAgentOutput)
     ?? agents.find((agent) => !isCancelledAgent(agent) && hasActiveAgentOutput(agent))
     ?? agents.find((agent) => !isCancelledAgent(agent))
-    ?? [...agents].reverse().find(hasReadableAgentOutput)
     ?? agents.at(-1)
     ?? null
   );

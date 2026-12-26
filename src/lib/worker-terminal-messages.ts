@@ -5,6 +5,7 @@ export type WorkerTerminalUserMessage = {
   id: string;
   content: string;
   createdAt: string;
+  editedFromMessageId?: string | null;
   attachments?: MessageRecord["attachments"];
 };
 
@@ -79,12 +80,13 @@ export function buildDirectTerminalUserMessages({
   agent?: AgentSnapshot | null;
   workers?: ConversationWorkerRecord[];
 }): WorkerTerminalUserMessage[] {
-  const userMessages = messages
+  const userMessages: WorkerTerminalUserMessage[] = messages
     .filter((message) => message.role === "user")
     .map((message) => ({
       id: message.id,
       content: message.content,
       createdAt: message.createdAt,
+      editedFromMessageId: message.editedFromMessageId ?? null,
       attachments: message.attachments,
     }));
 

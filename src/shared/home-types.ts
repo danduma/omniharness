@@ -84,6 +84,7 @@ export type MessageRecord = {
   /** Set when another agent session sent this; absent for the user's own messages. */
   peerSender?: AgentPeerSender | null;
   workerId?: string | null;
+  editedFromMessageId?: string | null;
   attachments?: ChatAttachment[];
   attachmentsJson?: string | null;
   deliveryStatus?: "accepted" | "delivering" | "delivered" | "failed" | string;

@@ -23,6 +23,7 @@
  */
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { coalesceWorkerEntriesById, type WorkerEntry } from "@/shared/worker-entries";
+import { withoutSupersededEntries, type SupersededSeqRange } from "@/lib/superseded-entries";
 import {
   DEFAULT_ENTRY_RETENTION,
   pruneEntryWindow,
@@ -199,6 +200,7 @@ export class WorkerEntriesManager {
   private readonly olderLoadInFlightByWorker = new Set<string>();
   private readonly wakeVersionByWorker = new Map<string, number>();
   private readonly everLoadedWorkers = new Set<string>();
+  private readonly supersededRangesByWorker = new Map<string, SupersededSeqRange[]>();
   // Last scroll-back load per worker. Raises the retention ceiling so the
   // collector does not drop history the user is currently reading.
   private readonly lastScrollbackAtByWorker = new Map<string, number>();
@@ -304,6 +306,10 @@ export class WorkerEntriesManager {
       return true;
     }
     return false;
+  }
+
+  hasSubscribers(workerId: string): boolean {
+    return (this.listenersByWorker.get(workerId)?.size ?? 0) > 0;
   }
 
   subscribe(workerId: string, listener: Listener): () => void {
@@ -439,6 +445,35 @@ export class WorkerEntriesManager {
   }
 
   /**
+   * Live notification that a retry/edit discarded `[fromSeq..throughSeq]` on
+   * this worker. Drops those entries from memory immediately without rolling
+   * back the contiguous cursor so we never refetch the discarded branch.
+   */
+  onBranchSuperseded(args: { workerId: string; fromSeq: number; throughSeq: number }): void {
+    const from = Math.floor(args.fromSeq);
+    const through = Math.floor(args.throughSeq);
+    if (!Number.isFinite(from) || !Number.isFinite(through) || through < from) {
+      return;
+    }
+    const existingRanges = this.supersededRangesByWorker.get(args.workerId) ?? [];
+    const nextRanges = [...existingRanges, { from, through }];
+    this.supersededRangesByWorker.set(args.workerId, nextRanges);
+
+    const state = this.stateByWorker.get(args.workerId);
+    if (!state || state.entries.length === 0) {
+      return;
+    }
+    const filtered = withoutSupersededEntries(state.entries, nextRanges);
+    if (filtered.length === state.entries.length) {
+      return;
+    }
+    this.updateState(args.workerId, {
+      ...state,
+      entries: filtered,
+    });
+  }
+
+  /**
    * Global SSE resync signal. Re-validates every worker we track by
    * refetching from each one's current contiguous cursor. A worker
    * whose `latestContiguousSeq === latestKnownSeq` will get an empty
@@ -458,11 +493,20 @@ export class WorkerEntriesManager {
     this.wakeVersionByWorker.clear();
     this.olderLoadInFlightByWorker.clear();
     this.everLoadedWorkers.clear();
+    this.supersededRangesByWorker.clear();
     if (this.flushTimer !== null) {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
     this.envelope = null;
+  }
+
+  private filterSuperseded(workerId: string, entries: WorkerEntry[]): WorkerEntry[] {
+    const ranges = this.supersededRangesByWorker.get(workerId);
+    if (!ranges || ranges.length === 0) {
+      return entries;
+    }
+    return withoutSupersededEntries(entries, ranges);
   }
 
   private markWake(workerId: string): void {
@@ -518,13 +562,14 @@ export class WorkerEntriesManager {
         const sorted = [...response.entries].sort((a, b) => a.seq - b.seq);
         const latestContiguous = sorted.length > 0 ? sorted[sorted.length - 1]!.seq : 0;
         const lowest = sorted.length > 0 ? sorted[0]!.seq : 0;
+        const visibleSorted = this.filterSuperseded(workerId, sorted);
         // Preserve any latestKnownSeq advance that landed via wake-up
         // while this tail load was in flight.
         const currentKnown = current.needsTailValidation ? 0 : current.latestKnownSeq;
         const latestKnown = Math.max(currentKnown, response.latestSeq ?? 0, latestContiguous);
         this.updateState(workerId, {
           ...current,
-          entries: sorted,
+          entries: visibleSorted,
           lowestSeq: lowest,
           latestContiguousSeq: latestContiguous,
           latestKnownSeq: latestKnown,
@@ -589,7 +634,7 @@ export class WorkerEntriesManager {
           return;
         }
         const lowest = sorted[0]!.seq;
-        const merged = [...sorted, ...current.entries];
+        const merged = [...this.filterSuperseded(workerId, sorted), ...current.entries];
         this.updateState(workerId, {
           ...current,
           entries: merged,
@@ -665,10 +710,13 @@ export class WorkerEntriesManager {
       .sort((a, b) => a.seq - b.seq);
 
     let nextContiguous = previous.latestContiguousSeq;
+    const supersededRanges = this.supersededRangesByWorker.get(workerId) ?? [];
     const merged = [...previous.entries];
     for (const entry of incoming) {
       if (entry.seq === nextContiguous + 1) {
-        merged.push(entry);
+        if (supersededRanges.length === 0 || withoutSupersededEntries([entry], supersededRanges).length > 0) {
+          merged.push(entry);
+        }
         nextContiguous = entry.seq;
       } else if (entry.seq > nextContiguous + 1) {
         // Gap. Don't include the entry; the next forward load (kicked off

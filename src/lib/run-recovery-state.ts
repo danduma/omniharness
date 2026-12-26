@@ -14,6 +14,7 @@ type RecoverableMessage = {
   role: string;
   kind?: string | null;
   content: string;
+  editedFromMessageId?: string | null;
   createdAt: string;
 };
 
@@ -120,6 +121,7 @@ export function applyRunRecoveryOptimisticUpdate(
           ? {
               ...message,
               content: args.content?.trim() || message.content,
+              editedFromMessageId: args.targetMessageId,
             }
           : message
       )),

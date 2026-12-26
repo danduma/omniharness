@@ -88,6 +88,12 @@ export function selectDirectConversationEntries<T extends WorkerEntry>(args: {
   // here before the two sources are merged — otherwise the rewound turn walks
   // straight back into the conversation.
   supersededSeqRanges?: SupersededSeqRange[];
+  // Per-worker superseded ranges across every worker in the run. An edit or
+  // retry supersedes entries on the *previous* worker and spawns a new one;
+  // once `primaryWorkerId` switches to the replacement worker, filtering only
+  // the primary worker's ranges lets the prior worker's cached transcript
+  // entries reappear in memory until a full reload.
+  supersededSeqRangesByWorker?: Readonly<Record<string, SupersededSeqRange[]>>;
   // The worker `supersededSeqRanges` belongs to. Transcript entries for this
   // worker are re-filtered here even though the server already drops them:
   // the client's transcript cache only pages forward, so entries fetched
@@ -97,16 +103,35 @@ export function selectDirectConversationEntries<T extends WorkerEntry>(args: {
   // one of them is placed where the newest worker has it.
   workerOrder?: ReadonlyArray<string>;
 }) {
-  const supersededSeqRanges = args.supersededSeqRanges ?? [];
+  const supersededSeqRangesByWorker = args.supersededSeqRangesByWorker;
+  const primaryRanges = [
+    ...(args.supersededSeqRanges ?? []),
+    ...(args.primaryWorkerId && supersededSeqRangesByWorker
+      ? supersededSeqRangesByWorker[args.primaryWorkerId] ?? []
+      : []),
+  ];
   const directWorkerEntries = withoutSupersededEntries(
     args.directWorkerEntries,
-    supersededSeqRanges,
+    primaryRanges,
   );
-  const transcriptEntries = args.primaryWorkerId && supersededSeqRanges.length > 0
+  const hasAnyTranscriptFilter = Boolean(
+    (args.primaryWorkerId && primaryRanges.length > 0)
+    || (supersededSeqRangesByWorker && Object.values(supersededSeqRangesByWorker).some((ranges) => ranges.length > 0)),
+  );
+  const transcriptEntries = hasAnyTranscriptFilter
     ? args.transcriptEntries.filter((entry) => {
       const workerId = (entry as T & { workerId?: unknown }).workerId;
-      return workerId !== args.primaryWorkerId
-        || !isSupersededSeq(entry.seq, supersededSeqRanges);
+      if (typeof workerId !== "string" || !workerId) {
+        return true;
+      }
+      const workerRanges = supersededSeqRangesByWorker?.[workerId];
+      if (workerRanges && workerRanges.length > 0 && isSupersededSeq(entry.seq, workerRanges)) {
+        return false;
+      }
+      if (workerId === args.primaryWorkerId && primaryRanges.length > 0 && isSupersededSeq(entry.seq, primaryRanges)) {
+        return false;
+      }
+      return true;
     })
     : args.transcriptEntries;
 
@@ -114,9 +139,17 @@ export function selectDirectConversationEntries<T extends WorkerEntry>(args: {
     return directWorkerEntries;
   }
 
+  const taggedDirectWorkerEntries = args.primaryWorkerId
+    ? directWorkerEntries.map((entry) => (
+      typeof (entry as T & { workerId?: unknown }).workerId === "string"
+        ? entry
+        : { ...entry, workerId: args.primaryWorkerId }
+    ))
+    : directWorkerEntries;
+
   return coalesceWorkerEntriesById([
     ...transcriptEntries,
-    ...directWorkerEntries,
+    ...taggedDirectWorkerEntries,
   ], args.workerOrder ?? []) as T[];
 }
 

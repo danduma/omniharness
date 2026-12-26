@@ -55,6 +55,7 @@ export function normalizeRuntimeStreamEvent(event: RuntimeStreamEvent) {
     || event.type === "terminal.resync_required"
     || event.type === "update_error"
     || event.type === "worker.entry_appended"
+    || event.type === "worker.branch_superseded"
     || event.type === "worker.plan_updated"
     || event.type === "worker.plan_boundary_started"
     || isGoalSnapshotEventType(event.type)

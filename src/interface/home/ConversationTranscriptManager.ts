@@ -10,6 +10,7 @@
  */
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import type { WorkerEntry } from "@/shared/worker-entries";
+import { isSupersededSeq, type SupersededSeqRange } from "@/lib/superseded-entries";
 import { coalesceWorkerEntriesById } from "./WorkerEntriesManager";
 import {
   DEFAULT_ENTRY_RETENTION,
@@ -79,6 +80,8 @@ export class ConversationTranscriptManager {
   private readonly listenersByRunId = new Map<string, Set<() => void>>();
   private readonly inFlightByRunId = new Map<string, Promise<void>>();
   private readonly olderLoadInFlightByRunId = new Set<string>();
+  private readonly pendingRefreshRunIds = new Set<string>();
+  private readonly supersededRangesByRunId = new Map<string, Map<string, SupersededSeqRange[]>>();
   // Last scroll-back load per run. Raises the retention ceiling so the
   // collector does not drop history the user is currently reading.
   private readonly lastScrollbackAtByRunId = new Map<string, number>();
@@ -166,12 +169,115 @@ export class ConversationTranscriptManager {
     });
   }
 
+  /**
+   * Wake-up hint from `worker.entry_appended`. When the direct single-worker
+   * stream is not subscribed to `workerId` (for instance a newly spawned
+   * replacement worker after edit/retry) or the transcript has not learned
+   * about `workerId` yet, pull the forward delta immediately instead of
+   * waiting for the 30s/60s safety-net poll.
+   */
+  onWakeUp(args: {
+    runId: string;
+    workerId: string;
+    seq: number;
+    hasDirectWorkerSubscriber?: boolean;
+  }): void {
+    if (!this.listenersByRunId.has(args.runId)) {
+      return;
+    }
+    const state = this.getState(args.runId);
+    if (args.hasDirectWorkerSubscriber && state.workerIds.includes(args.workerId)) {
+      return;
+    }
+    if (this.inFlightByRunId.has(args.runId)) {
+      this.pendingRefreshRunIds.add(args.runId);
+      return;
+    }
+    void this.refresh(args.runId);
+  }
+
+  /**
+   * Live notification that a retry/edit discarded `[fromSeq..throughSeq]` on
+   * `workerId`. Evict those cached entries right away and remember the range
+   * so an in-flight transcript fetch started before the rewind cannot put them
+   * back.
+   */
+  onBranchSuperseded(args: {
+    runId: string;
+    workerId: string;
+    fromSeq: number;
+    throughSeq: number;
+  }): void {
+    const from = Math.floor(args.fromSeq);
+    const through = Math.floor(args.throughSeq);
+    if (!Number.isFinite(from) || !Number.isFinite(through) || through < from) {
+      return;
+    }
+    let byWorker = this.supersededRangesByRunId.get(args.runId);
+    if (!byWorker) {
+      byWorker = new Map();
+      this.supersededRangesByRunId.set(args.runId, byWorker);
+    }
+    const nextRanges = [...(byWorker.get(args.workerId) ?? []), { from, through }];
+    byWorker.set(args.workerId, nextRanges);
+
+    const state = this.stateByRunId.get(args.runId);
+    if (!state || state.entries.length === 0) {
+      return;
+    }
+    const filtered = this.filterSupersededEntries(args.runId, state.entries);
+    if (filtered.length === state.entries.length) {
+      return;
+    }
+    this.updateState(args.runId, {
+      ...state,
+      entries: filtered,
+    });
+  }
+
+  onStreamResync(): void {
+    for (const runId of this.listenersByRunId.keys()) {
+      if (this.inFlightByRunId.has(runId)) {
+        this.pendingRefreshRunIds.add(runId);
+      } else {
+        void this.refresh(runId);
+      }
+    }
+  }
+
   reset(): void {
     this.stateByRunId.clear();
     this.inFlightByRunId.clear();
     this.olderLoadInFlightByRunId.clear();
+    this.pendingRefreshRunIds.clear();
+    this.supersededRangesByRunId.clear();
     this.listenersByRunId.clear();
     this.lastScrollbackAtByRunId.clear();
+  }
+
+  private filterSupersededEntries(
+    runId: string,
+    entries: ConversationTranscriptEntry[],
+  ): ConversationTranscriptEntry[] {
+    const byWorker = this.supersededRangesByRunId.get(runId);
+    if (!byWorker || byWorker.size === 0) {
+      return entries;
+    }
+    const filtered = entries.filter((entry) => {
+      const ranges = byWorker.get(entry.workerId);
+      return !ranges || ranges.length === 0 || !isSupersededSeq(entry.seq, ranges);
+    });
+    return filtered.length === entries.length ? entries : filtered;
+  }
+
+  private flushPendingRefresh(runId: string): void {
+    if (!this.pendingRefreshRunIds.delete(runId)) {
+      return;
+    }
+    if (!this.listenersByRunId.has(runId)) {
+      return;
+    }
+    void this.refresh(runId);
   }
 
   /**
@@ -273,7 +379,10 @@ export class ConversationTranscriptManager {
         const current = this.getState(runId);
         const next: ConversationTranscriptState = {
           ...current,
-          entries: coalesceWorkerEntriesById(response.entries) as ConversationTranscriptEntry[],
+          entries: this.filterSupersededEntries(
+            runId,
+            coalesceWorkerEntriesById(response.entries, response.workerIds) as ConversationTranscriptEntry[],
+          ),
           latestToken: response.latestToken,
           oldestToken: response.oldestToken ?? null,
           hasOlder: Boolean(response.hasOlder),
@@ -291,6 +400,7 @@ export class ConversationTranscriptManager {
       },
     ).finally(() => {
       this.inFlightByRunId.delete(runId);
+      this.flushPendingRefresh(runId);
     });
     this.inFlightByRunId.set(runId, promise);
     return promise;
@@ -302,18 +412,25 @@ export class ConversationTranscriptManager {
     const promise = this.load({ runId, afterToken: latestToken }).then(
       (response) => {
         const current = this.getState(runId);
-        const merged = coalesceWorkerEntriesById([
-          ...current.entries,
-          ...response.entries,
-        ]) as ConversationTranscriptEntry[];
-        // Reuse the previous array when the poll appended nothing, so an idle
-        // refresh does not hand every subscriber a new `entries` identity.
-        const grew = merged.length > current.entries.length;
+        const merged = this.filterSupersededEntries(
+          runId,
+          coalesceWorkerEntriesById([
+            ...current.entries,
+            ...response.entries,
+          ], response.workerIds) as ConversationTranscriptEntry[],
+        );
+        // Reuse the previous array when the poll appended nothing and changed
+        // nothing, so an idle refresh does not hand every subscriber a new
+        // `entries` identity. Note: coalescing can replace an existing entry
+        // in place (same length, different content or timestamp) when a
+        // message is re-delivered on a replacement worker.
+        const changed = merged.length !== current.entries.length
+          || merged.some((item, index) => item !== current.entries[index]);
         // Garbage collect the head as the window grows. Without this the
         // window is unbounded: a session that streams for a day accumulates
         // every entry it ever received and re-renders all of them on each
         // append.
-        const retained = grew
+        const retained = changed
           ? this.applyRetention(
             runId,
             merged,
@@ -345,6 +462,7 @@ export class ConversationTranscriptManager {
       },
     ).finally(() => {
       this.inFlightByRunId.delete(runId);
+      this.flushPendingRefresh(runId);
     });
     this.inFlightByRunId.set(runId, promise);
     return promise;
@@ -358,7 +476,10 @@ export class ConversationTranscriptManager {
         const current = this.getState(runId);
         const next: ConversationTranscriptState = {
           ...current,
-          entries: coalesceWorkerEntriesById([...response.entries, ...current.entries]) as ConversationTranscriptEntry[],
+          entries: this.filterSupersededEntries(
+            runId,
+            coalesceWorkerEntriesById([...response.entries, ...current.entries], response.workerIds) as ConversationTranscriptEntry[],
+          ),
           latestToken: current.latestToken ?? response.latestToken,
           oldestToken: response.oldestToken ?? current.oldestToken,
           hasOlder: Boolean(response.hasOlder),
@@ -376,6 +497,7 @@ export class ConversationTranscriptManager {
       },
     ).finally(() => {
       this.inFlightByRunId.delete(runId);
+      this.flushPendingRefresh(runId);
     });
     this.inFlightByRunId.set(runId, promise);
     return promise;

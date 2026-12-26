@@ -61,7 +61,12 @@ describe("applyRunRecoveryOptimisticUpdate", () => {
         failedAt: null,
       },
     ]);
-    expect(nextState.messages).toEqual([state.messages[0]]);
+    expect(nextState.messages).toEqual([
+      {
+        ...state.messages[0],
+        editedFromMessageId: "message-1",
+      },
+    ]);
     expect(nextState.workers).toEqual([
       { id: "worker-1", runId: "run-1", type: "codex", status: "cancelled" },
       { id: "worker-2", runId: "run-1", type: "claude", status: "cancelled" },
@@ -101,6 +106,7 @@ describe("applyRunRecoveryOptimisticUpdate", () => {
         runId: "run-1",
         role: "user",
         content: "Updated prompt",
+        editedFromMessageId: "message-1",
         createdAt: "2026-04-23T10:00:00.000Z",
       },
     ]);

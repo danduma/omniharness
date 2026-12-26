@@ -804,4 +804,65 @@ describe("LiveEventConnectionManager", () => {
     expect(applyUpdate).not.toHaveBeenCalled();
     expect(workerEntries.onKnownSeqs).not.toHaveBeenCalled();
   });
+
+  it("forwards worker.branch_superseded and worker.entry_appended to both worker and transcript managers", () => {
+    MockEventSource.instances = [];
+    const workerEntries = {
+      ...createWorkerEntriesNotifier(),
+      onBranchSuperseded: vi.fn(),
+      hasSubscribers: vi.fn(() => false),
+    };
+    const conversationTranscript = {
+      onWakeUp: vi.fn(),
+      onBranchSuperseded: vi.fn(),
+      onStreamResync: vi.fn(),
+    };
+    const manager = new LiveEventConnectionManager({
+      selectedRunId: "run-1",
+      EventSourceConstructor: MockEventSource as unknown as typeof EventSource,
+      requestJson: vi.fn().mockResolvedValue({ runs: [], workers: [], agents: [], messages: [] }),
+      applyUpdate: vi.fn(),
+      reportError: vi.fn(),
+      workerEntries,
+      conversationTranscript,
+      fallbackCooldownMs: 0,
+    });
+
+    manager.start();
+    const source = MockEventSource.instances[0]!;
+    source.emit("worker.branch_superseded", {
+      kind: "worker.branch_superseded",
+      runId: "run-1",
+      workerId: "worker-1",
+      targetMessageId: "msg-2",
+      fromSeq: 120,
+      throughSeq: 138,
+    }, "boot:10");
+    source.emit("worker.entry_appended", {
+      kind: "worker.entry_appended",
+      runId: "run-1",
+      workerId: "worker-2",
+      seq: 7,
+    }, "boot:11");
+
+    expect(workerEntries.onBranchSuperseded).toHaveBeenCalledWith({
+      workerId: "worker-1",
+      fromSeq: 120,
+      throughSeq: 138,
+    });
+    expect(conversationTranscript.onBranchSuperseded).toHaveBeenCalledWith({
+      runId: "run-1",
+      workerId: "worker-1",
+      fromSeq: 120,
+      throughSeq: 138,
+    });
+    expect(conversationTranscript.onWakeUp).toHaveBeenCalledWith({
+      runId: "run-1",
+      workerId: "worker-2",
+      seq: 7,
+      hasDirectWorkerSubscriber: false,
+    });
+
+    manager.stop();
+  });
 });

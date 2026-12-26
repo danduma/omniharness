@@ -115,6 +115,7 @@ export interface TerminalUserMessage {
   id: string;
   content: string;
   createdAt: string;
+  editedFromMessageId?: string | null;
   attachments?: ChatAttachment[];
 }
 
@@ -2956,18 +2957,30 @@ export function Terminal({
               }))
             : mirroredAttachments;
           const authoritativeTimestamp = matchingUserMessage?.createdAt ?? entry.entry.timestamp;
+          // An in-place edit updates `messages.content` + `editedFromMessageId`
+          // immediately (both optimistically and in SQLite), while the old
+          // worker's `user_input` stream entry intentionally stays visible
+          // until the replacement worker finishes spawning and writes the new
+          // copy. Preferring the edited message content closes that gap so the
+          // edited wording appears on screen right away.
+          const authoritativeText = (
+            matchingUserMessage?.editedFromMessageId
+            && matchingUserMessage.content.trim().length > 0
+          )
+            ? matchingUserMessage.content
+            : entry.entry.text;
 
           return {
             id: `user:${entry.entry.id}`,
             kind: "user_message" as const,
             messageId: entry.entry.id,
-            text: entry.entry.text,
+            text: authoritativeText,
             timestamp: entry.entry.timestamp || authoritativeTimestamp,
             attachments,
             streamSeq: entry.entry.seq,
             actions: entry.entry.type === "user_input" ? getUserMessageActions?.({
               id: entry.entry.id,
-              content: entry.entry.text,
+              content: authoritativeText,
               createdAt: authoritativeTimestamp,
               attachments,
             }) ?? [] : [],
