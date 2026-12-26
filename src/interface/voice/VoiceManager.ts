@@ -9,6 +9,13 @@ const IDLE_POLL_MS = 30_000;
 
 export type VoiceProblem = VoiceFailure | MicrophoneFailure | "nothing_heard" | "unreachable";
 
+/** Send was pressed during dictation: what to do with the message once the text is in it. */
+export type SendAfterDictation = {
+  /** The conversation or new session it was pressed in. */
+  target: string;
+  choice: "steer" | "queue" | "alternate" | null;
+};
+
 export type VoiceState = {
   /** Whether the server being viewed has voice at all. */
   supported: boolean;
@@ -20,6 +27,7 @@ export type VoiceState = {
   phase: "idle" | "starting" | "recording" | "transcribing";
   seconds: number;
   level: number;
+  send: (SendAfterDictation & { ready: boolean }) | null;
   problem: VoiceProblem | null;
   /** A recording that couldn't be transcribed is kept for another try. */
   canRetry: boolean;
@@ -29,7 +37,7 @@ type Connection = { scope: string; supported: boolean; api: RuntimeAPIs["voice"]
 
 const initialState = (supported = false): VoiceState => ({
   supported,
-  snapshot: null, settingsProblem: null, setupOpen: false, phase: "idle", seconds: 0, level: 0, problem: null, canRetry: false,
+  snapshot: null, settingsProblem: null, setupOpen: false, phase: "idle", seconds: 0, level: 0, send: null, problem: null, canRetry: false,
 });
 
 /** Names what went wrong from the error a request or the microphone gave. */
@@ -96,7 +104,7 @@ export class VoiceManager extends StateManager<VoiceState> {
     const { api } = this.connection;
     this.kept = null;
     this.onText = onText;
-    this.patch({ phase: "starting", problem: null, canRetry: false, seconds: 0, level: 0 });
+    this.patch({ phase: "starting", send: null, problem: null, canRetry: false, seconds: 0, level: 0 });
     // Fetched every time: the engine may have been changed or deleted elsewhere.
     await this.refresh();
     if (attempt !== this.attempt) return;
@@ -139,8 +147,24 @@ export class VoiceManager extends StateManager<VoiceState> {
       this.kept = audio;
       await this.transcribe();
     } catch (error) {
-      if (attempt === this.attempt) this.patch({ phase: "idle", problem: voiceProblem(error) });
+      if (attempt === this.attempt) this.patch({ phase: "idle", send: null, problem: voiceProblem(error) });
     }
+  }
+
+  /** Ends the recording and has the composer send the message as soon as the text is in it. */
+  finishAndSend(send: SendAfterDictation) {
+    const { phase } = this.getSnapshot();
+    if (phase !== "recording" && phase !== "transcribing") return;
+    this.setKey("send", { ...send, ready: false });
+    void this.finish();
+  }
+
+  /** The send that is due, once. */
+  takeSend(): SendAfterDictation | null {
+    const { send } = this.getSnapshot();
+    if (!send?.ready) return null;
+    this.setKey("send", null);
+    return send;
   }
 
   async retry() {
@@ -152,7 +176,7 @@ export class VoiceManager extends StateManager<VoiceState> {
   /** Throws the recording away, whether it is being made, transcribed or waiting for another try. */
   cancel() {
     this.discard();
-    this.patch({ phase: "idle", problem: null, canRetry: false, level: 0, seconds: 0 });
+    this.patch({ phase: "idle", send: null, problem: null, canRetry: false, level: 0, seconds: 0 });
   }
 
   private async transcribe() {
@@ -162,10 +186,10 @@ export class VoiceManager extends StateManager<VoiceState> {
       const { text } = await connection.api.transcribe(kept);
       if (attempt !== this.attempt) return;
       this.kept = null;
-      this.patch({ phase: "idle", problem: text ? null : "nothing_heard" });
       if (text) this.onText?.(text);
+      this.patch(({ send }) => ({ phase: "idle", problem: text ? null : "nothing_heard", send: text && send ? { ...send, ready: true } : null }));
     } catch (error) {
-      if (attempt === this.attempt) this.patch({ phase: "idle", problem: voiceProblem(error), canRetry: true });
+      if (attempt === this.attempt) this.patch({ phase: "idle", send: null, problem: voiceProblem(error), canRetry: true });
     }
   }
 

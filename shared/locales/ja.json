@@ -1119,7 +1119,7 @@
   "voice.dictation.start": "音声入力",
   "voice.dictation.finish": "音声入力を終了",
   "voice.dictation.listening": "聞いています…",
-  "voice.dictation.transcribing": "音声を文字に変換しています…",
+  "voice.dictation.transcribing": "文字起こし中…",
   "voice.setup.title": "音声入力の設定",
   "voice.setup.help": "音声を文字に変換する方法を選んでください。後から「設定 → 音声」で変更できます。",
   "voice.setup.ready": "準備ができました。マイクを押して話してください。",

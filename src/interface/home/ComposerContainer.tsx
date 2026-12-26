@@ -14,6 +14,7 @@ import {
   resolveBusyMessageActionForSubmitAction,
   type BusyMessageAction,
 } from "./busy-message-behavior";
+import { voiceManager } from "@/interface/voice/VoiceManager";
 import { homeUiSetters, homeUiStateManager, type HomeUiState } from "./HomeUiStateManager";
 import type {
   ComposerWorkerOption,
@@ -180,10 +181,12 @@ function ComposerContainerInner({
     activeMention && currentProjectScope && (filteredProjectFiles.length > 0 || projectFilesReady),
   );
 
+  // Speech on its way counts as content, so that the button sends it rather than stops the agent.
+  const isDictating = useManagerSelector(voiceManager, (state) => state.phase !== "idle");
   const composerBehavior = resolveBusyComposerBehavior({
     hasBusyConversation,
     isConversationStoppable,
-    hasContent: Boolean(command.trim() || attachments.length > 0),
+    hasContent: isDictating || Boolean(command.trim() || attachments.length > 0),
     busyMessageAction,
   });
 

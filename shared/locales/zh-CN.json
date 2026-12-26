@@ -1119,7 +1119,7 @@
   "voice.dictation.start": "听写",
   "voice.dictation.finish": "结束听写",
   "voice.dictation.listening": "正在聆听…",
-  "voice.dictation.transcribing": "正在将语音转换为文字…",
+  "voice.dictation.transcribing": "正在转写…",
   "voice.setup.title": "设置听写",
   "voice.setup.help": "选择用什么把语音转换为文字。以后可以在“设置 → 语音”中更改。",
   "voice.setup.ready": "已就绪。按下麦克风并说话。",

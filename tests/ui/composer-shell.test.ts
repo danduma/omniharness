@@ -356,7 +356,7 @@ test("composer submit button sends text, stops live conversations, and disables 
   expect(pageSource).toContain("if (selectedRunId) {");
   expect(pageSource).toContain("sendConversationMessageMutate({ runId: selectedRunId, content, clientMessageId: createSentConversationMessageId(), attachments, busyAction, questionReply })");
   expect(pageSource).toContain("resolveBusyMessageActionForSubmitAction(composerBehavior.submitAction");
-  expect(pageSource).toContain("composerBehavior.allowAlternateBusyAction && useAlternateBusyAction");
+  expect(pageSource).toContain("composerBehavior.allowAlternateBusyAction && choice === \"alternate\"");
   expect(pageSource).toContain("shouldUseAlternateComposerSubmitKeyDown({");
   expect(pageSource).toContain("getComposerSubmitShortcutLabel(isAppleComposerShortcutPlatform())");
   expect(pageSource).toContain("sendButtonTitle");
@@ -382,7 +382,7 @@ test("an in-flight send never locks the composer out of typing or sending again"
   expect(composerSource).toContain("if (!isComposerSubmitBlocked && (trimmedCommand || hasAttachments)) {");
   expect(composerSource).not.toContain("isComposerSendBusy && (trimmedCommand");
   // The busy flag drives the spinner and nothing else.
-  expect(composerSource).toContain("const isSendButtonBusy = isComposerSendBusy && !isStopButtonVisible;");
+  expect(composerSource).toContain("const isSendButtonBusy = (isSendWaitingForText || isComposerSendBusy) && !isStopButtonVisible;");
   expect(composerSource).not.toContain("isComposerSendBusy ||");
 });
 

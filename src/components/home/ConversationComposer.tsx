@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type React from "react";
 import { ArrowUp, FileText, ListPlus, LoaderCircle, Navigation, Plus, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,13 +18,14 @@ import { t, useI18nSnapshot } from "@/lib/i18n";
 import { isPermissionModeForWorker, permissionModesForWorker } from "@/shared/worker-permission-modes";
 import { normalizeWorkerType } from "@/shared/worker-types";
 import { StateManager } from "@/lib/state-manager";
-import { useManagerSnapshot } from "@/lib/use-manager-snapshot";
+import { useManagerSelector, useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import { cn } from "@/lib/utils";
 import { LongPressGesture } from "@/lib/long-press";
 import { AcpPlanWidget } from "./AcpPlanWidget";
 import type { PlanSurfaceOwner } from "@/shared/acp-plan";
 import type { GoalSnapshot } from "@/shared/goal-plan";
 import { GoalPlanCard } from "./GoalPlanCard";
+import { voiceManager, type SendAfterDictation } from "@/interface/voice/VoiceManager";
 import { ComposerVoiceButtons, ComposerVoiceStatus } from "@/components/voice/ComposerVoice";
 
 interface ConversationComposerProps {
@@ -205,11 +206,16 @@ function ConversationComposerInner({
   // next message could not even be typed, let alone sent. Only the conditions
   // that would make a second submit *wrong* (no run id yet, plan promotion,
   // stop) block one.
-  const isSendButtonBusy = isComposerSendBusy && !isStopButtonVisible;
+  const dictationPhase = useManagerSelector(voiceManager, (state) => state.phase);
+  const isSendWaitingForText = useManagerSelector(voiceManager, (state) => state.send !== null);
+  const isSendButtonBusy = (isSendWaitingForText || isComposerSendBusy) && !isStopButtonVisible;
   const isStopButtonBusy = isStopButtonVisible && isStopConversationPending;
   const isSubmitButtonDisabled = isStopButtonVisible
     ? isStopConversationPending
-    : isComposerSubmitBlocked || (!trimmedCommand && !hasAttachments);
+    : isComposerSubmitBlocked
+      || isSendWaitingForText
+      || dictationPhase === "starting"
+      || (dictationPhase === "idle" && !trimmedCommand && !hasAttachments);
   const alternateSubmitShortcutLabel = getComposerSubmitShortcutLabel(isAppleComposerShortcutPlatform());
   const sendButtonAriaLabel = t(composerBehavior.ariaLabelKey);
   const sendButtonTitle = composerBehavior.submitAction === "send_queue"
@@ -224,16 +230,43 @@ function ConversationComposerInner({
   const canChooseBusyAction = composerBehavior.allowAlternateBusyAction && !isSubmitButtonDisabled;
   const isBusyActionMenuVisible = busyActionMenuOpen && canChooseBusyAction;
   const sendLongPress = useMemo(() => new LongPressGesture(() => composerUiManager.setBusyActionMenuOpen(true)), []);
+  const sendTarget = selectedRunId ?? `new:${currentProjectScope ?? ""}`;
+  /** While dictating, sending ends the recording and waits for its text. */
+  const sendAfterDictation = (choice: SendAfterDictation["choice"]) => {
+    if (dictationPhase === "idle") return false;
+    if (!isSubmitButtonDisabled) voiceManager.finishAndSend({ target: sendTarget, choice });
+    return true;
+  };
+  const sendMessage = (choice: SendAfterDictation["choice"]) => {
+    if (!isComposerSubmitBlocked && (trimmedCommand || hasAttachments)) {
+      if (selectedRunId && !hasAttachments && isManualStopCommand(command)) {
+        setComposerDraft({ command: "", commandCursor: 0 });
+        onStopConversation();
+        return;
+      }
+      if (selectedRunId) {
+        onSendConversationMessage(
+          command,
+          choice === "steer" || choice === "queue" ? choice : resolveBusyMessageActionForSubmitAction(composerBehavior.submitAction, {
+            useAlternate: composerBehavior.allowAlternateBusyAction && choice === "alternate",
+          }),
+        );
+      } else {
+        onRunCommand(command);
+      }
+    }
+  };
   const sendWithBusyAction = (busyAction: BusyMessageAction) => {
     composerUiManager.setBusyActionMenuOpen(false);
-    if (!canChooseBusyAction) return;
-    if (!hasAttachments && isManualStopCommand(command)) {
-      setComposerDraft({ command: "", commandCursor: 0 });
-      onStopConversation();
-      return;
-    }
-    onSendConversationMessage(command, busyAction);
+    if (!canChooseBusyAction || sendAfterDictation(busyAction)) return;
+    sendMessage(busyAction);
   };
+  // Runs in the render that already has the dictated text in `command`.
+  useEffect(() => {
+    const due = voiceManager.takeSend();
+    // After moving to another conversation the text stays a draft instead.
+    if (due && due.target === sendTarget) sendMessage(due.choice);
+  });
   const composerPlaceholder = selectedRunId
     ? t("conversation.composer.placeholder.direct")
     : t("conversation.composer.placeholder.default");
@@ -265,6 +298,10 @@ function ConversationComposerInner({
           return;
         }
 
+        if (sendAfterDictation(null)) {
+          event.preventDefault();
+          return;
+        }
         handleSubmit(event);
       }}
       className="group relative mx-auto max-w-3xl"
@@ -476,6 +513,7 @@ function ConversationComposerInner({
                 && !showMentionPicker
                 && !isComposerSubmitBlocked
                 && !isStopConversationPending
+                && dictationPhase === "idle"
                 && (hasDraft || hasPendingQueued);
               if (canInterrupt) {
                 e.preventDefault();
@@ -513,23 +551,8 @@ function ConversationComposerInner({
                 return;
               }
 
-              if (!isComposerSubmitBlocked && (trimmedCommand || hasAttachments)) {
-                if (selectedRunId && !hasAttachments && isManualStopCommand(command)) {
-                  setComposerDraft({ command: "", commandCursor: 0 });
-                  onStopConversation();
-                  return;
-                }
-                if (selectedRunId) {
-                  onSendConversationMessage(
-                    command,
-                    resolveBusyMessageActionForSubmitAction(composerBehavior.submitAction, {
-                      useAlternate: composerBehavior.allowAlternateBusyAction && useAlternateBusyAction,
-                    }),
-                  );
-                } else {
-                  onRunCommand(command);
-                }
-              }
+              const choice = useAlternateBusyAction ? "alternate" : null;
+              if (!sendAfterDictation(choice)) sendMessage(choice);
             }
           }}
           placeholder={suggestion ?? composerPlaceholder}
@@ -692,7 +715,8 @@ function ConversationComposerInner({
             <Button
               type="button"
               size="icon"
-              disabled={isStopConversationPending}
+              // It sits beside the square that ends a recording and is easily hit instead of it.
+              disabled={isStopConversationPending || dictationPhase !== "idle"}
               aria-label={t("conversation.composer.sendButton.stop")}
               title={t("conversation.composer.sendButton.stopTitle")}
               onClick={onStopConversation}

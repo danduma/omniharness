@@ -409,7 +409,8 @@ a non-Docker adapter.
 ## Voice
 
 The microphone beside the send button turns speech into text and puts it at the
-cursor, so you can edit the message before sending it. It works with every agent.
+cursor, so you can edit the message before sending it. Press Send while still dictating
+and the message goes out as soon as its text is ready. It works with every agent.
 Choose what does the transcribing in Settings > Voice:
 
 | Engine | Languages | Download | Where the audio goes |

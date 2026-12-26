@@ -54,6 +54,34 @@ describe("dictation", () => {
     expect(recording.finish).toHaveBeenCalledTimes(1);
   });
 
+  it("sends once when asked to while recording, after the text is in", async () => {
+    const { manager, onText } = dictation();
+    const send = { target: "run", choice: null };
+    manager.finishAndSend(send);
+    expect(manager.getSnapshot().send).toBeNull();
+    await manager.start(onText);
+    manager.finishAndSend(send);
+    expect(manager.getSnapshot()).toMatchObject({ phase: "transcribing", send: { ready: false } });
+    expect(manager.takeSend()).toBeNull();
+    await vi.waitFor(() => expect(manager.getSnapshot().phase).toBe("idle"));
+    expect(onText).toHaveBeenCalledWith("Hello");
+    expect(manager.takeSend()).toMatchObject(send);
+    expect(manager.takeSend()).toBeNull();
+  });
+
+  it.each([
+    ["nothing was said", async () => ({ text: "" })],
+    ["the text couldn't be made", async () => { throw new TypeError("offline"); }],
+  ])("doesn't send when %s", async (_case, answer) => {
+    const { manager, api, onText } = dictation();
+    await manager.start(onText);
+    api.transcribe.mockImplementationOnce(answer);
+    manager.finishAndSend({ target: "run", choice: null });
+    await vi.waitFor(() => expect(manager.getSnapshot().phase).toBe("idle"));
+    expect(manager.getSnapshot().send).toBeNull();
+    expect(manager.takeSend()).toBeNull();
+  });
+
   it("drops the text of a cancelled recording, and releases the microphone on another server", async () => {
     const { manager, api, recording, onText } = dictation();
     await manager.start(onText);

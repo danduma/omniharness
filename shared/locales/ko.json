@@ -1119,7 +1119,7 @@
   "voice.dictation.start": "받아쓰기",
   "voice.dictation.finish": "받아쓰기 마치기",
   "voice.dictation.listening": "듣는 중…",
-  "voice.dictation.transcribing": "음성을 텍스트로 바꾸는 중…",
+  "voice.dictation.transcribing": "텍스트 변환 중…",
   "voice.setup.title": "받아쓰기 설정",
   "voice.setup.help": "음성을 텍스트로 바꿀 방법을 고르세요. 나중에 설정 → 음성에서 바꿀 수 있습니다.",
   "voice.setup.ready": "준비되었습니다. 마이크를 누르고 말하세요.",

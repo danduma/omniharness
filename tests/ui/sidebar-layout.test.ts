@@ -856,7 +856,7 @@ test("command input uses mode-aware helper placeholders instead of echoing the s
 test("send button swaps to a spinner while a command submission is pending", () => {
   expect(pageSource).toContain("const isComposerSendBusy = isStartingCurrentProjectConversation || isSendingSelectedConversationMessage || isSendingSelectedQueuedMessage || isStopConversationPending;");
   expect(pageSource).toContain("const isComposerSubmitBlocked = isStartingCurrentProjectConversation || isStopConversationPending;");
-  expect(pageSource).toContain("const isSendButtonBusy = isComposerSendBusy && !isStopButtonVisible;");
+  expect(pageSource).toContain("const isSendButtonBusy = (isSendWaitingForText || isComposerSendBusy) && !isStopButtonVisible;");
   expect(pageSource).toContain("const isStopButtonBusy = isStopButtonVisible && isStopConversationPending;");
   expect(pageSource).toContain('disabled={isSubmitButtonDisabled}');
   expect(pageSource).toContain('{isSendButtonBusy || isStopButtonBusy ? (');

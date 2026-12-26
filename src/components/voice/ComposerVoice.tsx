@@ -35,6 +35,8 @@ export function ComposerVoiceButtons({ commandInputRef, runId, busyAction, hasDr
     const { command, commandCursor } = homeUiStateManager.getSnapshot();
     const draft = insertDictation(command, commandCursor, text);
     homeUiSetters.setComposerDraft(draft);
+    // Nothing to edit when it is about to be sent; focusing would only open a phone's keyboard.
+    if (voiceManager.getSnapshot().send) return;
     requestAnimationFrame(() => {
       commandInputRef.current?.focus();
       commandInputRef.current?.setSelectionRange(draft.commandCursor, draft.commandCursor);

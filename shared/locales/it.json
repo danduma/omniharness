@@ -1119,7 +1119,7 @@
   "voice.dictation.start": "Detta",
   "voice.dictation.finish": "Termina dettatura",
   "voice.dictation.listening": "In ascolto…",
-  "voice.dictation.transcribing": "Conversione della voce in testo…",
+  "voice.dictation.transcribing": "Trascrizione…",
   "voice.setup.title": "Configura la dettatura",
   "voice.setup.help": "Scegli cosa converte la tua voce in testo. Puoi cambiarlo in seguito in Impostazioni → Voce.",
   "voice.setup.ready": "Pronto. Premi il microfono e parla.",

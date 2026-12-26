@@ -1119,7 +1119,7 @@
   "voice.dictation.start": "Dictate",
   "voice.dictation.finish": "Finish dictating",
   "voice.dictation.listening": "Listening…",
-  "voice.dictation.transcribing": "Turning speech into text…",
+  "voice.dictation.transcribing": "Transcribing…",
   "voice.setup.title": "Set up dictation",
   "voice.setup.help": "Choose what turns your speech into text. You can change it later in Settings → Voice.",
   "voice.setup.ready": "Ready. Press the microphone and speak.",
