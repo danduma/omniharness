@@ -76,7 +76,7 @@ test("composer uses a filled textarea shell with inline cli agent, model, and ef
 
 test("mobile composer keeps the summary in one bounded controls row and grows only with content", () => {
   expect(pageSource).toContain('data-composer-controls="true"');
-  expect(pageSource).toContain('className="mt-0 flex min-w-0 items-end gap-1 pb-2 sm:gap-2"');
+  expect(pageSource).toContain('className="mt-0 flex min-w-0 items-center gap-1 pb-2 sm:gap-2"');
   expect(pageSource).not.toContain('className="mt-0 flex flex-wrap items-center gap-1 pb-2 sm:flex-nowrap sm:gap-2"');
   expect(pageSource).toContain('import { collectScrolledAncestors, keepComposerEndInView, resizeComposerTextarea, restoreKeyboardAfterSpellcheckReplacement } from "@/lib/composer-textarea";');
   expect(pageSource).toContain("resizeComposerTextarea");
@@ -203,7 +203,7 @@ test("composer mention picker anchors above the typing shell on mobile", () => {
 });
 
 test("composer settings stay readable without clipping on either viewport", () => {
-  expect(pageSource).toContain('className="mt-0 flex min-w-0 items-end gap-1 pb-2 sm:gap-2"');
+  expect(pageSource).toContain('className="mt-0 flex min-w-0 items-center gap-1 pb-2 sm:gap-2"');
   expect(pageSource).toContain('data-composer-settings="true"');
   expect(pageSource).toContain("flex-wrap");
   expect(composerSelectSource).toContain("shrink-0");

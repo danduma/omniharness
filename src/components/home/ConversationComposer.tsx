@@ -606,7 +606,7 @@ function ConversationComposerInner({
 
         <ComposerVoiceStatus runId={selectedRunId} />
 
-        <div data-composer-controls="true" className="mt-0 flex min-w-0 items-end gap-1 pb-2 sm:gap-2">
+        <div data-composer-controls="true" className="mt-0 flex min-w-0 items-center gap-1 pb-2 sm:gap-2">
           <input
             ref={fileInputRef}
             type="file"
