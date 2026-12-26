@@ -98,4 +98,33 @@ describe("Claude successful terminal quota notice", () => {
     expect(await db.select().from(supervisorScheduledWakes).where(eq(supervisorScheduledWakes.runId, runId))).toHaveLength(0);
     expect((await db.select().from(runs).where(eq(runs.id, runId)).get())?.status).not.toBe("quota_waiting");
   });
+
+  it("detects Claude 5-hour limit notices during sync and parks in quota_waiting", async () => {
+    const { runId } = await seedDirectRun();
+    const workerId = `${runId}-worker-1`;
+    const now = new Date();
+    await db.update(runs).set({ status: "running" }).where(eq(runs.id, runId));
+    await db.insert(workers).values({
+      id: workerId, runId, type: "claude", status: "working", cwd: "/tmp",
+      bridgeSessionId: "saved-claude-session", outputLog: "", outputEntriesJson: "[]",
+      currentText: "", lastText: "", createdAt: now, updatedAt: now,
+    });
+    const agent = {
+      name: workerId, type: "claude", cwd: "/tmp", state: "idle", sessionId: "saved-claude-session",
+      currentText: "", lastText: "You've hit your 5-hour limit · resets 8:50pm (Asia/Shanghai)",
+      stopReason: "end_turn", outputEntries: [], pendingPermissions: [], pendingElicitations: [], stderrBuffer: [],
+    };
+    const response = await client.fetch("/snapshot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify([agent]),
+    });
+    expect(response.status).toBe(200);
+    expect((await db.select().from(runs).where(eq(runs.id, runId)).get())?.status).toBe("quota_waiting");
+    expect((await db.select().from(workers).where(eq(workers.id, workerId)).get())?.status).toBe("cred-exhausted");
+    const incident = await db.select().from(recoveryIncidents).where(eq(recoveryIncidents.runId, runId)).get();
+    expect(incident).toMatchObject({ kind: "quota_exhausted", status: "open" });
+    const wake = await db.select().from(supervisorScheduledWakes).where(eq(supervisorScheduledWakes.runId, runId)).get();
+    expect(wake).toMatchObject({ reason: "quota_wait", incidentId: incident!.id });
+  });
 });

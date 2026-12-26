@@ -89,6 +89,12 @@ when the turn ends. While the user has an open question the message is held
 (`queue.peer_message_held`). The send-now button on a waiting agent message is
 the user's own steer, so it does fall back to cancel-and-replace.
 
+A message the user types while a question is open answers that question right
+away, whatever `busyAction` says, because the turn cannot end without it. The
+client sends the form's picks along as `questionReply`. If that question has
+closed by then, the picks are dropped (`elicitation.reply_stale`) and the
+message is delivered normally.
+
 Antigravity uses a second `session/prompt` on the same session. AGY 1.5.29
 answers the previous request with `end_turn` at handoff. The original ask
 keeps the stream and turn fence through each handoff and takes the final

@@ -23,10 +23,15 @@ export async function resumeRunManually(runId: string) {
     throw Object.assign(new Error("Run not found"), { status: 404 });
   }
 
-  const resumesQuotaBlockedWorker = run.status === "quota_waiting" || await hasResumableQuotaIncident(runId);
+  const resumesQuotaBlockedWorker = run.status === "quota_waiting"
+    || await hasResumableQuotaIncident(runId, { includeNeedsUser: true });
   await cancelQuotaWake(runId, "quota_wait");
   if (resumesQuotaBlockedWorker) {
-    const quotaResumeResult = await resumeDirectRunAfterQuotaReset({ run, source: "manual_resume" });
+    const quotaResumeResult = await resumeDirectRunAfterQuotaReset({
+      run,
+      source: "manual_resume",
+      includeNeedsUser: true,
+    });
     return { action: "resume_direct_quota" as const, runId, recovery: quotaResumeResult };
   }
 

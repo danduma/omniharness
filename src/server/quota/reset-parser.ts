@@ -36,18 +36,25 @@ export type NormalizeQuotaResumeOptions = {
 // clock attached, read as an ordinary error. The partial-usage guard
 // (USAGE_PROGRESS_PATTERN) runs first, so "used 85% of your session limit" is
 // still not treated as exhaustion.
-const QUOTA_LANGUAGE_PATTERN = /\b(?:quota|credit|credits|usage limit|session limit|subscription limit|billing limit|resource exhausted|insufficient quota|rate limit(?:ed)?|too many requests)\b/i;
+const QUOTA_LANGUAGE_PATTERN = /\b(?:quota|credit|credits|usage limit|session limit|subscription limit|billing limit|weekly limit|daily limit|hourly limit|monthly(?:\s+spend)?\s+limit|\d+-(?:hour|day)\s+limit|hit\s+your\s+(?:(?:\d+-(?:hour|day)|session|weekly|daily|hourly|monthly(?:\s+spend)?|spend|usage|subscription|billing)\s+)?limit|resource exhausted|insufficient quota|rate limit(?:ed)?|too many requests)\b/i;
 const RESET_LANGUAGE_PATTERN = /\b(?:retry-after|retry after|try again|reset|resets|available|until|after)\b/i;
 const GENERIC_OVERLOAD_PATTERN = /\b(?:overloaded|busy|temporar(?:y|ily)|service unavailable|server error|capacity|traffic)\b/i;
-const USAGE_PROGRESS_PATTERN = /\b(?:you(?:'|’)ve\s+)?used\s+(\d{1,3}(?:\.\d+)?)%\s+of\s+(?:your\s+)?(?:(?:weekly|session|usage|subscription|billing)\s+)?limit\b/i;
+const USAGE_PROGRESS_PATTERN = /\b(?:you(?:'|’)ve\s+)?used\s+(\d{1,3}(?:\.\d+)?)%\s+of\s+(?:your\s+)?(?:(?:weekly|daily|hourly|monthly(?:\s+spend)?|session|usage|subscription|billing|\d+-(?:hour|day))\s+)?limit\b/i;
 const CLOCK_SKEW_MS = 60_000;
+
+const PROVIDER_LIMIT_QUALIFIER = "(?:(?:session|weekly|daily|hourly|monthly(?:\\s+spend)?|spend|usage|subscription|billing|\\d+-(?:hour|day)|\\d+\\s+(?:hour|day))\\s+)?";
+const PROVIDER_RESET_DATETIME = "(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\s+\\d{1,2}(?:,?\\s+\\d{4})?\\s+(?:at\\s+)?)?\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?";
+const PROVIDER_QUOTA_NOTICE_PATTERN = new RegExp(
+  `(?:you(?:'|’)ve hit your ${PROVIDER_LIMIT_QUALIFIER}limit(?:\\s*[·–—-]\\s*raise it at \\S+(?:\\s*[·–—-]\\s*your ${PROVIDER_LIMIT_QUALIFIER}limit)?)?(?:\\s*(?:[·–—-]\\s*)?resets\\s+${PROVIDER_RESET_DATETIME}(?:\\s*\\([\\w/+:-]+\\))?)?\\s*)+$`,
+  "i",
+);
 
 /** Claude can finish normally after progress text with a quota notice.
  * Require the exact provider notice at the end, including duplicated chunks;
  * quoted diagnostics and ordinary discussion must remain successful. */
 export function providerQuotaNoticeText(text: string | null | undefined): string | null {
   const response = text?.trim();
-  const match = response?.match(/(?:you(?:'|’)ve hit your (?:(?:session|weekly|usage|subscription) )?limit(?:\s*·\s*resets\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?(?:\s*\([\w/+:-]+\))?)?\s*)+$/i);
+  const match = response?.match(PROVIDER_QUOTA_NOTICE_PATTERN);
   if (!match || !response) return null;
   // A quotation opener immediately before the notice identifies diagnostic
   // prose, even when the quoted text was left without a closing delimiter.
@@ -187,9 +194,83 @@ function parseAbsoluteTimestamp(text: string): { resetAt: Date; confidence: Quot
   return null;
 }
 
+function isValidTimeZone(timeZone: string | undefined): timeZone is string {
+  if (!timeZone) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getTimeZoneDateParts(date: Date, timeZone: string) {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts: Record<string, number> = {};
+  for (const part of formatter.formatToParts(date)) {
+    if (part.type !== "literal") {
+      parts[part.type] = Number(part.value);
+    }
+  }
+  return {
+    year: parts.year,
+    month: parts.month - 1,
+    day: parts.day,
+    hour: parts.hour === 24 ? 0 : parts.hour,
+    minute: parts.minute,
+    second: parts.second,
+  };
+}
+
+function zonedWallTimeToUtcDate(
+  args: { year: number; month: number; day: number; hour: number; minute: number },
+  timeZone: string,
+): Date | null {
+  const calendarCheck = new Date(Date.UTC(args.year, args.month, args.day));
+  if (
+    calendarCheck.getUTCFullYear() !== args.year
+    || calendarCheck.getUTCMonth() !== args.month
+    || calendarCheck.getUTCDate() !== args.day
+  ) {
+    return null;
+  }
+  const targetUtcMs = Date.UTC(args.year, args.month, args.day, args.hour, args.minute, 0, 0);
+  let guessMs = targetUtcMs;
+  for (let i = 0; i < 3; i += 1) {
+    const observed = getTimeZoneDateParts(new Date(guessMs), timeZone);
+    const observedAsUtcMs = Date.UTC(
+      observed.year,
+      observed.month,
+      observed.day,
+      observed.hour,
+      observed.minute,
+      observed.second,
+      0,
+    );
+    const diffMs = targetUtcMs - observedAsUtcMs;
+    if (diffMs === 0) {
+      break;
+    }
+    guessMs += diffMs;
+  }
+  const resolved = new Date(guessMs);
+  return isValidDate(resolved) ? resolved : null;
+}
+
 function parseNamedMonthDateTime(text: string, now: Date): { resetAt: Date; confidence: QuotaResetConfidence } | null {
   const match = text.match(
-    /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:,?\s+(\d{4}))?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b/i,
+    /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:,?\s+(\d{4}))?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b(?:\s*\(([\w/+:-]+)\))?/i,
   );
   if (!match) {
     return null;
@@ -202,6 +283,7 @@ function parseNamedMonthDateTime(text: string, now: Date): { resetAt: Date; conf
   let hour = Number(match[4]);
   const minute = Number(match[5] ?? "0");
   const marker = match[6].toUpperCase();
+  const timeZone = isValidTimeZone(match[7]) ? match[7] : null;
   if (month < 0 || day < 1 || day > 31 || hour < 1 || hour > 12 || minute < 0 || minute > 59) {
     return null;
   }
@@ -210,6 +292,23 @@ function parseNamedMonthDateTime(text: string, now: Date): { resetAt: Date; conf
     hour += 12;
   } else if (marker === "AM" && hour === 12) {
     hour = 0;
+  }
+
+  if (timeZone) {
+    const nowParts = getTimeZoneDateParts(now, timeZone);
+    let year = explicitYear ?? nowParts.year;
+    let resetAt = zonedWallTimeToUtcDate({ year, month, day, hour, minute }, timeZone);
+    if (!resetAt) {
+      return null;
+    }
+    if (explicitYear === null && resetAt.getTime() < now.getTime() - CLOCK_SKEW_MS) {
+      year += 1;
+      resetAt = zonedWallTimeToUtcDate({ year, month, day, hour, minute }, timeZone);
+      if (!resetAt) {
+        return null;
+      }
+    }
+    return { resetAt, confidence: "medium" };
   }
 
   let year = explicitYear ?? now.getFullYear();
@@ -279,7 +378,7 @@ function parseRelativeDurationAt(text: string, now: Date) {
 }
 
 function parseTimeOfDay(text: string, now: Date): Date | null {
-  const match = text.match(/\b(?:until|after|at|reset(?:s)?(?:\s+at)?|try again at)\s+(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b/i);
+  const match = text.match(/\b(?:until|after|at|reset(?:s)?(?:\s+at)?|try again at)\s+(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b(?:\s*\(([\w/+:-]+)\))?/i);
   if (!match) {
     return null;
   }
@@ -287,6 +386,7 @@ function parseTimeOfDay(text: string, now: Date): Date | null {
   let hour = Number(match[1]);
   const minute = Number(match[2] ?? "0");
   const marker = match[3].toUpperCase();
+  const timeZone = isValidTimeZone(match[4]) ? match[4] : null;
   if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 1 || hour > 12 || minute < 0 || minute > 59) {
     return null;
   }
@@ -295,6 +395,31 @@ function parseTimeOfDay(text: string, now: Date): Date | null {
     hour += 12;
   } else if (marker === "AM" && hour === 12) {
     hour = 0;
+  }
+
+  if (timeZone) {
+    const nowParts = getTimeZoneDateParts(now, timeZone);
+    let resetAt = zonedWallTimeToUtcDate({
+      year: nowParts.year,
+      month: nowParts.month,
+      day: nowParts.day,
+      hour,
+      minute,
+    }, timeZone);
+    if (!resetAt) {
+      return null;
+    }
+    if (resetAt.getTime() <= now.getTime()) {
+      const nextDay = new Date(Date.UTC(nowParts.year, nowParts.month, nowParts.day + 1));
+      resetAt = zonedWallTimeToUtcDate({
+        year: nextDay.getUTCFullYear(),
+        month: nextDay.getUTCMonth(),
+        day: nextDay.getUTCDate(),
+        hour,
+        minute,
+      }, timeZone);
+    }
+    return resetAt;
   }
 
   const resetAt = new Date(now.getTime());

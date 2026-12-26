@@ -235,8 +235,9 @@ describe("quota recovery handlers", () => {
   });
 
   it("parks Claude session-limit errors with a scheduled auto-resume instead of failing the run", async () => {
-    const localNow = new Date(2026, 6, 5, 10, 0, 0, 0);
-    vi.setSystemTime(localNow);
+    // 2026-07-05T08:00:00Z is 10:00am in Europe/Madrid (CEST, UTC+2).
+    const madridNow = new Date("2026-07-05T08:00:00.000Z");
+    vi.setSystemTime(madridNow);
     const runId = await insertRun();
     const workerId = await insertWorker(runId);
 
@@ -245,7 +246,7 @@ describe("quota recovery handlers", () => {
       workerId,
       text: "Internal error: You've hit your session limit · resets 10:40am (Europe/Madrid)",
       provider: "claude",
-      now: localNow,
+      now: madridNow,
     });
 
     const run = await db.select().from(runs).where(eq(runs.id, runId)).get();
@@ -262,8 +263,43 @@ describe("quota recovery handlers", () => {
     expect(details.recoveryState).toBe("quota_waiting");
     expect(details.recommendedAction).toBe("wait_for_quota_reset");
     expect(details.quotaResetSource).toBe("time-of-day");
-    expect(wake?.wakeAt.getHours()).toBe(10);
-    expect(wake?.wakeAt.getMinutes()).toBe(40);
-    expect(wake?.wakeAt.getSeconds()).toBe(1);
+    expect(wake?.wakeAt.toISOString()).toBe("2026-07-05T08:40:01.000Z");
+  });
+
+  it("reopens a prior needs_user quota incident into quota_waiting for a schedulable 5-hour limit", async () => {
+    const shanghaiNow = new Date("2026-12-25T12:00:00.000Z");
+    vi.setSystemTime(shanghaiNow);
+    const runId = await insertRun();
+    const workerId = await insertWorker(runId);
+
+    // First, park the run with an unschedulable quota error so the incident is `needs_user`.
+    const unschedulable = await handleWorkerQuotaExhaustion({
+      runId,
+      workerId,
+      text: "You've hit your 5-hour limit",
+      provider: "claude",
+      now: shanghaiNow,
+    });
+    expect(unschedulable.state).toBe("needs_recovery");
+    expect((await db.select().from(recoveryIncidents).where(eq(recoveryIncidents.runId, runId)).get())?.status).toBe("needs_user");
+
+    // Next, a schedulable 5-hour limit arrives with an explicit Asia/Shanghai timezone.
+    const result = await handleWorkerQuotaExhaustion({
+      runId,
+      workerId,
+      text: "You've hit your 5-hour limit · resets 8:50pm (Asia/Shanghai)",
+      provider: "claude",
+      now: shanghaiNow,
+    });
+
+    const run = await db.select().from(runs).where(eq(runs.id, runId)).get();
+    const incidents = await db.select().from(recoveryIncidents).where(eq(recoveryIncidents.runId, runId));
+    const wake = await db.select().from(supervisorScheduledWakes).where(eq(supervisorScheduledWakes.runId, runId)).get();
+
+    expect(result.state).toBe("quota_wait");
+    expect(run?.status).toBe("quota_waiting");
+    expect(incidents).toHaveLength(1);
+    expect(incidents[0]?.status).toBe("open");
+    expect(wake?.wakeAt.toISOString()).toBe("2026-12-25T12:50:01.000Z");
   });
 });

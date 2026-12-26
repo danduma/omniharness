@@ -12,6 +12,7 @@ import {
   claimRecoveryIncident,
   markRecoveryIncidentNeedsUser,
   markRecoveryIncidentResolved,
+  resolveRecoveryIncidentsAfterHealthyTurn,
 } from "@/server/runs/recovery-incidents";
 import { appendAskResponseFallbackEntry } from "@/server/workers/response-fallback";
 import { persistWorkerSnapshot } from "@/server/workers/snapshots";
@@ -64,6 +65,7 @@ const MISSING_SESSION_EVENT_REASONS: Record<DirectQuotaResumeSource, string> = {
 };
 
 const RESUMABLE_QUOTA_INCIDENT_STATUSES = ["open", "recovering"] as const;
+const MANUAL_RESUMABLE_QUOTA_INCIDENT_STATUSES = ["open", "recovering", "needs_user"] as const;
 
 function isAgentAlreadyExistsError(error: unknown, workerId: string) {
   const message = formatErrorMessage(error).toLowerCase();
@@ -219,19 +221,29 @@ async function promptResumedQuotaWorker(args: {
     if (persistenceRefusal.state === "ignored") return persistenceRefusal;
     throw new Error(`Worker turn was superseded by a newer worker turn: ${args.worker.id}`);
   }
+  await resolveRecoveryIncidentsAfterHealthyTurn({
+    runId: args.runId,
+    workerId: args.worker.id,
+    summary: `${args.worker.id} completed a turn normally after quota resume.`,
+    reason: "worker_turn_succeeded",
+  });
   notifyEventStreamSubscribers();
   return null;
 }
 
 export async function resumeQuotaExhaustedWorkers(args: {
   run: typeof runs.$inferSelect;
+  includeNeedsUser?: boolean;
 }): Promise<ResumeQuotaWorkersResult> {
   const initialRefusal = await refuseLateQuotaRecovery({ runId: args.run.id, now: new Date() });
   if (initialRefusal) return initialRefusal;
+  const incidentStatuses = args.includeNeedsUser
+    ? MANUAL_RESUMABLE_QUOTA_INCIDENT_STATUSES
+    : RESUMABLE_QUOTA_INCIDENT_STATUSES;
   const incidents = await db.select().from(recoveryIncidents).where(and(
     eq(recoveryIncidents.runId, args.run.id),
     eq(recoveryIncidents.kind, "quota_exhausted"),
-    inArray(recoveryIncidents.status, ["open", "recovering"]),
+    inArray(recoveryIncidents.status, [...incidentStatuses]),
   ));
   const workerIncidents = incidents.filter((incident) => incident.workerId);
   if (workerIncidents.length === 0) {
@@ -262,6 +274,7 @@ export async function resumeQuotaExhaustedWorkers(args: {
         workerId: worker.id,
         decision: "resume_quota_worker",
         details: { sessionId, reason: "quota_wait" },
+        allowNeedsUser: args.includeNeedsUser,
       });
     });
     if (!incident) {
@@ -542,6 +555,7 @@ export async function resumeQuotaExhaustedWorkers(args: {
 export async function resumeDirectRunAfterQuotaReset(args: {
   run: typeof runs.$inferSelect;
   source: DirectQuotaResumeSource;
+  includeNeedsUser?: boolean;
 }): Promise<ResumeQuotaWorkersResult> {
   await assertRunNotHandoffFenced(args.run.id);
   const transitionRefusal = await runQuotaRecoveryMutation(args.run.id, async () => {
@@ -557,7 +571,10 @@ export async function resumeDirectRunAfterQuotaReset(args: {
   });
   if (transitionRefusal) return transitionRefusal;
 
-  const result = await resumeQuotaExhaustedWorkers({ run: args.run });
+  const result = await resumeQuotaExhaustedWorkers({
+    run: args.run,
+    includeNeedsUser: args.includeNeedsUser,
+  });
   if (result.state !== "none" || result.resumedCount !== 0) {
     return result;
   }
@@ -608,11 +625,17 @@ function incidentResumeAt(details: string | null | undefined) {
   }
 }
 
-export async function hasResumableQuotaIncident(runId: string) {
+export async function hasResumableQuotaIncident(
+  runId: string,
+  options: { includeNeedsUser?: boolean } = {},
+) {
+  const statuses = options.includeNeedsUser
+    ? MANUAL_RESUMABLE_QUOTA_INCIDENT_STATUSES
+    : RESUMABLE_QUOTA_INCIDENT_STATUSES;
   const incident = await db.select().from(recoveryIncidents).where(and(
     eq(recoveryIncidents.runId, runId),
     eq(recoveryIncidents.kind, "quota_exhausted"),
-    inArray(recoveryIncidents.status, [...RESUMABLE_QUOTA_INCIDENT_STATUSES]),
+    inArray(recoveryIncidents.status, [...statuses]),
   )).limit(1).get();
   return Boolean(incident);
 }

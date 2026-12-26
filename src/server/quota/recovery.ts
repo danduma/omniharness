@@ -459,6 +459,25 @@ export async function parkRunForQuotaWait(args: {
     return refused;
   }
 
+  // `recordWorkerQuotaBlock` can reuse an existing `quota_exhausted` incident
+  // that was previously parked in `needs_user` (for example after an earlier
+  // failed resume or unschedulable wait). Reset it to `open` with the fresh
+  // wake metadata; otherwise conversation sync observes `status: "needs_user"`
+  // on the next poll and flips the run straight back to `needs_recovery`.
+  await db.update(recoveryIncidents).set({
+    status: "open",
+    resolvedAt: null,
+    lastError: truncate(args.quota.rawText),
+    details: JSON.stringify({
+      ...details,
+      scheduledWakeAt: resumeAt.toISOString(),
+    }),
+    updatedAt: now,
+  }).where(and(
+    eq(recoveryIncidents.id, args.incidentId),
+    inArray(recoveryIncidents.status, ["open", "recovering", "needs_user"]),
+  ));
+
   await scheduleQuotaWakeAt({
     runId: args.runId,
     wakeAt: resumeAt,

@@ -189,6 +189,7 @@ export async function claimRecoveryIncident(args: {
   decision: string;
   details?: Record<string, unknown>;
   staleAfterMs?: number;
+  allowNeedsUser?: boolean;
 }) {
   const now = new Date();
   const staleAfterMs = Math.max(0, args.staleAfterMs ?? 60_000);
@@ -202,6 +203,7 @@ export async function claimRecoveryIncident(args: {
     eq(recoveryIncidents.id, args.incidentId),
     or(
       eq(recoveryIncidents.status, "open"),
+      ...(args.allowNeedsUser ? [eq(recoveryIncidents.status, "needs_user")] : []),
       and(
         eq(recoveryIncidents.status, "recovering"),
         lte(recoveryIncidents.updatedAt, staleBefore),

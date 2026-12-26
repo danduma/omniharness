@@ -780,13 +780,28 @@ export async function reconcileRunRecovery(args: {
 }) {
   await assertRunNotHandoffFenced(args.runId);
   const { run, runWorkers, runMessages, runQueuedMessages } = await loadRunRecoveryInputs(args.runId);
-  const state = classifyRunRecoveryState({
+  const rawState = classifyRunRecoveryState({
     run,
     workers: runWorkers,
     liveAgents: args.liveAgents,
     messages: runMessages,
     queuedMessages: runQueuedMessages,
   });
+  let state = rawState;
+  if (args.force && state.kind === "needs_recovery" && (!state.workerId || !state.sessionId)) {
+    const fallbackWorker = state.workerId
+      ? runWorkers.find((candidate) => candidate.id === state.workerId)
+      : runWorkers
+          .filter((candidate) => !["cancelled", "canceled"].includes(normalizeRunStatus(candidate.status)))
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))[0];
+    if (fallbackWorker) {
+      state = {
+        ...state,
+        workerId: state.workerId ?? fallbackWorker.id,
+        sessionId: state.sessionId ?? (fallbackWorker.bridgeSessionId?.trim() || null),
+      };
+    }
+  }
 
   if (state.kind === "healthy" || state.kind === "recovering") {
     // A silent early return here left incidents from an earlier failure hanging
@@ -932,7 +947,10 @@ export async function reconcileRunRecovery(args: {
     // The bridge rejects a dead session with wording the agent-missing matcher
     // never covered ("Resource not found: <sessionId>"), so a resume that failed
     // for exactly the reason recovery exists fell straight through to the user.
-    const savedSessionRejected = state.kind === "lost_worker_resumable"
+    const savedSessionRejected = (
+      state.kind === "lost_worker_resumable"
+      || (Boolean(args.force) && state.kind === "needs_recovery")
+    )
       && (isRecoverableAgentMissingError(reason) || isRejectedSavedSessionErrorMessage(reason));
 
     if (savedSessionRejected) {

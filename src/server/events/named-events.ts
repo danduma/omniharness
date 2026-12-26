@@ -913,6 +913,13 @@ export type ConversationEvent =
   // Escape / force-send interruption control plane. See
   // docs/architecture/lifecycle-observability-and-testing.md.
   | {
+      kind: "elicitation.reply_stale";
+      runId: string;
+      workerId: string;
+      requestId: number;
+      pendingRequestId: number | null;
+    }
+  | {
       kind: "queue.peer_message_held";
       runId: string;
       workerId: string;
@@ -1219,12 +1226,13 @@ export type VoiceEvent =
   | { kind: "voice.sign_in_check_failed"; reason: string }
   | { kind: "voice.transcribed"; engine: VoiceEngineId; audioMs: number; tookMs: number }
   | { kind: "voice.transcription_failed"; engine: VoiceEngineId; failure: VoiceFailure; reason: string }
-  | { kind: "voice.call_started"; callId: string; runId: string }
-  | { kind: "voice.call_ended"; callId: string; runId: string; reason: LiveVoiceEndReason; detail?: string }
-  | { kind: "voice.call_interrupt_failed"; callId: string; runId: string; reason: string }
-  | { kind: "voice.request_sent"; callId: string; runId: string }
-  | { kind: "voice.request_failed"; callId: string; runId: string; reason: string }
-  | { kind: "voice.speech_failed"; callId: string; runId: string; reason: string };
+  | { kind: "voice.call_started"; callId: string; runId?: string }
+  | { kind: "voice.call_ended"; callId: string; runId?: string; reason: LiveVoiceEndReason; detail?: string }
+  | { kind: "voice.call_interrupt_failed"; callId: string; runId?: string; reason: string }
+  | { kind: "voice.request_sent"; callId: string; runId?: string }
+  | { kind: "voice.repeated_request_ignored"; callId: string; runId?: string }
+  | { kind: "voice.request_failed"; callId: string; runId?: string; reason: string }
+  | { kind: "voice.speech_failed"; callId: string; runId?: string; reason: string };
 
 export type NamedEvent =
   | VoiceEvent
@@ -1356,6 +1364,7 @@ const DELTA_ONLY_EVENT_KINDS = new Set<string>([
   "voice.call_ended",
   "voice.call_interrupt_failed",
   "voice.request_sent",
+  "voice.repeated_request_ignored",
   "voice.request_failed",
   "voice.speech_failed",
   "local_port.shared",

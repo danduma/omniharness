@@ -3,6 +3,7 @@ import {
   extractQuotaResetInfo,
   normalizeQuotaResumeAt,
   parseQuotaResetText,
+  providerQuotaNoticeText,
 } from "@/server/quota/reset-parser";
 
 const now = new Date("2026-05-10T10:00:00+08:00");
@@ -91,24 +92,25 @@ describe("quota reset parser", () => {
   });
 
   it("parses Claude session-limit reset text without a space before AM/PM", () => {
-    const localNow = new Date(2026, 6, 5, 10, 0, 0, 0);
-    const info = parseQuotaResetText("You've hit your session limit · resets 10:40am (Europe/Madrid)", { now: localNow });
+    // 2026-07-05T08:00:00Z is 10:00am in Europe/Madrid (CEST, UTC+2).
+    const madridNow = new Date("2026-07-05T08:00:00.000Z");
+    const info = parseQuotaResetText("You've hit your session limit · resets 10:40am (Europe/Madrid)", { now: madridNow });
 
     expect(info).toMatchObject({
       isQuotaError: true,
       source: "time-of-day",
       confidence: "medium",
     });
-    expect(info.resetAt?.getHours()).toBe(10);
-    expect(info.resetAt?.getMinutes()).toBe(40);
+    expect(info.resetAt?.toISOString()).toBe("2026-07-05T08:40:00.000Z");
     expect(info.retryAfterMs).toBe(40 * 60_000);
   });
 
   it("keeps the named reset date in Claude limit text", () => {
-    const localNow = new Date(2026, 7, 2, 19, 34, 0, 0);
+    // 2026-08-02T17:34:00Z is 7:34pm in Europe/Madrid (CEST, UTC+2).
+    const madridNow = new Date("2026-08-02T17:34:00.000Z");
     const info = parseQuotaResetText(
       "You've hit your limit · resets Aug 3 at 8pm (Europe/Madrid)",
-      { now: localNow },
+      { now: madridNow },
     );
 
     expect(info).toMatchObject({
@@ -116,10 +118,7 @@ describe("quota reset parser", () => {
       source: "absolute-timestamp",
       confidence: "medium",
     });
-    expect(info.resetAt?.getFullYear()).toBe(2026);
-    expect(info.resetAt?.getMonth()).toBe(7);
-    expect(info.resetAt?.getDate()).toBe(3);
-    expect(info.resetAt?.getHours()).toBe(20);
+    expect(info.resetAt?.toISOString()).toBe("2026-08-03T18:00:00.000Z");
   });
 
   it("does not treat a partial weekly usage notice as quota exhaustion", () => {
@@ -191,5 +190,68 @@ describe("quota reset parser", () => {
     expect(info.isQuotaError).toBe(true);
     expect(info.source).toBe("absolute-timestamp");
     expect(info.resetAt?.toISOString()).toBe("2026-05-10T10:00:00.000Z");
+  });
+
+  it("recognizes Claude 5-hour, named-date, and monthly spend quota notices while ignoring quotes", () => {
+    expect(providerQuotaNoticeText("You've hit your 5-hour limit · resets 8:50pm (Asia/Shanghai)"))
+      .toBe("You've hit your 5-hour limit · resets 8:50pm (Asia/Shanghai)");
+    expect(providerQuotaNoticeText("Plan 034 is written.You've hit your 5-hour limit · resets 9pm (Europe/Madrid)"))
+      .toBe("You've hit your 5-hour limit · resets 9pm (Europe/Madrid)");
+    expect(providerQuotaNoticeText("You've hit your limit · resets Aug 3 at 8pm (Europe/Madrid)"))
+      .toBe("You've hit your limit · resets Aug 3 at 8pm (Europe/Madrid)");
+    expect(providerQuotaNoticeText("You've hit your weekly limit · resets Nov 2 at 7pm (Europe/Madrid)"))
+      .toBe("You've hit your weekly limit · resets Nov 2 at 7pm (Europe/Madrid)");
+    expect(providerQuotaNoticeText(
+      "You've hit your monthly spend limit · raise it at claude.ai/settings/usage?from=cc_cli_limit_message · your session limit resets 8:50pm (Europe/Madrid)",
+    )).toBe(
+      "You've hit your monthly spend limit · raise it at claude.ai/settings/usage?from=cc_cli_limit_message · your session limit resets 8:50pm (Europe/Madrid)",
+    );
+    expect(providerQuotaNoticeText("You've hit your 5-hour limit")).toBe("You've hit your 5-hour limit");
+    expect(providerQuotaNoticeText("> You've hit your 5-hour limit · resets 8:50pm (Asia/Shanghai)")).toBeNull();
+    expect(providerQuotaNoticeText("The logs showed \"You've hit your 5-hour limit · resets 8:50pm (Asia/Shanghai)")).toBeNull();
+  });
+
+  it("resolves Claude time-of-day and named-month resets in the stated IANA timezone", () => {
+    // 2026-12-25T12:00:00Z is 20:00 (8:00pm) in Asia/Shanghai (UTC+8).
+    const beforeReset = new Date("2026-12-25T12:00:00.000Z");
+    const shanghaiInfo = parseQuotaResetText(
+      "You've hit your 5-hour limit · resets 8:50pm (Asia/Shanghai)",
+      { now: beforeReset },
+    );
+    expect(shanghaiInfo).toMatchObject({
+      isQuotaError: true,
+      source: "time-of-day",
+      retryAfterMs: 50 * 60_000,
+    });
+    expect(shanghaiInfo.resetAt?.toISOString()).toBe("2026-12-25T12:50:00.000Z");
+
+    // 2026-12-25T13:00:00Z is 21:00 (9:00pm) in Asia/Shanghai, so 8:50pm rolls to tomorrow in Shanghai.
+    const afterReset = new Date("2026-12-25T13:00:00.000Z");
+    const rolledInfo = parseQuotaResetText(
+      "You've hit your 5-hour limit · resets 8:50pm (Asia/Shanghai)",
+      { now: afterReset },
+    );
+    expect(rolledInfo.resetAt?.toISOString()).toBe("2026-12-26T12:50:00.000Z");
+
+    // Nov 2, 2026 is CET (UTC+1) in Europe/Madrid, so 7pm Europe/Madrid is 18:00Z.
+    const namedDateInfo = parseQuotaResetText(
+      "You've hit your weekly limit · resets Nov 2 at 7pm (Europe/Madrid)",
+      { now: new Date("2026-11-01T09:00:00.000Z") },
+    );
+    expect(namedDateInfo.resetAt?.toISOString()).toBe("2026-11-02T18:00:00.000Z");
+  });
+
+  it("classifies 5-hour limit without reset clock as quota error and ignores partial 5-hour progress", () => {
+    expect(parseQuotaResetText("You've hit your 5-hour limit", { now })).toMatchObject({
+      isQuotaError: true,
+      source: "quota-without-reset",
+    });
+    expect(parseQuotaResetText(
+      "You've used 80% of your 5-hour limit · resets 8:50pm (Asia/Shanghai)",
+      { now: new Date("2026-12-25T12:00:00.000Z") },
+    )).toMatchObject({
+      isQuotaError: false,
+      resetAt: null,
+    });
   });
 });

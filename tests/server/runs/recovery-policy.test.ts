@@ -151,4 +151,50 @@ describe("recovery policy", () => {
       resumeAt: new Date("2026-05-10T18:00:01.000Z"),
     });
   });
+
+  it("resumes or restarts on forced manual recovery instead of dead-ending in needs_user", () => {
+    const withSession = decideRecoveryAction({
+      policy: DEFAULT_RECOVERY_POLICY,
+      autoAttemptCount: 3,
+      force: true,
+      recoveryState: {
+        kind: "needs_recovery",
+        status: "needs_user",
+        message: "This run needs manual recovery before it can continue.",
+        recommendedAction: "manual_resume",
+        workerId: "worker-1",
+        sessionId: "session-1",
+      },
+    });
+    expect(withSession.action).toBe("resume_session");
+
+    const withoutSession = decideRecoveryAction({
+      policy: DEFAULT_RECOVERY_POLICY,
+      autoAttemptCount: 3,
+      force: true,
+      recoveryState: {
+        kind: "needs_recovery",
+        status: "needs_user",
+        message: "This run needs manual recovery before it can continue.",
+        recommendedAction: "manual_resume",
+        workerId: "worker-1",
+      },
+    });
+    expect(withoutSession.action).toBe("restart_direct_worker");
+
+    const unforced = decideRecoveryAction({
+      policy: DEFAULT_RECOVERY_POLICY,
+      autoAttemptCount: 0,
+      force: false,
+      recoveryState: {
+        kind: "needs_recovery",
+        status: "needs_user",
+        message: "This run needs manual recovery before it can continue.",
+        recommendedAction: "manual_resume",
+        workerId: "worker-1",
+        sessionId: "session-1",
+      },
+    });
+    expect(unforced.action).toBe("needs_user");
+  });
 });

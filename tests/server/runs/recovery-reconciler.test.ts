@@ -816,4 +816,43 @@ describe("reconcileRunRecovery", () => {
     expect(incident?.status).toBe("needs_user");
     expect(incident?.lastError).toBe("This run needs manual recovery before it can continue.");
   });
+
+  it("resumes a parked needs_recovery run with an errored worker on forced manual resume instead of dead-ending", async () => {
+    const { runId, workerId } = await createDirectRun();
+    await db.update(runs).set({
+      status: "needs_recovery",
+      lastError: "Ask failed: Authentication required",
+    }).where(eq(runs.id, runId));
+    await db.update(workers).set({
+      status: "error",
+      bridgeSessionId: "session-direct-1",
+    }).where(eq(workers.id, workerId));
+    mockSpawnAgent.mockResolvedValue({
+      name: workerId,
+      type: "claude",
+      cwd: process.cwd(),
+      state: "working",
+      sessionId: "session-direct-1",
+      sessionMode: "full-access",
+      lastText: "",
+      currentText: "",
+      stderrBuffer: [],
+      stopReason: null,
+    });
+
+    const result = await reconcileRunRecovery({
+      runId,
+      liveAgents: [],
+      force: true,
+      source: "manual-resume",
+    });
+
+    expect(result.action).toBe("resume_session");
+    expect(mockSpawnAgent).toHaveBeenCalledWith(expect.objectContaining({
+      name: workerId,
+      resumeSessionId: "session-direct-1",
+    }));
+    const run = await db.select().from(runs).where(eq(runs.id, runId)).get();
+    expect(run?.status).toBe("running");
+  });
 });

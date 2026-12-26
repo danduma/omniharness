@@ -7,6 +7,8 @@ import { waitForConversationBackgroundTasksForTests } from "@/server/conversatio
 import { cleanupRunArtifacts } from "@/server/artifacts/cleanup";
 import { __resetNamedEventsForTests } from "@/server/events/named-events";
 import { executeQuotaWake, resetQuotaWakeSchedulerForTests } from "@/server/quota/wake-schedule";
+import { resumeRunManually } from "@/server/runs/manual-resume";
+import { handleWorkerQuotaExhaustion } from "@/server/quota/recovery";
 import { conversationMessagesRouteModule, eventsRouteModule } from "@/../tests/helpers/runtime-routes";
 import { clearLifecycleSchema, seedDirectRun } from "../harness/fixtures";
 import { startLifecycleHarness, type LifecycleServer } from "../harness/server";
@@ -20,7 +22,7 @@ vi.mock("@/server/bridge-client", async () => {
 import { BRIDGE_URL, getAgent, spawnAgent } from "@/server/bridge-client";
 
 const originalFetch = global.fetch;
-const notice = "You've hit your session limit · resets 1am (Europe/Madrid)";
+let activeNotice = "You've hit your session limit · resets 1am (Europe/Madrid)";
 let server: LifecycleServer;
 let client: LifecycleClient;
 let runId: string;
@@ -46,6 +48,7 @@ beforeEach(async () => {
   __resetNamedEventsForTests();
   await cleanup();
   resumed = false;
+  activeNotice = "You've hit your session limit · resets 1am (Europe/Madrid)";
   deliveredPrompts.length = 0;
   server = await startLifecycleHarness({ routes: [
     { pattern: "/api/events", module: eventsRouteModule },
@@ -75,7 +78,7 @@ beforeEach(async () => {
   global.fetch = vi.fn(async (input, init) => {
     if (String(input).startsWith(`${BRIDGE_URL}/agents/`) && String(input).includes("/ask?")) {
       deliveredPrompts.push(JSON.parse(String(init?.body)).prompt);
-      const response = resumed ? "Continued the implementation." : notice.repeat(2);
+      const response = resumed ? "Continued the implementation." : activeNotice.repeat(2);
       return new Response(`event: done\ndata: ${JSON.stringify({ response, state: "idle", stopReason: "end_turn" })}\n\n`, {
         headers: { "Content-Type": "text/event-stream" },
       });
@@ -124,5 +127,59 @@ describe("Claude quota notice in a successful ACP response", () => {
     expect(await db.select().from(recoveryIncidents).where(eq(recoveryIncidents.runId, runId)).get()).toMatchObject({ status: "resolved" });
     expect(await db.select().from(supervisorScheduledWakes).where(eq(supervisorScheduledWakes.runId, runId)).get()).toBeUndefined();
     expect((await readWorkerOutputEntries(runId, workerId)).some((entry) => entry.type === "message" && entry.text === "Continued the implementation.")).toBe(true);
+  });
+
+  it("parks a 5-hour Asia/Shanghai quota notice in quota_waiting with the exact timezone wake instead of needs_recovery", async () => {
+    vi.setSystemTime(new Date("2026-12-25T12:00:00.000Z"));
+    activeNotice = "You've hit your 5-hour limit · resets 8:50pm (Asia/Shanghai)";
+
+    await client.subscribe({ runId });
+    const response = await client.fetch(`/api/conversations/${runId}/messages`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "yes and yes" }),
+    });
+    expect([200, 202]).toContain(response.status);
+    await vi.waitFor(async () => {
+      expect((await db.select().from(supervisorScheduledWakes).where(eq(supervisorScheduledWakes.runId, runId)).get())?.reason).toBe("quota_wait");
+    });
+
+    const workerId = `${runId}-worker-1`;
+    expect((await db.select().from(runs).where(eq(runs.id, runId)).get())?.status).toBe("quota_waiting");
+    expect((await db.select().from(workers).where(eq(workers.id, workerId)).get())?.status).toBe("cred-exhausted");
+    const incident = await db.select().from(recoveryIncidents).where(eq(recoveryIncidents.runId, runId)).get();
+    expect(incident).toMatchObject({ kind: "quota_exhausted", status: "open" });
+    const wake = (await db.select().from(supervisorScheduledWakes).where(eq(supervisorScheduledWakes.runId, runId)).get())!;
+    expect(wake.wakeAt.toISOString()).toBe("2026-12-25T12:50:01.000Z");
+    await waitForConversationBackgroundTasksForTests();
+  });
+
+  it("resumes a needs_user quota_exhausted run on manual Resume instead of opening a generic worker_lost dead end", async () => {
+    const workerId = `${runId}-worker-1`;
+    await db.update(runs).set({ status: "running" }).where(eq(runs.id, runId));
+    const parked = await handleWorkerQuotaExhaustion({
+      runId,
+      workerId,
+      text: "You've hit your 5-hour limit",
+      provider: "claude",
+      now: new Date("2026-12-25T12:00:00.000Z"),
+    });
+    expect(parked.state).toBe("needs_recovery");
+    expect((await db.select().from(runs).where(eq(runs.id, runId)).get())?.status).toBe("needs_recovery");
+
+    const manualResult = await resumeRunManually(runId);
+
+    expect(manualResult).toMatchObject({
+      action: "resume_direct_quota",
+      runId,
+      recovery: { state: "resumed", resumedCount: 1 },
+    });
+    const incidents = await db.select().from(recoveryIncidents).where(eq(recoveryIncidents.runId, runId));
+    expect(incidents).toHaveLength(1);
+    expect(incidents[0]).toMatchObject({ kind: "quota_exhausted", status: "resolved" });
+    expect(incidents.some((item) => item.kind === "worker_lost")).toBe(false);
+    expect(spawnAgent).toHaveBeenCalledWith(expect.objectContaining({
+      name: workerId,
+      resumeSessionId: "saved-claude-session",
+    }));
   });
 });

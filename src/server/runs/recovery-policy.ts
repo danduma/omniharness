@@ -169,5 +169,15 @@ export function decideRecoveryAction(args: {
     return { action: "restart_direct_worker", reason: "Queued message is blocked by a missing direct worker." };
   }
 
+  if (recoveryState.kind === "needs_recovery" && args.force) {
+    // Clicking Resume on a parked `needs_recovery` run must never dead-end back
+    // into `needs_user` with a generic manual-recovery message. Resume the saved
+    // session when available, otherwise replace the worker.
+    if (recoveryState.sessionId && policy.sessionResumeFirst) {
+      return { action: "resume_session", reason: "Manual recovery requested with a saved worker session." };
+    }
+    return { action: "restart_direct_worker", reason: "Manual recovery requested; replacing the direct worker." };
+  }
+
   return { action: "needs_user", reason: recoveryState.reason || recoveryState.message };
 }
