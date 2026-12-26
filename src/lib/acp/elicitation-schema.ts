@@ -3,11 +3,14 @@ export type ElicitationValue = string | number | boolean | string[];
 export type ElicitationOption = {
   value: string;
   label: string;
+  description?: string;
 };
 
 export type ElicitationField = {
   name: string;
   label: string;
+  /** Whether `label` came from the agent rather than from the field name. */
+  titled: boolean;
   description: string | null;
   kind: "text" | "number" | "boolean" | "single_select" | "multi_select";
   options: ElicitationOption[];
@@ -53,9 +56,11 @@ function parseOptions(value: unknown): ElicitationOption[] {
     const option = asRecord(variant);
     const optionValue = scalarString(option?.const);
     if (!option || optionValue === null) return [];
+    const description = nonEmptyString(option.description);
     return [{
       value: optionValue,
       label: nonEmptyString(option.title) ?? optionValue,
+      ...(description ? { description } : {}),
     }];
   });
   if (variantOptions.length > 0) return variantOptions;
@@ -94,6 +99,7 @@ export function parseElicitationFields(schema: unknown): ElicitationField[] {
     return [{
       name,
       label: nonEmptyString(property.title) ?? (name.replace(/^question_/, "").replace(/[_-]+/g, " ").trim() || name),
+      titled: nonEmptyString(property.title) !== null,
       description: nonEmptyString(property.description),
       kind: fieldKind(property, options),
       options,

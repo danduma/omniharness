@@ -354,7 +354,7 @@ test("composer submit button sends text, stops live conversations, and disables 
   expect(pageSource).toContain("stopConversationMutate({ runId: selectedRunId })");
   expect(pageSource).toContain("stopWorkerMutate({ runId: selectedRunId, workerId: stoppableConversationWorkerId })");
   expect(pageSource).toContain("if (selectedRunId) {");
-  expect(pageSource).toContain("sendConversationMessageMutate({ runId: selectedRunId, content, clientMessageId: createSentConversationMessageId(), attachments, busyAction })");
+  expect(pageSource).toContain("sendConversationMessageMutate({ runId: selectedRunId, content, clientMessageId: createSentConversationMessageId(), attachments, busyAction, questionReply })");
   expect(pageSource).toContain("resolveBusyMessageActionForSubmitAction(composerBehavior.submitAction");
   expect(pageSource).toContain("composerBehavior.allowAlternateBusyAction && useAlternateBusyAction");
   expect(pageSource).toContain("shouldUseAlternateComposerSubmitKeyDown({");
