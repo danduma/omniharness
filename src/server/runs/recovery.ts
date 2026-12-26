@@ -332,6 +332,7 @@ async function startDirectRerun(
     effectiveLaunchModel: launchSelection.model,
     effectiveLaunchEffort: launchSelection.effort,
     launchCredentialSource: launchSelection.credentialSource,
+    launchSelectionRevision: run.preferredWorkerLaunchRevision,
     createdAt: now,
     updatedAt: now,
   });
@@ -1361,6 +1362,7 @@ async function forkDirectRun(args: {
       effectiveLaunchModel: launchSelection.model,
       effectiveLaunchEffort: launchSelection.effort,
       launchCredentialSource: launchSelection.credentialSource,
+      launchSelectionRevision: newRun.preferredWorkerLaunchRevision,
       createdAt: now,
       updatedAt: now,
     });

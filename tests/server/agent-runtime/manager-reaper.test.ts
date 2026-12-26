@@ -717,3 +717,154 @@ describe("AgentRuntimeManager resource admission", () => {
     }
   });
 });
+
+describe("AgentRuntimeManager same-name replacement and tombstone eviction", () => {
+  // Session fbd3a685ce1d: stopAgent sent SIGTERM to an antigravity process that
+  // ignored SIGTERM until the 500ms SIGKILL timer fired. Meanwhile a fresh
+  // replacement spawned under the same worker name from the prewarm pool. When
+  // the old child's SIGKILL exit finally fired, child.on("exit") looked up
+  // this.agents.get(name) without verifying record identity and marked the
+  // brand-new live replacement as stopped with exit code=null signal=SIGKILL.
+  it("ignores a stopped child's delayed SIGKILL exit after a replacement registers under the same name", async () => {
+    const dir = createTempDir("omni-same-name-sigkill-");
+    const fakeHome = createTempDir("omni-same-name-sigkill-home-");
+    const sigtermIgnoringAcpScript = `#!/usr/bin/env node
+process.on('SIGTERM', () => {});
+process.stdin.setEncoding('utf8');
+let buffer = '';
+
+function write(message) {
+  process.stdout.write(JSON.stringify(message) + '\\n');
+}
+
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  const lines = buffer.split(/\\r?\\n/g);
+  buffer = lines.pop() ?? '';
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const message = JSON.parse(line);
+    if (message.method === 'initialize') {
+      write({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: 1 } });
+    } else if (message.method === 'session/new') {
+      write({ jsonrpc: '2.0', id: message.id, result: { sessionId: 'session-' + process.pid } });
+    }
+  }
+});
+
+// Keep alive until SIGKILL.
+setInterval(() => {}, 60_000);
+`;
+    const command = createExecutable(dir, "acp-stubborn.js", sigtermIgnoringAcpScript);
+    const manager = new AgentRuntimeManager({
+      env: {
+        ...process.env,
+        HOME: fakeHome,
+        OMNIHARNESS_AGENT_EXIT_GRACE_MS: "5000",
+        OMNIHARNESS_RUNTIME_SWEEP_INTERVAL_MS: "10000",
+        OMNIHARNESS_AGENT_IDLE_TIMEOUT_MS: "999999",
+        OMNIHARNESS_MEMORY_TRACE: "0",
+      } as Record<string, string>,
+    });
+
+    try {
+      await manager.startAgent({ type: "opencode", name: "worker-4", cwd: dir, command, args: [] });
+      const firstRecord = manager.agents.get("worker-4")!;
+      const firstPid = firstRecord.child.pid;
+
+      await manager.stopAgent("worker-4");
+      // Immediately respawn under the exact same name before the 500ms SIGKILL fires.
+      await manager.startAgent({ type: "opencode", name: "worker-4", cwd: dir, command, args: [] });
+      const secondRecord = manager.agents.get("worker-4")!;
+      expect(secondRecord).not.toBe(firstRecord);
+      expect(secondRecord.child.pid).not.toBe(firstPid);
+
+      // Wait past stopAgent's 500ms SIGKILL timer so the old child is killed
+      // and its exit handler runs.
+      await sleep(750);
+
+      expect(firstRecord.child.signalCode).toBe("SIGKILL");
+      const active = manager.agents.get("worker-4");
+      expect(active).toBe(secondRecord);
+      expect(active?.state).toBe("idle");
+      expect(active?.lastError).toBeNull();
+      expect(active?.child.exitCode).toBeNull();
+      expect(active?.child.signalCode).toBeNull();
+    } finally {
+      await manager.stopAgent("worker-4").catch(() => undefined);
+      manager.shutdownPools();
+    }
+  });
+
+  it("evicts a dead tombstone in the exit grace window instead of returning it on resume", async () => {
+    const dir = createTempDir("omni-tombstone-resume-");
+    const fakeHome = createTempDir("omni-tombstone-resume-home-");
+    const resumableAcpScript = `#!/usr/bin/env node
+process.stdin.setEncoding('utf8');
+let buffer = '';
+
+function write(message) {
+  process.stdout.write(JSON.stringify(message) + '\\n');
+}
+
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  const lines = buffer.split(/\\r?\\n/g);
+  buffer = lines.pop() ?? '';
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const message = JSON.parse(line);
+    if (message.method === 'initialize') {
+      write({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+    } else if (message.method === 'session/new') {
+      write({ jsonrpc: '2.0', id: message.id, result: { sessionId: 'persisted-session-1' } });
+    } else if (message.method === 'session/resume' || message.method === 'session/load') {
+      write({ jsonrpc: '2.0', id: message.id, result: { sessionId: message.params?.sessionId ?? 'persisted-session-1' } });
+    }
+  }
+});
+
+process.stdin.on('end', () => process.exit(0));
+`;
+    const command = createExecutable(dir, "acp-resumable.js", resumableAcpScript);
+    const manager = new AgentRuntimeManager({
+      env: {
+        ...process.env,
+        HOME: fakeHome,
+        OMNIHARNESS_AGENT_EXIT_GRACE_MS: "30000",
+        OMNIHARNESS_RUNTIME_SWEEP_INTERVAL_MS: "10000",
+        OMNIHARNESS_AGENT_IDLE_TIMEOUT_MS: "999999",
+        OMNIHARNESS_MEMORY_TRACE: "0",
+      } as Record<string, string>,
+    });
+
+    try {
+      await manager.startAgent({ type: "opencode", name: "worker-tombstone", cwd: dir, command, args: [] });
+      const firstRecord = manager.agents.get("worker-tombstone")!;
+      firstRecord.child.kill("SIGKILL");
+      await sleep(80);
+
+      // Tombstone is still present in this.agents during the 30s exit grace window.
+      expect(manager.agents.get("worker-tombstone")?.state).toBe("stopped");
+
+      const resumed = await manager.startAgent({
+        type: "opencode",
+        name: "worker-tombstone",
+        cwd: dir,
+        command,
+        args: [],
+        resumeSessionId: "persisted-session-1",
+      });
+
+      const active = manager.agents.get("worker-tombstone");
+      expect(resumed.state).toBe("idle");
+      expect(resumed.lastError).toBeNull();
+      expect(active).not.toBe(firstRecord);
+      expect(active?.state).toBe("idle");
+      expect(active?.child.exitCode).toBeNull();
+    } finally {
+      await manager.stopAgent("worker-tombstone").catch(() => undefined);
+      manager.shutdownPools();
+    }
+  });
+});

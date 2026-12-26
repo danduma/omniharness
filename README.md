@@ -102,6 +102,11 @@ It downloads OmniHarness into `~/omniharness`, installs what it needs, asks you
 to pick a password and opens [http://localhost:3050](http://localhost:3050).
 Run the same line again to update.
 
+There is also a [desktop app](https://github.com/danduma/omniharness/releases/latest)
+for macOS, Windows and Linux. On macOS and Linux it sets up the same server
+without a terminal; on Windows it connects to a server on another computer. The
+apps are not signed yet, so macOS and Windows warn you the first time.
+
 If you would rather clone the repository yourself:
 
 ```bash
