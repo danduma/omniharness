@@ -5,6 +5,10 @@ here.
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-26
+
+The first desktop release: https://github.com/danduma/omniharness/releases/tag/v0.1.0
+
 ### Added
 
 - Added installers for the desktop app: DMG for macOS, EXE for Windows, and AppImage and
