@@ -11,9 +11,8 @@ import {
   groupElicitationForm,
   isChoiceField,
   isElicitationQuestionAnswered,
-  meaningfulElicitationMessage,
   presentElicitationOption,
-  type ElicitationForm,
+  wordElicitationQuestions,
   type ElicitationQuestion,
   type ElicitationQuestionDraft,
 } from "@/lib/acp/elicitation-questions";
@@ -49,18 +48,6 @@ export type ElicitationResponseInput = {
 };
 
 const secondaryButtonClass = "inline-flex h-8 items-center rounded-lg px-3 text-sm font-medium text-foreground ring-1 ring-inset ring-border transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
-
-/** What to ask, and the short topic some agents send alongside it. */
-function questionCopy(form: ElicitationForm, question: ElicitationQuestion, index: number, message: string | null) {
-  const { field } = question;
-  const label = field.titled ? field.label : null;
-  if (!form.isQuestionnaire) return { prompt: field.label, topic: null, help: field.description };
-  // A lone question is carried by the request's message instead of its field.
-  const prompt = field.description ?? (form.questions.length === 1 ? message : null);
-  return prompt
-    ? { prompt, topic: label !== prompt ? label : null, help: null }
-    : { prompt: label ?? t("worker.elicitation.fieldFallback", { number: index + 1 }), topic: null, help: null };
-}
 
 /** One line describing the answer given, for a collapsed question. */
 function answerSummary(question: ElicitationQuestion, draft: ElicitationQuestionDraft) {
@@ -105,14 +92,17 @@ export function InlineElicitation({
   // Several questions are taken one at a time, the rest folded to a line each.
   const stepped = form.isQuestionnaire && total > 1;
   const active = stepped ? readActiveQuestion(prefix, form.questions) : null;
-  const message = meaningfulElicitationMessage(elicitation.message);
   const title = stepped
     ? t("worker.elicitation.decisions", { count: total })
     : t("worker.elicitation.title");
-  // A lone question shows the message as its own prompt; do not say it twice.
-  const showMessage = form.isQuestionnaire
-    ? message !== null && (stepped || form.questions[0]?.field.description != null)
-    : true;
+  const wording = form.isQuestionnaire ? wordElicitationQuestions(form.questions, elicitation.message) : null;
+  const intro = wording ? wording.intro : elicitation.message || t("worker.elicitation.defaultQuestion");
+  const questionCopy = (question: ElicitationQuestion, index: number) => {
+    const words = wording?.questions[index];
+    // A data form has labels with help text rather than questions.
+    if (!words) return { prompt: question.field.label, topic: null, help: question.field.description };
+    return { ...words, prompt: words.prompt ?? t("worker.elicitation.fieldFallback", { number: index + 1 }), help: null };
+  };
 
   const content = buildElicitationContent(fields, {
     ...Object.fromEntries(form.otherFields.map((field) => [field.name, readFieldValue(prefix, field)])),
@@ -159,7 +149,7 @@ export function InlineElicitation({
 
   const renderOpenQuestion = (entry: (typeof entries)[number], index: number) => {
     const { question, draft, answered } = entry;
-    const { prompt, topic, help } = questionCopy(form, question, index, message);
+    const { prompt, topic, help } = questionCopy(question, index);
     const confirm = stepped && answered ? () => advance(index) : undefined;
     const isLastOpen = entries.every((other) => other === entry || other.answered);
     return (
@@ -214,7 +204,7 @@ export function InlineElicitation({
 
   const renderClosedQuestion = (entry: (typeof entries)[number], index: number) => {
     const { question, draft, answered } = entry;
-    const { prompt } = questionCopy(form, question, index, message);
+    const { prompt } = questionCopy(question, index);
     const note = question.custom?.allowsNote && question.field.kind === "single_select" && !draft.customSelected && !draft.delegated
       ? draft.note.trim()
       : "";
@@ -322,9 +312,9 @@ export function InlineElicitation({
           </p>
         ) : null}
       </div>
-      {showMessage ? (
+      {intro ? (
         <p className={cn("mt-1.5 text-sm leading-6 text-foreground [overflow-wrap:anywhere]", !stepped && "font-semibold")}>
-          {message ?? t("worker.elicitation.defaultQuestion")}
+          {intro}
         </p>
       ) : null}
       {safeUrl ? (

@@ -92,8 +92,17 @@ It uses the CLI logins and subscriptions you already have. No API keys needed.
 
 ## Quick start
 
-The supported release path is a Mac with `git`, `curl`, and Terminal. Clone the
-repository and run the launcher:
+Paste this into Terminal on a Mac or Linux computer:
+
+```bash
+curl -fsSL https://omniharness.dev/install.sh | bash
+```
+
+It downloads OmniHarness into `~/omniharness`, installs what it needs, asks you
+to pick a password and opens [http://localhost:3050](http://localhost:3050).
+Run the same line again to update.
+
+If you would rather clone the repository yourself:
 
 ```bash
 git clone https://github.com/danduma/omniharness.git
@@ -101,14 +110,14 @@ cd omniharness
 ./omniharness
 ```
 
-That one command installs and starts the server and production UI together. It:
+The `./omniharness` launcher does the setup in both cases. It:
 
-1. selects a supported Node version (`>=22.13 <26`);
+1. selects a supported Node version (`>=22.13 <26`), downloading one if needed;
 2. installs the repository's pnpm version and dependencies;
 3. installs the maintained Codex ACP adapter and Codex CLI from published npm
    packages, with no ACP source build;
 4. builds the production Vite interface when its inputs change; and
-5. starts OmniHarness and opens [http://localhost:3050](http://localhost:3050).
+5. starts OmniHarness and opens it in your browser.
 
 On first start, choose a web login password or press Enter to generate one. A
 generated password is printed once; save it before continuing. OmniHarness
@@ -125,12 +134,9 @@ The running deployment contains:
 There is no separate production UI server to install or expose. The separate
 Vite process is only for development.
 
-To update an installation later:
-
-```bash
-git pull --ff-only
-./omniharness
-```
+If OmniHarness is running while you update, choose **Restart server** in the app
+afterwards. The install line starts a copy with local changes as it is, without
+updating it. Set `OMNIHARNESS_DIR` to install into another folder.
 
 The launcher refreshes its managed published Codex ACP and Codex packages when
 new versions are available and rebuilds the UI only when needed. Rolling release
@@ -138,8 +144,8 @@ automation separately checks new Codex/model metadata against OmniHarness.
 
 ### Requirements and supported agents
 
-- macOS with `git`, `curl`, and a normal Terminal shell. Linux uses the same
-  shell launcher but is not release-gated yet.
+- macOS or Linux with `curl`. The install line adds `git` and build tools on
+  Linux when they are missing. Releases are only tested on macOS so far.
 - `ripgrep` (`rg`) is recommended for fast repository search. The launcher
   installs it when a supported system package manager is available. Set
   `OMNIHARNESS_SKIP_RECOMMENDED_TOOLS=1` to skip that step.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeIncomingMessage } from "@/server/agent-runtime/acp-stream-sanitizer";
+import { zCreateElicitationRequest } from "@agentclientprotocol/sdk/dist/schema/zod.gen.js";
+import { restoreElicitationSchema, sanitizeIncomingMessage } from "@/server/agent-runtime/acp-stream-sanitizer";
 
 describe("sanitizeIncomingMessage", () => {
   it("rewrites range-read line tuples to the start line", () => {
@@ -117,5 +118,27 @@ describe("sanitizeIncomingMessage", () => {
     expect(out.params.update.toolCallId).toBe("t1");
     expect(out.params.update.title).toBe("Read foo.js");
     expect(out.params.update.locations).toEqual([{ path: "/x/foo.js", line: 10 }]);
+  });
+});
+
+describe("question forms", () => {
+  it("keeps option descriptions and field markers through SDK validation", () => {
+    const requestedSchema = {
+      type: "object",
+      properties: {
+        guard: {
+          type: "string",
+          title: "Update the guard?",
+          _meta: { codex: { isOther: true, isSecret: false } },
+          oneOf: [{ const: "Yes", title: "Yes", description: "Pixel only" }],
+        },
+      },
+    };
+    const params = { sessionId: "s", mode: "form", message: "Update the guard?", requestedSchema, _meta: { codex: { delivery: "async" } } };
+    const sent = sanitizeIncomingMessage({ jsonrpc: "2.0", id: 1, method: "elicitation/create", params }) as { params: unknown };
+
+    const received = restoreElicitationSchema(zCreateElicitationRequest.parse(sent.params) as { _meta?: Record<string, unknown> });
+    expect(received).toMatchObject({ message: "Update the guard?", requestedSchema });
+    expect(received._meta).toEqual({ codex: { delivery: "async" } });
   });
 });

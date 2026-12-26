@@ -82,6 +82,24 @@ describe("inline agent questions", () => {
     expect(html).not.toContain("Please answer the following questions.");
   });
 
+  it("shows a Codex question once, with one place for a custom answer", () => {
+    const question = "Should I add a tested update rule for your Pixel?";
+    const html = render("codex", question, {
+      question_0: {
+        type: "string",
+        title: question,
+        oneOf: ["Yes, authorize it", "Leave the guard unchanged", "None of the above"].map((label) => ({ const: label, title: label })),
+      },
+      question_0_note: { type: "string", title: "Additional answer or note" },
+    });
+    expect(html.match(new RegExp(question.replace("?", "\\?"), "g"))).toHaveLength(1);
+    expect(html.match(/type="radio"/g)).toHaveLength(3);
+    expect(html).toContain("Something else");
+    expect(html).not.toContain("None of the above");
+    expect(html).not.toContain("Additional answer or note");
+    expect(html).not.toContain("<textarea");
+  });
+
   it("keeps an MCP data form as a plain form", () => {
     const html = render("mcp", "Connect the database", {
       host: { type: "string", title: "Host" },

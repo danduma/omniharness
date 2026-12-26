@@ -23,6 +23,10 @@ export type ElicitationField = {
   minItems?: number;
   maxItems?: number;
   pattern?: string;
+  /** Codex marks what it asks the user, since its field names are arbitrary. */
+  asksUser?: boolean;
+  /** The field this one is the free-text box of, when the agent says so. */
+  noteFor?: string;
 };
 
 type UnknownRecord = Record<string, unknown>;
@@ -93,6 +97,8 @@ export function parseElicitationFields(schema: unknown): ElicitationField[] {
   return Object.entries(properties).flatMap(([name, rawProperty]) => {
     const property = asRecord(rawProperty);
     if (!property) return [];
+    const codex = asRecord(asRecord(property._meta)?.codex);
+    const noteFor = codex?.role === "user_note" ? nonEmptyString(codex.questionId) : null;
     const options = property.type === "array"
       ? parseOptions(property.items)
       : parseOptions(property);
@@ -114,6 +120,8 @@ export function parseElicitationFields(schema: unknown): ElicitationField[] {
       ...(typeof property.minItems === "number" ? { minItems: property.minItems } : {}),
       ...(typeof property.maxItems === "number" ? { maxItems: property.maxItems } : {}),
       ...(typeof property.pattern === "string" ? { pattern: property.pattern } : {}),
+      ...(typeof codex?.isOther === "boolean" ? { asksUser: true } : {}),
+      ...(noteFor ? { noteFor } : {}),
     }];
   });
 }
