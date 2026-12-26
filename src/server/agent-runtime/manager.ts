@@ -1357,13 +1357,15 @@ export class AgentRuntimeManager {
     });
   }
 
-  private scheduleAgentRecordReap(name: string): void {
+  private scheduleAgentRecordReap(name: string, targetRecord?: AgentRecord): void {
     const existing = this.pendingAgentReaps.get(name);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.pendingAgentReaps.delete(name);
       const record = this.agents.get(name);
       if (!record) return;
+      // Never reap a newer replacement record registered under the same name.
+      if (targetRecord && record !== targetRecord) return;
       // Only reap if the record is still in a terminal state. If the agent was
       // restarted under the same name in the grace window, leave it alone.
       if (record.state !== "stopped" && record.state !== "error") return;
@@ -1591,15 +1593,24 @@ export class AgentRuntimeManager {
 
     const existing = this.agents.get(name);
     if (existing) {
-      if (
+      const existingIsDead = existing.state === "stopped"
+        || existing.state === "error"
+        || childExitDetail(existing) !== null;
+      if (existingIsDead) {
+        // Evict a dead tombstone left behind in the exit grace window so
+        // resume/recreate spawns a live process instead of returning a corpse
+        // or failing with "Agent already exists".
+        await this.stopAgent(name);
+      } else if (
         resumeSessionId
         && existing.sessionId === resumeSessionId
         && existing.type === type
         && existing.cwd === cwd
       ) {
         return this.toStatus(existing);
+      } else {
+        throw new RuntimeHttpError(400, `Agent already exists: ${name}`);
       }
-      throw new RuntimeHttpError(400, `Agent already exists: ${name}`);
     }
 
     const requestedModel = input.model?.trim() || null;
@@ -2219,10 +2230,13 @@ export class AgentRuntimeManager {
 
     child.on("exit", (code, signal) => {
       const target = this.agents.get(name);
-      target?.runtimeClient.dispose();
-      if (!target) {
+      // A stopped agent's delayed SIGKILL can fire after a replacement agent
+      // has already been registered under the same name. Only mutate/dispose
+      // if this exiting child still owns the active record for `name`.
+      if (!target || target !== record) {
         return;
       }
+      target.runtimeClient.dispose();
       this.cancelAllPendingPermissions(target);
       this.cancelAllPendingElicitations(target);
       cleanupSkillLinks(target.managedSkillLinks);
@@ -2233,7 +2247,7 @@ export class AgentRuntimeManager {
       // and UI polling get to see the stopped/error transition. Without this
       // the record stays in this.agents forever, retaining its output buffer,
       // closed ACP connection, and child handle.
-      this.scheduleAgentRecordReap(name);
+      this.scheduleAgentRecordReap(name, record);
     });
 
     if (poolKey) {

@@ -83,6 +83,7 @@ describe("rewinding a conversation supersedes the discarded branch", () => {
       projectPath: process.cwd(),
       preferredWorkerType: "claude",
       allowedWorkerTypes: JSON.stringify(["claude"]),
+      preferredWorkerLaunchRevision: 2,
       status: "running",
       createdAt: start,
       updatedAt: start,
@@ -228,6 +229,9 @@ describe("rewinding a conversation supersedes the discarded branch", () => {
     expect(ranges).toEqual([{ from: 3, through: 4 }]);
     expect(rewoundWorker?.turnGeneration).toBe(1);
 
+    const replacementWorker = await db.select().from(workers).where(eq(workers.id, `${runId}-worker-2`)).get();
+    expect(replacementWorker?.launchSelectionRevision).toBe(2);
+
     // The turns before the edited message stay visible; the discarded attempt
     // and the original copy of the edited message do not.
     const stream = await readWorkerEntriesSince(runId, workerId, 0);
@@ -263,6 +267,7 @@ describe("rewinding a conversation supersedes the discarded branch", () => {
       projectPath: process.cwd(),
       preferredWorkerType: "claude",
       allowedWorkerTypes: JSON.stringify(["claude"]),
+      preferredWorkerLaunchRevision: 2,
       status: "running",
       createdAt: start,
       updatedAt: start,
@@ -402,6 +407,7 @@ describe("rewinding a conversation supersedes the discarded branch", () => {
       projectPath: process.cwd(),
       preferredWorkerType: "claude",
       allowedWorkerTypes: JSON.stringify(["claude"]),
+      preferredWorkerLaunchRevision: 2,
       status: "running",
       createdAt: start,
       updatedAt: start,
@@ -632,6 +638,7 @@ describe("rewinding a conversation supersedes the discarded branch", () => {
       projectPath: process.cwd(),
       preferredWorkerType: "claude",
       allowedWorkerTypes: JSON.stringify(["claude"]),
+      preferredWorkerLaunchRevision: 2,
       status: "running",
       createdAt: start,
       updatedAt: start,
@@ -724,6 +731,7 @@ describe("rewinding a conversation supersedes the discarded branch", () => {
       projectPath: process.cwd(),
       preferredWorkerType: "claude",
       allowedWorkerTypes: JSON.stringify(["claude"]),
+      preferredWorkerLaunchRevision: 2,
       status: "running",
       createdAt: start,
       updatedAt: start,
