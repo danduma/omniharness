@@ -44,14 +44,17 @@ async function readAnswer(runId: string) {
   return latestAnswer(tail?.entries ?? []);
 }
 
-/** Null when this conversation can't take spoken requests. */
-export async function openVoiceConversation(runId: string): Promise<VoiceConversation | null> {
+/**
+ * Null when this conversation can't take spoken requests. `startedByVoice`: the
+ * call itself just started it, so even an answer that is already there is news.
+ */
+export async function openVoiceConversation(runId: string, startedByVoice = false): Promise<VoiceConversation | null> {
   const run = await db.select().from(runs).where(eq(runs.id, runId)).get();
   if (!run || normalizeSessionType(run.sessionType) !== "omni") return null;
   const worker = await db.select({ type: workers.type }).from(workers).where(eq(workers.runId, runId))
     .orderBy(desc(workers.workerNumber), desc(workers.createdAt)).get();
   const type = normalizeWorkerType(worker?.type ?? run.preferredWorkerType ?? "");
-  const lastAnswer = await readAnswer(runId);
+  const lastAnswer = startedByVoice ? null : await readAnswer(runId);
 
   return {
     agent: WORKER_TYPE_LABELS[type as SupportedWorkerType] ?? type,

@@ -54,6 +54,8 @@ describe("/api/voice", () => {
     expect((await post(handleVoiceCallsRequest, JSON.stringify({ conversationId: "r", sdp: "nope" }))).status).toBe(400);
     expect((await post(handleVoiceCallsRequest, JSON.stringify({ conversationId: "r", sdp: "v=0" }))).status).toBe(200);
     expect(mocks.service.startCall).toHaveBeenCalledWith({ conversationId: "r", sdp: "v=0", busyAction: "steer" });
+    expect((await post(handleVoiceCallsRequest, JSON.stringify({ sdp: "v=0" }))).status).toBe(400);
+    expect((await post(handleVoiceCallsRequest, JSON.stringify({ conversationId: null, sdp: "v=0" }))).status).toBe(200);
     expect((await handleVoiceCallRequest(new Request("http://localhost/api/voice/calls/c?after=0"), context)).status).toBe(404);
   });
 });

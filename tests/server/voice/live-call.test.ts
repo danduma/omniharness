@@ -28,17 +28,18 @@ function setup(options: { signedIn?: boolean; refuse?: string } = {}) {
   };
   let answer: (turn: SpokenTurn) => void = () => {};
   const send = vi.fn(async (_text: string, _busy: string) => {});
+  const openConversation = vi.fn(async (runId: string, _startedByVoice?: boolean) => (runId === "missing" ? null : {
+    agent: "Claude Code", title: "Login", lastAnswer: { key: "old", text: "Earlier answer." }, send,
+    watch: async (onAnswer: (turn: SpokenTurn) => void) => { answer = onAnswer; },
+  }));
   const service = new VoiceService({
     store: { stop: async () => {}, list: () => [] } as unknown as VoiceModelStore,
     openClient: async () => client,
-    openConversation: async (runId) => (runId === "missing" ? null : {
-      agent: "Claude Code", title: "Login", lastAnswer: { key: "old", text: "Earlier answer." }, send,
-      watch: async (onAnswer) => { answer = onAnswer; },
-    }),
+    openConversation,
   });
-  const start = (conversationId = "run") => service.startCall({ conversationId, sdp: "v=0", busyAction: "queue" });
+  const start = (conversationId: string | null = "run") => service.startCall({ conversationId, sdp: "v=0", busyAction: "queue" });
   const sent = (method: string) => requests.filter((request) => request.method === method).map((request) => request.params);
-  return { service, client, start, notify, sent, send, exit: () => exits.forEach((listener) => listener()), answer: (turn: SpokenTurn) => answer(turn) };
+  return { service, client, start, notify, sent, send, openConversation, exit: () => exits.forEach((listener) => listener()), answer: (turn: SpokenTurn) => answer(turn) };
 }
 
 const types = (events: LiveVoiceEvent[]) => events.map((event) => event.type);
@@ -71,6 +72,53 @@ describe("live voice call", () => {
     call.notify("item/started", { turnId: "turn1", item: delegation("Fix it") });
     await vi.waitFor(() => expect(call.sent("thread/realtime/appendSpeech")).toHaveLength(1));
     expect(await call.service.call(callId)!.eventsAfter(0)).toMatchObject([{ type: "request", delivered: false }]);
+  });
+
+  it("has the client start a conversation for the first request, and sends later ones there", async () => {
+    const call = setup();
+    running.push(call.service);
+    const { callId } = await call.start(null);
+    const live = call.service.call(callId)!;
+    call.notify("item/started", { turnId: "turn1", item: delegation("Build it") });
+    call.notify("item/started", { turnId: "turn2", item: delegation("In blue") });
+    await vi.waitFor(async () => expect(await live.eventsAfter(0)).toMatchObject([{ type: "start_conversation", text: "Build it" }]));
+    await live.conversationStarted("new");
+    await vi.waitFor(async () => expect(types(await live.eventsAfter(0))).toEqual(["start_conversation", "request", "request"]));
+    expect(call.openConversation.mock.calls).toEqual([["new", true]]);
+    expect(call.send.mock.calls).toEqual([["In blue", "queue"]]);
+    call.answer({ key: "new", text: "Built." });
+    expect(call.sent("thread/realtime/appendSpeech")).toEqual([{ threadId: "t1", text: "Built." }]);
+  });
+
+  it("says so when the conversation can't be started, and tries again on the next request", async () => {
+    const call = setup();
+    running.push(call.service);
+    const { callId } = await call.start(null);
+    const live = call.service.call(callId)!;
+    call.notify("item/started", { turnId: "turn1", item: delegation("Build it") });
+    await live.conversationStarted(null);
+    await vi.waitFor(() => expect(call.sent("thread/realtime/appendSpeech")).toHaveLength(1));
+    call.notify("item/started", { turnId: "turn2", item: delegation("Build it again") });
+    await vi.waitFor(async () => expect(types(await live.eventsAfter(0))).toEqual(["start_conversation", "request", "start_conversation"]));
+    expect(call.openConversation).not.toHaveBeenCalled();
+  });
+
+  it("ignores a request ChatGPT repeats by itself, but not one the person repeats", async () => {
+    const call = setup();
+    running.push(call.service);
+    await call.start();
+    const said = (method: string) => call.notify(`thread/realtime/transcript/${method}`, { role: "user", delta: "Fix it", text: "Fix it" });
+    said("delta");
+    call.notify("item/started", { turnId: "turn1", item: delegation("Fix it") });
+    // The end of what was said is only reported after the request.
+    said("done");
+    call.notify("item/started", { turnId: "turn2", item: delegation("Fix it") });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(call.send).toHaveBeenCalledTimes(1);
+    expect(call.sent("turn/interrupt")).toHaveLength(2);
+    said("delta");
+    call.notify("item/started", { turnId: "turn3", item: delegation("Fix it") });
+    await vi.waitFor(() => expect(call.send).toHaveBeenCalledTimes(2));
   });
 
   it.each([

@@ -9,13 +9,15 @@ const POLL_FAILURES_ALLOWED = 5;
 
 export type LiveVoiceState = {
   phase: "idle" | "connecting" | "live";
-  /** The conversation the call belongs to. */
+  /** The conversation the call belongs to; null until the first request of a new one. */
   runId: string | null;
   muted: boolean;
   caption: { role: "user" | "assistant"; text: string } | null;
   /** `working` from a delivered request until the agent answers. */
   progress: "working" | "undelivered" | "partial_answer" | null;
   problem: VoiceProblem | null;
+  /** False on runners that can only call into an existing conversation. */
+  startsConversations: boolean;
 };
 
 /** The audio side of a call: microphone in, ChatGPT's voice out. */
@@ -26,9 +28,18 @@ export interface VoicePeer {
   close(): void;
 }
 
-type Connection = { scope: string; api: RuntimeAPIs["voice"] };
+/** Creates a conversation from a spoken request, as if it had been typed and sent. */
+export type StartVoiceConversation = (text: string) => { runId: string; started: Promise<boolean> };
 
-const initialState = (): LiveVoiceState => ({ phase: "idle", runId: null, muted: false, caption: null, progress: null, problem: null });
+type Connection = {
+  scope: string;
+  api: RuntimeAPIs["voice"];
+  startsConversations: boolean;
+  /** Null while another conversation is open; the last one given on the new-session screen stays in use. */
+  startConversation: StartVoiceConversation | null;
+};
+
+const initialState = (startsConversations: boolean): LiveVoiceState => ({ startsConversations, phase: "idle", runId: null, muted: false, caption: null, progress: null, problem: null });
 
 export async function openVoicePeer(onLost: () => void): Promise<VoicePeer> {
   const microphone = await openMicrophone();
@@ -81,7 +92,7 @@ export class LiveVoiceManager extends StateManager<LiveVoiceState> {
     private readonly openPeer: (onLost: () => void) => Promise<VoicePeer> = openVoicePeer,
     private readonly retryDelayMs = 1_000,
   ) {
-    super(initialState());
+    super(initialState(false));
   }
 
   /** Safe to call while rendering. Moving to another server hangs up. */
@@ -89,16 +100,18 @@ export class LiveVoiceManager extends StateManager<LiveVoiceState> {
     const changed = this.connection !== null && this.connection.scope !== connection.scope;
     if (changed) {
       this.release();
-      this.update(initialState(), false);
+      this.update(initialState(connection.startsConversations), false);
     }
-    this.connection = connection;
+    this.setKey("startsConversations", connection.startsConversations, false);
+    this.connection = { ...connection, startConversation: connection.startConversation ?? (changed ? null : this.connection?.startConversation ?? null) };
   }
 
-  async start(runId: string, busyAction: "steer" | "queue") {
+  /** Without a conversation, the first thing asked for starts one. */
+  async start(runId: string | null, busyAction: "steer" | "queue") {
     if (this.getSnapshot().phase !== "idle" || !this.connection) return;
     const { api } = this.connection;
     const attempt = ++this.attempt;
-    this.update({ ...initialState(), phase: "connecting", runId });
+    this.update({ ...initialState(this.connection.startsConversations), phase: "connecting", runId });
     try {
       const peer = await this.openPeer(() => { if (attempt === this.attempt) this.finish("network"); });
       if (attempt !== this.attempt) return peer.close();
@@ -166,6 +179,9 @@ export class LiveVoiceManager extends StateManager<LiveVoiceState> {
       case "caption_done":
         if (event.text) this.setKey("caption", { role: event.role, text: event.text });
         return;
+      case "start_conversation":
+        void this.startConversation(event.text);
+        return;
       case "request":
         this.setKey("progress", event.delivered ? "working" : "undelivered");
         return;
@@ -178,9 +194,23 @@ export class LiveVoiceManager extends StateManager<LiveVoiceState> {
     }
   }
 
+  private async startConversation(text: string) {
+    const { attempt, callId, connection } = this;
+    if (!connection || !callId) return;
+    let conversationId: string | null = null;
+    const created = connection.startConversation?.(text);
+    if (created) {
+      this.setKey("runId", created.runId);
+      if (await created.started) conversationId = created.runId;
+      else if (attempt === this.attempt) this.setKey("runId", null);
+    }
+    // The call ends by itself if this can't get through, and reports the request as undelivered.
+    await connection.api.attachCall({ callId, conversationId }).catch(() => {});
+  }
+
   private finish(problem: VoiceProblem | null) {
     this.release();
-    this.update({ ...initialState(), problem });
+    this.update({ ...initialState(this.getSnapshot().startsConversations), problem });
   }
 
   private release() {

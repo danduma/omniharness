@@ -4,6 +4,7 @@ import type React from "react";
 import { useCallback, useMemo } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { PendingChatAttachment } from "@/lib/chat-attachments";
+import type { ElicitationReplyContext } from "@/lib/acp/elicitation-questions";
 import { mergeAppErrors } from "@/lib/app-errors";
 import { useRuntimeAPIs } from "@/runtime-api/provider";
 import { runtimeErrorMessage } from "@/runtime-api/request";
@@ -496,6 +497,8 @@ export function useHomeMutations({
       projectPath: string | null;
       requestedRunId: string;
       launch: ComposerLaunchSelection;
+      /** The content was spoken, not typed: whatever is in the composer stays a draft. */
+      keepDraft?: boolean;
     }) => {
       const uploadedAttachments = await uploadPendingChatAttachments(
         payload.attachments,
@@ -541,7 +544,7 @@ export function useHomeMutations({
       pendingCreatedConversationSnapshotsRef.current.set(requestedRunId, optimisticSnapshot);
       // Selecting the new run saves the outgoing draft. Clear the submitted
       // content first and keep its previews available for an upload retry.
-      homeUiStateManager.setComposerDraft({ command: "", commandCursor: 0, mentionIndex: 0, attachments: [] });
+      if (!payload.keepDraft) homeUiStateManager.setComposerDraft({ command: "", commandCursor: 0, mentionIndex: 0, attachments: [] });
       homeUiSetters.adoptSelectionForCreatedRun(requestedRunId);
       setSelectedRunId(requestedRunId);
       replaceBrowserConversationPath(requestedRunId, null);
@@ -557,7 +560,7 @@ export function useHomeMutations({
       };
     },
     onSuccess: (data, variables, context) => {
-      if (context) {
+      if (context && !variables.keepDraft) {
         homeUiStateManager.revokeAttachmentPreviews(context.previousDraft.attachments);
       }
       if (variables.projectPath) {
@@ -583,7 +586,7 @@ export function useHomeMutations({
         }
       }
     },
-    onError: (_error, _variables, context) => {
+    onError: (_error, variables, context) => {
       if (context) {
         if (context.hadPendingCreatedSnapshot && context.previousPendingCreatedSnapshot) {
           pendingCreatedConversationSnapshotsRef.current.set(context.requestedRunId, context.previousPendingCreatedSnapshot);
@@ -602,6 +605,7 @@ export function useHomeMutations({
         setSelectedRunId(context.previousSelectedRunId);
         replaceBrowserConversationPath(context.previousSelectedRunId, context.previousDraftProjectPath);
       }
+      if (variables.keepDraft) return;
       const snapshot = homeUiStateManager.getSnapshot();
       if (context && ownsSelection && !snapshot.command.trim() && snapshot.attachments.length === 0) {
         homeUiStateManager.setComposerDraft(context.previousDraft);
@@ -622,6 +626,7 @@ export function useHomeMutations({
       clientMessageId: string;
       attachments: PendingChatAttachment[];
       busyAction?: BusyMessageAction;
+      questionReply?: ElicitationReplyContext | null;
       launch: ComposerLaunchSelection;
     }) => {
       const snapshot = homeUiStateManager.getSnapshot();
@@ -632,7 +637,8 @@ export function useHomeMutations({
       // as a message, so it goes straight to the queue. Rendering it as a sent
       // bubble first put it in the transcript for the round trip and then
       // moved it to the queue.
-      const isQueuedSend = payload.busyAction === "queue";
+      // An answer to an open question is the exception: it is delivered now.
+      const isQueuedSend = payload.busyAction === "queue" && !payload.questionReply;
       const optimisticMessage = isQueuedSend
         ? null
         : buildOptimisticSentConversationMessage({
@@ -680,6 +686,7 @@ export function useHomeMutations({
       clientMessageId: string;
       attachments: PendingChatAttachment[];
       busyAction?: BusyMessageAction;
+      questionReply?: ElicitationReplyContext | null;
       launch: ComposerLaunchSelection;
     }) => {
       const uploadedAttachments = await uploadPendingChatAttachments(
@@ -695,6 +702,7 @@ export function useHomeMutations({
           clientMessageId: payload.clientMessageId,
           attachments: uploadedAttachments,
           busyAction: payload.busyAction,
+          questionReply: payload.questionReply ?? undefined,
           ...buildLaunchPreferenceBody(payload.launch),
         },
       }) as Promise<{
@@ -1030,6 +1038,19 @@ export function useHomeMutations({
     runCommandMutate({ ...payload, launch: composerLaunchSelection });
   }, [composerLaunchSelection, runCommandMutate]);
 
+  const runCommandMutateAsync = runCommand.mutateAsync;
+  /** The spoken counterpart of `startConversation`. A failure shows up like any other failed send. */
+  const startSpokenConversation = useCallback(({ content, projectPath, requestedRunId }: {
+    content: string;
+    projectPath: string | null;
+    requestedRunId: string;
+  }) => {
+    // Another conversation may have been opened since; its choices aren't the ones to launch with.
+    if (homeUiStateManager.getSnapshot().selectedRunId) setSelectedRunId(null);
+    return runCommandMutateAsync({ content, attachments: [], projectPath, requestedRunId, keepDraft: true, launch: composerLaunchSelection })
+      .then(() => true, () => false);
+  }, [composerLaunchSelection, runCommandMutateAsync]);
+
   const sendConversationMessageMutate = sendConversationMessage.mutate;
   const sendMessageToConversation = useCallback((payload: {
     runId: string;
@@ -1037,6 +1058,7 @@ export function useHomeMutations({
     clientMessageId: string;
     attachments: PendingChatAttachment[];
     busyAction?: BusyMessageAction;
+    questionReply?: ElicitationReplyContext | null;
   }) => {
     sendConversationMessageMutate({ ...payload, launch: composerLaunchSelection });
   }, [composerLaunchSelection, sendConversationMessageMutate]);
@@ -1055,6 +1077,7 @@ export function useHomeMutations({
     resumeRunRecovery,
     runCommand,
     startConversation,
+    startSpokenConversation,
     sendConversationMessage,
     sendMessageToConversation,
     cancelQueuedMessage,

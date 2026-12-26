@@ -9,6 +9,8 @@ import type { SpokenTurn, VoiceConversation } from "./conversation";
 import { VoiceError } from "./failure";
 
 const ANSWER_TIMEOUT_MS = 20_000;
+// Creating one can include making a git worktree.
+const START_CONVERSATION_TIMEOUT_MS = 60_000;
 const POLL_WAIT_MS = 20_000;
 // A client that stops asking for events has closed its page or lost its connection.
 const ABANDONED_AFTER_MS = 60_000;
@@ -47,13 +49,13 @@ export function speakable(markdown: string): { text: string; partial: boolean } 
   return { text: head.slice(0, end > MAX_SPOKEN_CHARS / 2 ? end + 1 : MAX_SPOKEN_CHARS).trim(), partial: true };
 }
 
-function voiceInstructions(conversation: VoiceConversation) {
+function voiceInstructions(conversation: VoiceConversation | null) {
   return [
-    `You are the voice of ${conversation.agent}, a coding agent working on the person's project${conversation.title ? ` in the conversation "${conversation.title}"` : ""}.`,
+    `You are the voice of ${conversation ? `${conversation.agent}, ` : ""}a coding agent working on the person's project${conversation?.title ? ` in the conversation "${conversation.title}"` : ""}.`,
     "Speak the person's language. Keep everything you say short.",
     "You can't see the project or do any work yourself. Hand every request, question or decision about the project, the code or the agent's work to the backend, in the person's own words and with all their details. Never guess an answer.",
     "After handing something over, say in a few words that you passed it on, then wait quietly. The agent can take minutes.",
-    "The agent's answer arrives as speech for you to read out. After reading it, stop and wait for the person. Never hand the same request over again, and never ask for more on your own.",
+    "The agent's answer arrives as speech for you to read out. After reading it, stop and wait for the person. Never hand the same request over again, even when it didn't get through, and never ask for more on your own.",
     "Answer small talk yourself.",
   ].join("\n");
 }
@@ -73,12 +75,19 @@ export class LiveVoiceCall {
   private directory: string | null = null;
   private abandoned: ReturnType<typeof setTimeout> | null = null;
   private ended = false;
+  /** Counts what the person says, to tell a request said twice from one ChatGPT hands over twice. */
+  private utterance = 0;
+  private speaking = false;
+  private lastRequest: { text: string; utterance: number } | null = null;
+  /** While the client creates the conversation for the first request. */
+  private starting: { done: Promise<void>; settle: (started: boolean) => void } | null = null;
 
   constructor(
-    readonly runId: string,
-    private readonly conversation: VoiceConversation,
+    private runId: string | null,
+    private conversation: VoiceConversation | null,
     private readonly busyAction: "steer" | "queue",
     private readonly openClient: OpenCodexClient,
+    private readonly openStartedConversation: (runId: string) => Promise<VoiceConversation | null>,
     private readonly onEnded: (call: LiveVoiceCall) => void = () => {},
   ) {}
 
@@ -118,7 +127,7 @@ export class LiveVoiceCall {
       answer.catch(() => {});
       client.onNotification((notification) => this.receive(notification));
 
-      const { lastAnswer } = this.conversation;
+      const lastAnswer = this.conversation?.lastAnswer;
       await client.request("thread/realtime/start", {
         threadId: this.threadId,
         outputModality: "audio",
@@ -130,15 +139,26 @@ export class LiveVoiceCall {
         ...(lastAnswer ? { initialItems: [{ role: "assistant", text: lastAnswer.text.slice(-MAX_CONTEXT_CHARS) }] } : {}),
       });
       const sdp = await answer;
-      emitNamedEvent({ kind: "voice.call_started", callId: this.id, runId: this.runId });
+      emitNamedEvent({ kind: "voice.call_started", ...this.ids() });
       this.keepAlive();
-      void this.conversation.watch((turn) => void this.speak(turn), this.watching.signal)
-        .catch((error) => this.end("failed", error instanceof Error ? error.message : String(error)));
+      this.watchAnswers();
       return sdp;
     } catch (error) {
       await this.end("failed", error instanceof Error ? error.message : String(error));
       throw error;
     }
+  }
+
+  /** The client's reply to `start_conversation`; null when it couldn't create one. */
+  async conversationStarted(runId: string | null) {
+    if (this.ended || this.conversation) return;
+    const conversation = runId === null ? null : await this.openStartedConversation(runId);
+    if (conversation && !this.conversation && !this.ended) {
+      this.runId = runId;
+      this.conversation = conversation;
+      this.watchAnswers();
+    }
+    this.starting?.settle(this.conversation !== null);
   }
 
   /** Waits for events after `seq`, so clients can follow along with plain requests. */
@@ -167,10 +187,11 @@ export class LiveVoiceCall {
     this.ended = true;
     if (this.abandoned) clearTimeout(this.abandoned);
     this.watching.abort();
+    this.starting?.settle(false);
     this.push({ type: "ended", reason, ...(detail ? { detail } : {}) });
-    emitNamedEvent({ kind: "voice.call_ended", callId: this.id, runId: this.runId, reason, ...(detail ? { detail } : {}) });
+    emitNamedEvent({ kind: "voice.call_ended", ...this.ids(), reason, ...(detail ? { detail } : {}) });
     if (reason === "failed") {
-      emitNamedEvent({ kind: "error.surfaced", code: "voice.call_failed", message: detail ?? "The voice call failed.", surface: "banner", runId: this.runId });
+      emitNamedEvent({ kind: "error.surfaced", code: "voice.call_failed", message: detail ?? "The voice call failed.", surface: "banner", ...(this.runId ? { runId: this.runId } : {}) });
     }
     this.onEnded(this);
     // Ending the process ends the call too; asking first lets ChatGPT close it cleanly.
@@ -189,9 +210,14 @@ export class LiveVoiceCall {
     const role = params.role === "user" ? "user" : "assistant";
     switch (method) {
       case "thread/realtime/transcript/delta":
+        if (role === "user" && !this.speaking) {
+          this.speaking = true;
+          this.utterance += 1;
+        }
         this.push({ type: "caption", role, delta: String(params.delta ?? "") });
         return;
       case "thread/realtime/transcript/done":
+        if (role === "user") this.speaking = false;
         this.push({ type: "caption_done", role, text: String(params.text ?? "").trim() });
         return;
       case "thread/realtime/error":
@@ -211,18 +237,54 @@ export class LiveVoiceCall {
   private async handOver(text: string, turnId: string) {
     void this.client?.request("turn/interrupt", { threadId: this.threadId, turnId }).catch((error) => {
       // It has no tools and an empty folder, so a turn that can't be stopped only wastes its own reply.
-      emitNamedEvent({ kind: "voice.call_interrupt_failed", callId: this.id, runId: this.runId, reason: String(error) });
+      emitNamedEvent({ kind: "voice.call_interrupt_failed", ...this.ids(), reason: String(error) });
     });
+    // After a failure ChatGPT may try again by itself, which could start the same work twice.
+    if (this.lastRequest?.text === text && this.lastRequest.utterance === this.utterance) {
+      emitNamedEvent({ kind: "voice.repeated_request_ignored", ...this.ids() });
+      return;
+    }
+    this.lastRequest = { text, utterance: this.utterance };
     try {
-      await this.conversation.send(text, this.busyAction);
-      emitNamedEvent({ kind: "voice.request_sent", callId: this.id, runId: this.runId });
+      await this.deliver(text);
+      emitNamedEvent({ kind: "voice.request_sent", ...this.ids() });
       this.push({ type: "request", text, delivered: true });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      emitNamedEvent({ kind: "voice.request_failed", callId: this.id, runId: this.runId, reason });
+      emitNamedEvent({ kind: "voice.request_failed", ...this.ids(), reason });
       this.push({ type: "request", text, delivered: false });
       await this.say("That didn't reach the agent. Please check the screen.");
     }
+  }
+
+  private async deliver(text: string) {
+    if (!this.conversation && !this.starting) {
+      // The client creates it the way its send button does, with everything chosen there.
+      const { promise, resolve, reject } = Promise.withResolvers<void>();
+      const settle = (started: boolean) => {
+        clearTimeout(timer);
+        this.starting = null;
+        if (started) resolve();
+        else reject(new VoiceError("failed", "The conversation couldn't be started."));
+      };
+      const timer = setTimeout(() => settle(false), START_CONVERSATION_TIMEOUT_MS);
+      this.starting = { done: promise, settle };
+      this.push({ type: "start_conversation", text });
+      return promise;
+    }
+    // Said while the conversation was still being created: it goes in as the next message.
+    await this.starting?.done;
+    if (!this.conversation) throw new VoiceError("failed", "The conversation couldn't be started.");
+    await this.conversation.send(text, this.busyAction);
+  }
+
+  private watchAnswers() {
+    void this.conversation?.watch((turn) => void this.speak(turn), this.watching.signal)
+      .catch((error) => this.end("failed", error instanceof Error ? error.message : String(error)));
+  }
+
+  private ids() {
+    return { callId: this.id, ...(this.runId ? { runId: this.runId } : {}) };
   }
 
   private async speak(turn: SpokenTurn) {
@@ -234,7 +296,7 @@ export class LiveVoiceCall {
   private async say(text: string) {
     if (this.ended) return;
     await this.client?.request("thread/realtime/appendSpeech", { threadId: this.threadId, text }).catch((error) => {
-      if (!this.ended) emitNamedEvent({ kind: "voice.speech_failed", callId: this.id, runId: this.runId, reason: String(error) });
+      if (!this.ended) emitNamedEvent({ kind: "voice.speech_failed", ...this.ids(), reason: String(error) });
     });
   }
 

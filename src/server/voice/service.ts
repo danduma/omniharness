@@ -42,7 +42,7 @@ export type VoiceServiceOptions = {
   local?: LocalTranscriber;
   chatgpt?: ChatGptTranscriber;
   openClient?: OpenCodexClient;
-  openConversation?: (runId: string) => Promise<VoiceConversation | null>;
+  openConversation?: (runId: string, startedByVoice?: boolean) => Promise<VoiceConversation | null>;
   readEngine?: () => Promise<VoiceEngineId>;
   saveEngine?: (engine: VoiceEngineId) => Promise<void>;
 };
@@ -126,10 +126,10 @@ export class VoiceService {
 
   /** One call at a time: starting another ends the one before. */
   async startCall({ conversationId, sdp, busyAction }: LiveVoiceStart) {
-    const conversation = await this.openConversation(conversationId);
-    if (!conversation) throw new VoiceError("unsupported", "This conversation can't take voice calls.");
+    const conversation = conversationId === null ? null : await this.openConversation(conversationId);
+    if (conversationId !== null && !conversation) throw new VoiceError("unsupported", "This conversation can't take voice calls.");
     await Promise.all([...this.calls.values()].map((call) => call.end("replaced")));
-    const call = new LiveVoiceCall(conversationId, conversation, busyAction, this.openClient, (ended) => {
+    const call = new LiveVoiceCall(conversationId, conversation, busyAction, this.openClient, (runId) => this.openConversation(runId, true), (ended) => {
       setTimeout(() => this.calls.delete(ended.id), FORGET_CALL_AFTER_MS).unref();
     });
     this.calls.set(call.id, call);

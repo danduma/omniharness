@@ -102,6 +102,7 @@ import {
   mergeReadMarkers,
   selectHomeAppState,
 } from "./HomeAppStateManager";
+import { readElicitationReplyContext } from "@/components/agent-interactions/elicitation-drafts";
 import { applyHomeBootstrap } from "./home-bootstrap";
 import type { RunnerConnection } from "@/interface/runners/RunnerConnection";
 import { RunnerControls } from "@/interface/runners/RunnerControls";
@@ -571,9 +572,13 @@ export function HomeApp({
     () => runnerConnection?.getSnapshot().bootstrap?.runner.capabilities?.includes("voice_input"),
     () => false,
   ));
+  const startsConversationsByVoice = Boolean(useSyncExternalStore(
+    useCallback((listener) => runnerConnection?.subscribe(listener) ?? (() => {}), [runnerConnection]),
+    () => runnerConnection?.getSnapshot().bootstrap?.runner.capabilities?.includes("voice_new_conversation"),
+    () => false,
+  ));
   const agentCliScope = runnerConnection?.getSnapshot().profileId ?? "local-runner";
   voiceManager.configure({ scope: agentCliScope, supported: supportsVoice, api: runtimeApis.voice });
-  liveVoiceManager.configure({ scope: agentCliScope, api: runtimeApis.voice });
   agentCliManager.configure({
     scope: agentCliScope,
     api: runtimeApis.agentClis,
@@ -767,6 +772,7 @@ export function HomeApp({
     resumeRunRecovery,
     runCommand,
     startConversation,
+    startSpokenConversation,
     sendConversationMessage,
     sendMessageToConversation,
     cancelQueuedMessage,
@@ -780,6 +786,16 @@ export function HomeApp({
     respondElicitation,
     respondPermission,
   } = mutations;
+
+  liveVoiceManager.configure({
+    scope: agentCliScope,
+    api: runtimeApis.voice,
+    startsConversations: startsConversationsByVoice,
+    startConversation: selectedRunId ? null : (content) => {
+      const runId = createClientRunId();
+      return { runId, started: startSpokenConversation({ content, projectPath: currentProjectScope, requestedRunId: runId }) };
+    },
+  });
 
   // Conversation actions
   const actions = useConversationActions({
@@ -1347,8 +1363,14 @@ export function HomeApp({
   }, [interruptQueuedMessageMutate, selectedRunId]);
 
   const handleComposerSendConversationMessage = useCallback((content: string, attachments: PendingChatAttachment[], busyAction?: BusyMessageAction) => {
-    if (selectedRunId) sendConversationMessageMutate({ runId: selectedRunId, content, clientMessageId: createSentConversationMessageId(), attachments, busyAction });
-  }, [selectedRunId, sendConversationMessageMutate]);
+    if (!selectedRunId) return;
+    // Typed while a question is open, a message answers it. The form's picks
+    // exist only here, so they travel with the message or are lost.
+    const asking = vm.primaryConversationAgent;
+    const question = asking?.pendingElicitations?.[0];
+    const questionReply = asking && question ? readElicitationReplyContext(asking.name, question) : null;
+    sendConversationMessageMutate({ runId: selectedRunId, content, clientMessageId: createSentConversationMessageId(), attachments, busyAction, questionReply });
+  }, [selectedRunId, sendConversationMessageMutate, vm.primaryConversationAgent]);
 
   const handleComposerRunCommand = useCallback((content: string, attachments: PendingChatAttachment[]) => {
     runCommandMutate({ content, attachments, projectPath: currentProjectScope, requestedRunId: createClientRunId() });

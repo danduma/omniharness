@@ -16,7 +16,7 @@ function duration(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** The microphone, and the button that starts a call with the open conversation's agent. */
+/** The microphone, and the button that starts a call with the agent of this conversation or a new one. */
 export function ComposerVoiceButtons({ commandInputRef, runId, busyAction, hasDraft }: {
   commandInputRef: RefObject<HTMLTextAreaElement | null>;
   runId: string | null;
@@ -27,6 +27,7 @@ export function ComposerVoiceButtons({ commandInputRef, runId, busyAction, hasDr
   const phase = useManagerSelector(voiceManager, (state) => state.phase);
   const supported = useManagerSelector(voiceManager, (state) => state.supported);
   const callPhase = useManagerSelector(liveVoiceManager, (state) => state.phase);
+  const startsConversations = useManagerSelector(liveVoiceManager, (state) => state.startsConversations);
   if (!supported || callPhase !== "idle") return null;
 
   const insert = (text: string) => {
@@ -57,7 +58,7 @@ export function ComposerVoiceButtons({ commandInputRef, runId, busyAction, hasDr
       >
         {busy ? <LoaderCircle className="size-[18px] animate-spin motion-reduce:animate-none" /> : recording ? <Square className="size-[13px] fill-current" /> : <Mic className="size-[18px]" />}
       </Button>
-      {runId && !hasDraft && phase === "idle" && (
+      {(runId || startsConversations) && !hasDraft && phase === "idle" && (
         <Button
           type="button"
           variant="ghost"

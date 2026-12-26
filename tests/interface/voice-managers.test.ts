@@ -90,12 +90,14 @@ function liveCall(batches: LiveVoiceEvent[][]) {
       if (batches.length === 0) await new Promise<void>((resolve) => { resume = resolve; });
       return { events: batches.shift() ?? [] };
     }),
+    attachCall: vi.fn(async () => ({})),
     endCall: vi.fn(async () => ({})),
   };
   let lost: () => void = () => {};
   const manager = new LiveVoiceManager(async (onLost) => { lost = onLost; return peer; }, 1);
-  manager.configure({ scope: "a", api: api as unknown as Api });
-  return { manager, api, peer, lose: () => lost(), more: (events: LiveVoiceEvent[]) => { batches.push(events); resume(); } };
+  const connection = { scope: "a", api: api as unknown as Api, startsConversations: true };
+  manager.configure({ ...connection, startConversation: null });
+  return { manager, connection, api, peer, lose: () => lost(), more: (events: LiveVoiceEvent[]) => { batches.push(events); resume(); } };
 }
 
 describe("live voice", () => {
@@ -111,6 +113,19 @@ describe("live voice", () => {
     await vi.waitFor(() => expect(call.manager.getSnapshot()).toMatchObject({ phase: "idle", problem: null }));
     expect(call.peer.close).toHaveBeenCalled();
     expect(call.api.endCall).not.toHaveBeenCalled();
+  });
+
+  it.each([[true, "new"], [false, null]])("starts a conversation for the first request (works: %s)", async (works, conversationId) => {
+    const call = liveCall([]);
+    const startConversation = vi.fn(() => ({ runId: "new", started: Promise.resolve(works) }));
+    call.manager.configure({ ...call.connection, startConversation });
+    await call.manager.start(null, "steer");
+    // Opening another conversation meanwhile must not lose the new session's choices.
+    call.manager.configure({ ...call.connection, startConversation: null });
+    call.more([{ seq: 1, type: "start_conversation", text: "Build it" }]);
+    await vi.waitFor(() => expect(call.api.attachCall).toHaveBeenCalledWith({ callId: "c", conversationId }));
+    expect(startConversation).toHaveBeenCalledWith("Build it");
+    expect(call.manager.getSnapshot().runId).toBe(conversationId);
   });
 
   it("mutes, hangs up and ignores the call from then on", async () => {

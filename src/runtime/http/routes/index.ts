@@ -179,6 +179,7 @@ export function createOmniRuntimeHttpRegistry() {
     .route("POST", "/api/voice/transcriptions", handleVoiceTranscriptionRequest, { responseKind: "json" })
     .route("POST", "/api/voice/calls", handleVoiceCallsRequest, { responseKind: "json" })
     .route("GET", "/api/voice/calls/:id", handleVoiceCallRequest, { responseKind: "json" })
+    .route("POST", "/api/voice/calls/:id", handleVoiceCallRequest, { responseKind: "json" })
     .route("DELETE", "/api/voice/calls/:id", handleVoiceCallRequest, { responseKind: "json" })
     .route("POST", "/api/local-ports/share", handleShareLocalPortRequest, { responseKind: "json" })
     .route("POST", "/api/git", handleGitRequest)

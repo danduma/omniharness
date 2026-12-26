@@ -65,6 +65,8 @@ export type LiveVoiceEndReason = "stopped" | "replaced" | "abandoned" | "closed"
 export type LiveVoiceEvent = { seq: number } & (
   | { type: "caption"; role: "user" | "assistant"; delta: string }
   | { type: "caption_done"; role: "user" | "assistant"; text: string }
+  /** The first request of a call without a conversation: the client creates one for it and reports back. */
+  | { type: "start_conversation"; text: string }
   /** A spoken request reached the conversation, or couldn't. */
   | { type: "request"; text: string; delivered: boolean }
   /** The agent finished; `partial` means only the start of its answer is read aloud. */
@@ -72,4 +74,5 @@ export type LiveVoiceEvent = { seq: number } & (
   | { type: "ended"; reason: LiveVoiceEndReason; detail?: string }
 );
 
-export type LiveVoiceStart = { conversationId: string; sdp: string; busyAction: "steer" | "queue" };
+/** Without a conversation, the first spoken request starts one. */
+export type LiveVoiceStart = { conversationId: string | null; sdp: string; busyAction: "steer" | "queue" };

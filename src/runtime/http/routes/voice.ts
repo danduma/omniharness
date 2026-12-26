@@ -33,11 +33,18 @@ function readAction(body: unknown): VoiceAction | null {
   return null;
 }
 
+/** Null means there is none; undefined that the body doesn't say. */
+function readConversationId(input: Record<string, unknown>) {
+  if (input.conversationId === null) return null;
+  return typeof input.conversationId === "string" && input.conversationId.trim() ? input.conversationId.trim() : undefined;
+}
+
 function readStart(body: unknown): LiveVoiceStart | null {
   const input = body && typeof body === "object" ? body as Record<string, unknown> : {};
-  if (typeof input.conversationId !== "string" || !input.conversationId.trim()) return null;
+  const conversationId = readConversationId(input);
+  if (conversationId === undefined) return null;
   if (typeof input.sdp !== "string" || !input.sdp.startsWith("v=0") || input.sdp.length > MAX_SDP_CHARS) return null;
-  return { conversationId: input.conversationId.trim(), sdp: input.sdp, busyAction: input.busyAction === "queue" ? "queue" : "steer" };
+  return { conversationId, sdp: input.sdp, busyAction: input.busyAction === "queue" ? "queue" : "steer" };
 }
 
 /** GET /api/voice → engine, models and downloads. POST runs one VoiceAction. */
@@ -91,14 +98,24 @@ export const handleVoiceCallsRequest: OmniHttpHandler = async (request) => {
   }
 };
 
-/** GET /api/voice/calls/:id?after=seq waits for events. DELETE hangs up. */
+/**
+ * GET /api/voice/calls/:id?after=seq waits for events. DELETE hangs up. POST
+ * { conversationId } answers `start_conversation`; null means it failed.
+ */
 export const handleVoiceCallRequest: OmniHttpHandler = async (request, context) => {
-  const action = request.method === "GET" ? "Follow a voice call" : "End a voice call";
+  const action = request.method === "GET" ? "Follow a voice call" : request.method === "POST" ? "Start a conversation by voice" : "End a voice call";
   try {
     const auth = await requireApiSession(request, { source: "Voice", action, enforceSameOrigin: request.method !== "GET" });
     if (auth.response) return auth.response;
     const call = getVoiceService().call(context.params?.id ?? "");
     if (!call) return refused(404, "voice.call_not_found", "This voice call has ended.");
+    if (request.method === "POST") {
+      const body: unknown = await request.json().catch(() => null);
+      const conversationId = body && typeof body === "object" ? readConversationId(body as Record<string, unknown>) : undefined;
+      if (conversationId === undefined) return refused(400, "voice.invalid_call", "The voice call request is incomplete.");
+      await call.conversationStarted(conversationId);
+      return Response.json({ ok: true }, { headers: NO_STORE });
+    }
     if (request.method === "DELETE") {
       await call.end("stopped");
       return Response.json({ ok: true }, { headers: NO_STORE });

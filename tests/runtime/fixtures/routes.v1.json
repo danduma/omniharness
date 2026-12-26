@@ -107,6 +107,7 @@
     "POST /api/terminals/:id/resize",
     "POST /api/voice",
     "POST /api/voice/calls",
+    "POST /api/voice/calls/:id",
     "POST /api/voice/transcriptions",
     "PUT /api/fs/files",
     "PUT /api/runs/:id/goal"
