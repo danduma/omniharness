@@ -74,13 +74,42 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Carries `prompt_suggestions_update`, which this SDK does not know yet. */
 export const PROMPT_SUGGESTIONS_ENVELOPE_KEY = "omniharness/prompt-suggestions";
 
+/** Carries a question form's full schema; see `keepElicitationSchema`. */
+const ELICITATION_SCHEMA_ENVELOPE_KEY = "omniharness/requested-schema";
+
+/**
+ * This SDK's validator removes option descriptions and field `_meta` from a
+ * question form: the text a user needs to choose, and the markers that tell a
+ * question from its note box. `restoreElicitationSchema` puts them back.
+ */
+function keepElicitationSchema(message: Record<string, unknown>) {
+  const params = message.params;
+  if (!isRecord(params) || !isRecord(params.requestedSchema)) return message;
+  return {
+    ...message,
+    params: {
+      ...params,
+      _meta: { ...(isRecord(params._meta) ? params._meta : {}), [ELICITATION_SCHEMA_ENVELOPE_KEY]: params.requestedSchema },
+    },
+  };
+}
+
+/** Undo `keepElicitationSchema` once the SDK has validated the request. */
+export function restoreElicitationSchema<T extends { _meta?: Record<string, unknown> | null }>(params: T): T {
+  const { [ELICITATION_SCHEMA_ENVELOPE_KEY]: requestedSchema, ...meta } = params._meta ?? {};
+  if (!isRecord(requestedSchema)) return params;
+  return { ...params, _meta: Object.keys(meta).length > 0 ? meta : undefined, requestedSchema };
+}
+
 /**
  * Top-level sanitizer. For `session/update` notifications, pre-validate
  * `params` against the SDK schema and salvage any zod issues. For all
  * other messages, pass through unchanged.
  */
 export function sanitizeIncomingMessage(message: unknown): unknown {
-  if (!isRecord(message) || message.method !== "session/update") {
+  if (!isRecord(message)) return message;
+  if (message.method === "elicitation/create") return keepElicitationSchema(message);
+  if (message.method !== "session/update") {
     return message;
   }
   const params = message.params;

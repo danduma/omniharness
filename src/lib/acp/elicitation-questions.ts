@@ -12,6 +12,7 @@ import {
  *
  * - Claude:       `question_0` + `question_0_custom`
  * - Antigravity:  `q1` + `q1_other`
+ * - Codex:        `<any id>` + `<any id>_note`, plus a "None of the above" option
  * - older Claude: `question_0` ... + a single form-wide `customAnswer`
  *
  * Everything downstream works on this shape, so the free-text field is always
@@ -24,6 +25,8 @@ export type ElicitationQuestion = {
     fieldName: string | null;
     /** The agent accepts typed text beside a single-select pick. */
     allowsNote: boolean;
+    /** The option that must be picked for typed text to count as the answer. */
+    otherOption: string | null;
   } | null;
 };
 
@@ -48,8 +51,13 @@ export type ElicitationQuestionDraft = {
 
 const GLOBAL_CUSTOM_FIELD = "customAnswer";
 const COMPANION_PATTERN = /^(.+)_(?:custom|other)$/;
+// Codex's box, for a server that has already dropped the field's markers.
+const CODEX_NOTE_PATTERN = /^(.+)_note\d*$/;
+const CODEX_NOTE_LABEL = "Additional answer or note";
+/** Codex's way of saying "see the note"; "Something else" covers it. */
+const CODEX_OTHER_OPTION = "None of the above";
 const QUESTION_NAME_PATTERN = /^q(?:uestion)?_?\d+$/;
-const BOILERPLATE_MESSAGE_PATTERN = /^(?:the agent has (?:a question|\d+ questions)|please answer the following questions?)\.?$/i;
+const BOILERPLATE_MESSAGE_PATTERN = /^(?:the agent has (?:a question|\d+ questions)|please answer the following questions?|codex needs your input to continue)\.?$/i;
 const RECOMMENDED_PREFIX = /^\(recommended\)\s*/i;
 const RECOMMENDED_SUFFIX = /\s*\(recommended\)$/i;
 
@@ -57,11 +65,18 @@ export function isChoiceField(field: ElicitationField) {
   return field.kind === "single_select" || field.kind === "multi_select";
 }
 
+function companionOwner(field: ElicitationField) {
+  if (field.kind !== "text") return undefined;
+  return field.noteFor
+    ?? field.name.match(COMPANION_PATTERN)?.[1]
+    ?? (field.label === CODEX_NOTE_LABEL ? field.name.match(CODEX_NOTE_PATTERN)?.[1] : undefined);
+}
+
 export function groupElicitationForm(fields: readonly ElicitationField[]): ElicitationForm {
   const choiceNames = new Set(fields.filter(isChoiceField).map((field) => field.name));
   const companions = new Map<string, ElicitationField>();
   for (const field of fields) {
-    const owner = field.kind === "text" ? field.name.match(COMPANION_PATTERN)?.[1] : undefined;
+    const owner = companionOwner(field);
     if (owner && choiceNames.has(owner)) companions.set(owner, field);
   }
   const companionNames = new Set([...companions.values()].map((field) => field.name));
@@ -74,17 +89,23 @@ export function groupElicitationForm(fields: readonly ElicitationField[]): Elici
     if (companionNames.has(field.name) || (hasGlobalCustom && field.name === GLOBAL_CUSTOM_FIELD)) continue;
     if (isChoiceField(field)) {
       const companion = companions.get(field.name);
+      const isCodexNote = companion !== undefined && (companion.noteFor !== undefined || companion.label === CODEX_NOTE_LABEL);
+      const otherOption = isCodexNote && field.options.some((option) => option.value === CODEX_OTHER_OPTION)
+        ? CODEX_OTHER_OPTION
+        : null;
       questions.push({
-        field,
+        field: otherOption
+          ? { ...field, options: field.options.filter((option) => option.value !== otherOption) }
+          : field,
         custom: companion
-          ? { fieldName: companion.name, allowsNote: true }
+          ? { fieldName: companion.name, allowsNote: true, otherOption }
           : hasGlobalCustom
             // One shared box cannot answer several questions, so with more
             // than one the text is folded into the question it was typed in.
-            ? { fieldName: choiceNames.size === 1 ? GLOBAL_CUSTOM_FIELD : null, allowsNote: false }
+            ? { fieldName: choiceNames.size === 1 ? GLOBAL_CUSTOM_FIELD : null, allowsNote: false, otherOption: null }
             : null,
       });
-    } else if (QUESTION_NAME_PATTERN.test(field.name)) {
+    } else if (field.asksUser || QUESTION_NAME_PATTERN.test(field.name)) {
       questions.push({ field, custom: null });
     } else {
       otherFields.push(field);
@@ -96,7 +117,7 @@ export function groupElicitationForm(fields: readonly ElicitationField[]): Elici
     otherFields,
     isQuestionnaire: questions.length > 0
       && otherFields.length === 0
-      && questions.every((question) => question.custom !== null || QUESTION_NAME_PATTERN.test(question.field.name)),
+      && questions.every((question) => question.custom !== null || question.field.asksUser || QUESTION_NAME_PATTERN.test(question.field.name)),
   };
 }
 
@@ -104,6 +125,35 @@ export function groupElicitationForm(fields: readonly ElicitationField[]): Elici
 export function meaningfulElicitationMessage(message: string | null | undefined): string | null {
   const text = message?.trim() ?? "";
   return text && !BOILERPLATE_MESSAGE_PATTERN.test(text) ? text : null;
+}
+
+/**
+ * Word a questionnaire so that nothing is said twice. Agents put the question
+ * in the field's title, its description or the request's message, sometimes in
+ * two of them, with a short topic in whichever is left.
+ */
+export function wordElicitationQuestions(questions: readonly ElicitationQuestion[], rawMessage: string | null | undefined) {
+  const message = meaningfulElicitationMessage(rawMessage);
+  const texts = questions.map(({ field }) => [...new Set([field.titled ? field.label : null, field.description])]
+    .filter((text): text is string => text !== null));
+  // Codex sums up several questions as "<first question> (+2 more)".
+  const isRepeated = message !== null && texts.flat().some((text) => (
+    message === text || (message.startsWith(text) && /^ \(\+\d+ more\)$/.test(message.slice(text.length)))
+  ));
+  let intro = isRepeated ? null : message;
+  const [only] = texts;
+  if (intro && questions.length === 1 && only && only.length < 2) {
+    // Claude sends a lone question as the message, and only its topic here.
+    only.push(intro);
+    intro = null;
+  }
+  return {
+    intro,
+    questions: texts.map((candidates) => {
+      const [prompt = null, topic = null] = [...candidates].sort((a, b) => b.length - a.length);
+      return { prompt, topic };
+    }),
+  };
 }
 
 /**
@@ -124,6 +174,14 @@ export function presentElicitationOption(option: ElicitationOption) {
 
 export function isElicitationQuestionAnswered(question: ElicitationQuestion, draft: ElicitationQuestionDraft) {
   return draft.delegated || Object.keys(elicitationQuestionContent(question, draft)).length > 0;
+}
+
+/** Typed text as the whole answer to a single-value question. */
+function typedAnswerContent({ field, custom }: ElicitationQuestion, text: string): Record<string, ElicitationValue> {
+  return {
+    ...(custom?.otherOption ? { [field.name]: custom.otherOption } : {}),
+    [custom?.fieldName ?? field.name]: text,
+  };
 }
 
 /** Schema fields for one question. An unanswered question contributes nothing. */
@@ -149,7 +207,7 @@ export function elicitationQuestionContent(
   }
 
   if (custom && draft.customSelected) {
-    return typed ? { [custom.fieldName ?? field.name]: typed } : {};
+    return typed ? typedAnswerContent(question, typed) : {};
   }
   const pick = draft.picks[0];
   if (pick === undefined) return {};
@@ -232,5 +290,5 @@ export function elicitationReplyContent(
     return { ...content, [name]: existing === undefined ? text : `${String(existing)}\n${text}` };
   }
   delete content[field.name];
-  return { ...content, [custom?.fieldName ?? field.name]: text };
+  return { ...content, ...typedAnswerContent(target, text) };
 }

@@ -46,6 +46,8 @@ here.
   ones shrink to a line you can edit. "Something else" is now an option in each list. You
   can add a note to a choice, or leave a question to the agent. A message typed while a
   question is open now answers it and keeps the choices you already made.
+- Questions from Codex no longer appear twice, and options now show the descriptions that
+  Claude and Codex send with them.
 - Changed the Codex ACP installer default from host Rust compilation to
   prebuilt binary download, with Docker and Cargo fallback paths.
 - Documented the supported ACP adapter inventory: Codex uses `codex-acp`,

@@ -37,7 +37,7 @@ import type {
   ElicitationResponse,
 } from "../types";
 import { applyProviderConfigOptions } from "../config-state";
-import { PROMPT_SUGGESTIONS_ENVELOPE_KEY } from "../acp-stream-sanitizer";
+import { PROMPT_SUGGESTIONS_ENVELOPE_KEY, restoreElicitationSchema } from "../acp-stream-sanitizer";
 import { readPromptSuggestionText } from "@/shared/prompt-suggestion";
 
 const MAX_TEXT_FIELD_CHARS = 100_000;
@@ -493,7 +493,8 @@ export class RuntimeClient implements acp.Client {
     record.updatedAt = nowIso();
   }
 
-  private async createElicitation(params: ElicitationCreateParams): Promise<ElicitationResponse> {
+  private async createElicitation(received: ElicitationCreateParams): Promise<ElicitationResponse> {
+    const params = restoreElicitationSchema(received);
     const record = this.getRecord();
     if (!record) {
       return { action: "cancel" };
