@@ -45,6 +45,17 @@ export type ElectronBridgeResponse = {
   error?: RuntimeApiError;
 };
 
+export type LocalServerStatus = {
+  state: "unsupported" | "not-installed" | "stopped" | "starting" | "running";
+  origin: string;
+  /** True until the server the app installs has its login password. */
+  needsPassword: boolean;
+  /** True when the app can identify the process it would stop. */
+  canStop: boolean;
+  /** The last line of setup output, or why the last start failed. */
+  detail: string | null;
+};
+
 export type ElectronNativeBridge = {
   invokeRuntime(request: ElectronBridgeRequest): Promise<ElectronBridgeResponse>;
   addRuntimeListener(listener: (message: ElectronBridgeResponse) => void): () => void;
@@ -53,6 +64,8 @@ export type ElectronNativeBridge = {
   profileRemove(): void;
   credential(command: string, payload: unknown): Promise<unknown>;
   tls(command: string, payload: unknown): Promise<unknown>;
+  /** Absent in versions of the app that could only connect to a server. */
+  localServer?(command: "status" | "start" | "stop", password?: string): Promise<LocalServerStatus>;
   openExternal(input: { url: string }): Promise<{ ok: true }>;
   chooseFolder?(): Promise<{ path: string | null }>;
   notify?(input: { title: string; body?: string }): Promise<{ ok: boolean }>;
@@ -83,6 +96,11 @@ function resolveBridge(bridge?: ElectronNativeBridge | null) {
 
 export function isElectronNativeRuntime() {
   return typeof window !== "undefined" && Boolean(window.omniElectron);
+}
+
+/** The desktop app's control over the server on this computer, where it has one. */
+export function electronLocalServer() {
+  return typeof window === "undefined" ? undefined : window.omniElectron?.localServer;
 }
 
 function targetFromProfile(profile: RunnerProfile): ElectronRuntimeTarget {

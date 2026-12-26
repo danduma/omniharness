@@ -7,7 +7,9 @@ import {
   resolveElectronAssetPath,
   resolveElectronInterfaceDir,
   resolveElectronRendererUrl,
+  withoutBrowserProvenance,
 } from "../../apps/electron/src/runtime";
+import { hasBrowserProvenanceHeaders } from "@/server/auth/trusted-proxy";
 import { handleElectronNativeCommand, isAllowedElectronSender } from "../../apps/electron/src/native-bridge";
 import {
   importLegacyPreferenceExport,
@@ -23,7 +25,7 @@ import {
 } from "../../apps/electron/src/runtime-bridge";
 
 describe("Electron runtime shell", () => {
-  it("is a remote-only host and never imports or starts the runner", () => {
+  it("keeps the runner out of the app, which only launches it as a separate process", () => {
     const mainSource = fs.readFileSync(
       path.resolve(process.cwd(), "apps/electron/main.ts"),
       "utf8",
@@ -49,6 +51,21 @@ describe("Electron runtime shell", () => {
     expect(resolveElectronRendererUrl({
       env: {},
     })).toBe("app://omniharness/index.html");
+  });
+
+  it("sends logins the server accepts as native", () => {
+    const sent = {
+      "Sec-Fetch-Site": "none",
+      "Sec-Fetch-Mode": "no-cors",
+      Origin: "app://omniharness",
+      "Content-Type": "application/json",
+    };
+    const looksLikeBrowser = (headers: Record<string, string>) => hasBrowserProvenanceHeaders(
+      new Request("http://127.0.0.1:3050/api/auth/login", { headers }),
+    );
+    expect(looksLikeBrowser({ "Sec-Fetch-Site": "none" })).toBe(true);
+    expect(withoutBrowserProvenance(sent)).toEqual({ "Content-Type": "application/json" });
+    expect(looksLikeBrowser(withoutBrowserProvenance(sent))).toBe(false);
   });
 
   it("serves the one shared Vite interface artifact", () => {
@@ -197,6 +214,31 @@ describe("Electron runtime shell", () => {
       payload: { method: "GET", path: "/api/settings" },
     });
     expect(requests.at(-1)?.authorization).toBe("Bearer host-only-token");
+  });
+
+  it("asks for a new login when a session-only credential is gone after a restart", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "omni-electron-host-"));
+    const host = new ElectronRuntimeHost({
+      credentials: new ElectronCredentialStore(path.join(root, "credentials.json"), {
+        isEncryptionAvailable: () => false,
+        encryptString: (value) => Buffer.from(value),
+        decryptString: (value) => value.toString(),
+      }),
+      fetchImpl: vi.fn(),
+      postFrame: vi.fn(),
+    });
+    const response = await host.handle({
+      id: "1",
+      type: "api:proxy",
+      target: {
+        profileId: "profile-1",
+        baseUrl: "https://runner.example",
+        credentialRef: "gone",
+        runnerInstanceId: null,
+      },
+      payload: { method: "GET", path: "/api/runtime/bootstrap" },
+    });
+    expect(response.error?.code).toBe("runtime.unauthorized");
   });
 
   it("bounds renderer stream delivery and requires explicit SPKI re-pinning", () => {

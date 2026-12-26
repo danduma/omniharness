@@ -9,6 +9,7 @@ import { hash } from "@node-rs/argon2";
 const AUTH_HASH_KEY = "OMNIHARNESS_AUTH_PASSWORD_HASH";
 const AUTH_PASSWORD_KEY = "OMNIHARNESS_AUTH_PASSWORD";
 const AUTH_PASSWORD_NOTICE_FILE_KEY = "OMNIHARNESS_AUTH_PASSWORD_NOTICE_FILE";
+const SETUP_PASSWORD_FILE_KEY = "OMNIHARNESS_SETUP_PASSWORD_FILE";
 const ANSI_BOLD_RED = "\u001b[1;31m";
 const ANSI_RESET = "\u001b[0m";
 const ARGON_OPTIONS = {
@@ -178,8 +179,10 @@ export async function ensureAuthConfig(options = {}) {
     return { created: false, envPath };
   }
 
-  output.write(`\n[omniharness] Web authentication is required before OmniHarness starts.\n`);
-  output.write(`[omniharness] Create a password now, or press Enter to generate a strong one.\n\n`);
+  if (!options.password) {
+    output.write(`\n[omniharness] Web authentication is required before OmniHarness starts.\n`);
+    output.write(`[omniharness] Create a password now, or press Enter to generate a strong one.\n\n`);
+  }
 
   const enteredPassword = options.password ?? await promptHidden(
     input,
@@ -201,13 +204,27 @@ export async function ensureAuthConfig(options = {}) {
   return { created: true, generated, password, envPath };
 }
 
+/** Takes the password the desktop app collected. The file holds it in plain text, so it goes at once. */
+export function takeSetupPassword(env = process.env) {
+  const passwordFile = env[SETUP_PASSWORD_FILE_KEY]?.trim();
+  if (!passwordFile) {
+    return undefined;
+  }
+  const password = fs.readFileSync(passwordFile, "utf8").trim();
+  fs.rmSync(passwordFile);
+  if (!password) {
+    throw new Error(`${SETUP_PASSWORD_FILE_KEY} points to an empty file.`);
+  }
+  return password;
+}
+
 async function main() {
   const rootDir = process.cwd();
   const envPath = process.env.OMNIHARNESS_AUTH_ENV_FILE
     ? path.resolve(process.env.OMNIHARNESS_AUTH_ENV_FILE)
     : path.join(rootDir, ".env");
 
-  await ensureAuthConfig({ rootDir, envPath });
+  await ensureAuthConfig({ rootDir, envPath, password: takeSetupPassword() });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

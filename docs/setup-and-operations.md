@@ -159,15 +159,20 @@ their actual proxy peer address, never a catch-all trusted range.
 ### Other clients
 
 The browser/PWA is served by any runner with `dist/interface`. The other hosts
-are remote clients and never embed or start a runner:
+are clients and have no runner inside them:
 
 ```bash
 pnpm electron:build
-pnpm electron:package:local
+pnpm electron:package -mwl       # macOS, Windows and Linux installers in dist/apps
 pnpm vscode:build
 pnpm vscode:package
-pnpm mobile:sync
+pnpm build:interface:web && pnpm mobile:sync
+pnpm mobile:package:android      # release APK and AAB
 ```
+
+On macOS and Linux the desktop app can also set up and start the server, without
+a terminal. The [desktop](../apps/electron/README.md) and [mobile](../apps/mobile/README.md)
+READMEs cover toolchains, signing and iOS.
 
 Operational and security details:
 
@@ -370,25 +375,27 @@ Useful overrides:
 ```bash
 OMNIHARNESS_CODEX_ACP_DOCKER_IMAGE=ghcr.io/your-org/codex-acp:latest
 OMNIHARNESS_CODEX_ACP_INSTALL_DIR=/custom/bin
-OMNIHARNESS_DOCKER_BIN=podman
+OMNIHARNESS_DOCKER_BIN=/custom/bin/docker
 OMNIHARNESS_CODEX_ACP_DOCKER_AS_ROOT=1
 ```
 
-On Podman machines, start the VM first if needed:
+On a Mac, [Colima](https://github.com/abiosoft/colima) runs the containers. When no
+Docker daemon is reachable, the installer and the wrapper start Colima themselves:
 
 ```bash
-podman machine start
-OMNIHARNESS_CODEX_ACP_INSTALL=docker OMNIHARNESS_DOCKER_BIN=podman ./omniharness
+brew install colima docker
 ```
 
 If you build the image locally instead of using a prebuilt image, give the
-Podman VM more than the default 2 GiB memory:
+Colima VM more than the default 2 GiB memory:
 
 ```bash
-podman machine stop
-podman machine set --memory 8192
-podman machine start
+colima stop
+colima start --memory 8
 ```
+
+Colima shares your home folder with its containers. Projects outside it need
+their own `colima start --mount` option.
 
 The container includes Node.js, Codex CLI, `codex-acp`, `git`, `rg`, Python,
 `jq`, `make`, and common shell tools. Project commands run inside the Linux
@@ -421,11 +428,15 @@ change it without notice. The local models are unaffected if that happens.
 
 ### Live voice
 
-The wave button in an open conversation starts a call. ChatGPT listens and speaks,
-and each request goes to the conversation's own agent as an ordinary message,
-whether that agent is Claude, Codex, OpenCode or another one. When the agent
-finishes, its answer is read out. Calls also need Codex signed in with ChatGPT and
-count against that plan. They use Codex's experimental realtime interface.
+The wave button starts a call, in an open conversation or on the new-session screen.
+In a new session, your first request creates the conversation with the project, CLI,
+model and permissions selected in the composer; hang up before asking for anything and
+nothing is created.
+
+ChatGPT listens and speaks, and each request goes to the conversation's own agent as
+an ordinary message, whether that agent is Claude, Codex, OpenCode or another one.
+When the agent finishes, its answer is read out. Calls also need Codex signed in with
+ChatGPT and count against that plan. They use Codex's experimental realtime interface.
 
 During a call OpenAI receives your voice, the agent's last answer and its new
 answers. Audio travels straight between your browser and OpenAI. A runner handles

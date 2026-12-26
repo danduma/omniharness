@@ -37,6 +37,15 @@ describe("setup-auth bootstrap", () => {
     expect(setupAuth.escapeEnvValueForDotenv("$argon2id$v=19$abc")).toBe("\\$argon2id\\$v=19\\$abc");
   });
 
+  it("takes the desktop app's password from its file once", () => {
+    const passwordFile = path.join(tempRoot(), "password");
+    fs.writeFileSync(passwordFile, "chosen in the app\n");
+    const env = { OMNIHARNESS_SETUP_PASSWORD_FILE: passwordFile };
+    expect(setupAuth.takeSetupPassword(env)).toBe("chosen in the app");
+    expect(fs.existsSync(passwordFile)).toBe(false);
+    expect(setupAuth.takeSetupPassword({})).toBeUndefined();
+  });
+
   it("generates a password, stores only a hash, and prints the generated password once", async () => {
     const rootDir = tempRoot();
     const writes: string[] = [];

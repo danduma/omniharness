@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Server,
   ShieldCheck,
+  Square,
   Trash2,
   UserRoundCog,
 } from "lucide-react";
@@ -55,6 +56,7 @@ import {
   useRunnerConnections,
 } from "./RunnerRegistryProvider";
 import { runnerStatusMessageKey } from "./RunnerUiManager";
+import { signInNatively } from "./native-sign-in";
 import {
   RunnerConnectionStatusPanel,
   RunnerSwitcherButton,
@@ -79,6 +81,27 @@ function createAuthorizationManager() {
 function errorCode(error: unknown) {
   if (error && typeof error === "object" && "code" in error) {
     return String((error as { code: unknown }).code);
+  }
+  return "runner.error.generic";
+}
+
+/** The translation key that explains why connecting to `profile` failed. */
+export function connectErrorKey(error: unknown, baseUrl: string) {
+  const code = errorCode(error);
+  if (code.startsWith("runner.") && code !== "runner.error.generic") return code;
+  if (code === "runtime.login_failed" || code === "runtime.http_401" || code === "runtime.http_429") {
+    return "runner.error.login";
+  }
+  if (code.includes("tls")) return "runner.status.tlsUntrusted";
+  if (code === "runtime.native_invalid" && baseUrl.startsWith("http:")) {
+    return "runner.error.httpsRequired";
+  }
+  if (
+    isRuntimeTransportFailure(error)
+    || code === "runtime.network_failed"
+    || code === "electron.bridge.request_failed"
+  ) {
+    return "runner.error.unreachable";
   }
   return "runner.error.generic";
 }
@@ -117,11 +140,14 @@ export function RunnerControls({
   controlId = "runner-switcher",
   renderDialogs = true,
   desktopServerStrip = false,
+  showStatus = true,
 }: {
   placement?: "header" | "sidebar";
   controlId?: string;
   renderDialogs?: boolean;
   desktopServerStrip?: boolean;
+  /** False when the page around the controls already explains the connection. */
+  showStatus?: boolean;
 }) {
   useI18nSnapshot();
   const context = useOptionalRunnerRegistryContext();
@@ -132,6 +158,7 @@ export function RunnerControls({
       controlId={controlId}
       renderDialogs={renderDialogs}
       desktopServerStrip={desktopServerStrip}
+      showStatus={showStatus}
     />
   );
 }
@@ -141,16 +168,19 @@ function ConnectedRunnerControls({
   controlId,
   renderDialogs,
   desktopServerStrip,
+  showStatus,
 }: {
   placement: "header" | "sidebar";
   controlId: string;
   renderDialogs: boolean;
   desktopServerStrip: boolean;
+  showStatus: boolean;
 }) {
   useI18nSnapshot();
   const context = useOptionalRunnerRegistryContext()!;
   const connections = useRunnerConnections();
   const ui = useManagerSnapshot(context.uiManager);
+  useManagerSnapshot(context.localServer);
   const active = connections.find((connection) => connection.active)
     ?? connections[0]
     ?? null;
@@ -214,18 +244,11 @@ function ConnectedRunnerControls({
         return;
       }
       if (context.credentialStore.authorizeNative) {
-        const handle = await context.credentialStore.authorizeNative({
+        await signInNatively(context, {
           profileId,
-          origin: profile.baseUrl,
-          runnerInstanceId: profile.runnerInstanceId,
           password,
           clientLabel: t("runner.authorization.nativeClientLabel"),
         });
-        if (profile.credentialRef) {
-          await context.credentialStore.clear(profile.credentialRef);
-        }
-        await context.profileStore.attachCredential(profileId, handle);
-        context.registry.switchActive(profileId);
         context.uiManager.close();
         return;
       }
@@ -263,7 +286,7 @@ function ConnectedRunnerControls({
       const blocked = isRuntimeTransportFailure(error)
         && isInsecureServerFromSecurePage(pageOrigin, profile.baseUrl);
       context.uiManager.setError(
-        blocked ? "runner.error.insecureServer" : errorCode(error),
+        blocked ? "runner.error.insecureServer" : connectErrorKey(error, profile.baseUrl),
       );
     }
   }, [context]);
@@ -278,6 +301,12 @@ function ConnectedRunnerControls({
           baseUrl: draft.baseUrl,
           password: draft.password,
         });
+        if (!context.registry.getActiveConnection()) {
+          context.registry.switchActive(profile.id);
+        }
+        // The server is saved now. Trying again after a wrong password edits it
+        // instead of adding it a second time.
+        context.uiManager.openEdit(profile, draft.returnFocusId ?? controlId);
         await authorizeProfile(profile.id, draft.password);
         return;
       }
@@ -309,7 +338,7 @@ function ConnectedRunnerControls({
           : "runner.error.invalidUrl",
       );
     }
-  }, [authorizeProfile, context, nativeAuthorization]);
+  }, [authorizeProfile, context, controlId]);
 
   const openSessions = useCallback(async (profileId: string, focusId: string) => {
     context.uiManager.openSessions(profileId, focusId);
@@ -348,6 +377,9 @@ function ConnectedRunnerControls({
     try {
       if (draft.dialog === "forget") {
         await context.profileStore.forgetProfile(draft.profileId);
+      } else if (draft.dialog === "stop") {
+        await context.localServer.stop();
+        await connection?.retry();
       } else if (draft.dialog === "restart") {
         if (!runtime) {
           context.uiManager.setError("runner.error.generic");
@@ -425,7 +457,23 @@ function ConnectedRunnerControls({
     }
   }, [context]);
 
-  if (!active || !activeProfile) return null;
+  const dialogs = renderDialogs ? (
+    <RunnerDialog
+      ui={ui}
+      forgetTarget={desktopServerStrip && ui.dialog === "forget"
+        ? connections.find((connection) => connection.profileId === ui.profileId)?.runnerName
+        : undefined}
+      onClose={() => context.uiManager.close()}
+      onDraft={(patch) => context.uiManager.setDraft(patch)}
+      onSubmit={() => void submitProfile()}
+      onConfirm={() => void handleDialogAction()}
+      onAuthorize={() => void authorizeProfile(ui.profileId ?? active?.profileId ?? "")}
+      onRevoke={(sessionId) => void revokeSession(sessionId)}
+      nativeAuthorization={nativeAuthorization}
+    />
+  ) : null;
+
+  if (!active || !activeProfile) return dialogs;
   const menuFocusId = `runner-${active.profileId}-menu`;
   const addServerId = `${controlId}-add`;
   const stripId = `${controlId}-strip`;
@@ -453,7 +501,7 @@ function ConnectedRunnerControls({
         controlId,
       );
     } else {
-      void context.registry.getConnection(active.profileId)?.retry();
+      void context.localServer.recover(activeProfile);
     }
   };
 
@@ -489,6 +537,18 @@ function ConnectedRunnerControls({
         <RotateCcw />
         {t("runner.action.restart")}
       </DropdownMenuItem>
+      {context.localServer.canStop(profile) ? (
+        <DropdownMenuItem
+          onClick={() => context.uiManager.openStop(
+            connection.profileId,
+            connection.runnerName,
+            focusId,
+          )}
+        >
+          <Square />
+          {t("runner.action.stop")}
+        </DropdownMenuItem>
+      ) : null}
       <DropdownMenuItem
         onClick={() => context.uiManager.openRename(
           connection.profileId,
@@ -674,30 +734,17 @@ function ConnectedRunnerControls({
         </DropdownMenu>
       )}
 
-      {renderDialogs ? (
-        <RunnerDialog
-          ui={ui}
-          forgetTarget={desktopServerStrip && ui.dialog === "forget"
-            ? connections.find((connection) => connection.profileId === ui.profileId)?.runnerName
-            : undefined}
-          onClose={() => context.uiManager.close()}
-          onDraft={(patch) => context.uiManager.setDraft(patch)}
-          onSubmit={() => void submitProfile()}
-          onConfirm={() => void handleDialogAction()}
-          onAuthorize={() => void authorizeProfile(ui.profileId ?? active.profileId)}
-          onRevoke={(sessionId) => void revokeSession(sessionId)}
-          nativeAuthorization={nativeAuthorization}
-        />
-      ) : null}
+      {dialogs}
 
-      {active.status !== "online" ? (
+      {showStatus && active.status !== "online" ? (
         <div className={placement === "sidebar"
           ? "mt-1 overflow-hidden rounded-md border border-border/60 [&>section]:border-b-0"
           : "absolute inset-x-0 top-14 z-20"}
         >
           <RunnerConnectionStatusPanel
             runnerName={active.runnerName}
-            status={active.status}
+            status={context.localServer.isStarting(activeProfile) ? "connecting" : active.status}
+            actionKey={context.localServer.canStart(activeProfile) ? "localServer.stopped.action" : undefined}
             onAction={
               activeProfile.isSameOrigin && active.status === "needs-reauth"
                 ? undefined
@@ -838,10 +885,10 @@ function RunnerDialog({
             />
           </Field>
         ) : null}
-        {ui.dialog === "restart" ? (
+        {ui.dialog === "restart" || ui.dialog === "stop" ? (
           <div className="rounded-xl border border-border/60 p-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {t("runner.restart.target")}
+              {t(`runner.${ui.dialog}.target`)}
             </p>
             <p className="mt-1 truncate text-sm font-medium">{ui.label}</p>
           </div>
@@ -881,7 +928,7 @@ function RunnerDialog({
             </Button>
           ) : ui.dialog === "sessions" ? null : (
             <Button
-              variant={ui.dialog === "forget" || ui.dialog === "restart" ? "destructive" : "default"}
+              variant={["forget", "restart", "stop"].includes(ui.dialog) ? "destructive" : "default"}
               onClick={ui.dialog === "closed" ? onAuthorize : onConfirm}
               disabled={ui.busy}
             >

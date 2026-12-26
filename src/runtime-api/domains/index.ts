@@ -371,6 +371,9 @@ export function createRuntimeDomains({
       callEvents(input, options) {
         return get(`/api/voice/calls/${encodeURIComponent(input.callId)}?after=${input.after}`, options) as Promise<{ events: LiveVoiceEvent[] }>;
       },
+      attachCall(input, options) {
+        return post(`/api/voice/calls/${encodeURIComponent(input.callId)}`, { conversationId: input.conversationId }, options);
+      },
       endCall(input, options) {
         return request("DELETE", `/api/voice/calls/${encodeURIComponent(input.callId)}`, { signal: options?.signal });
       },

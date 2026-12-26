@@ -13,7 +13,8 @@ export type RunnerUiDialog =
   | "rename"
   | "tls"
   | "identity"
-  | "restart";
+  | "restart"
+  | "stop";
 
 export type RunnerUiSnapshot = {
   dialog: RunnerUiDialog;
@@ -143,6 +144,17 @@ export class RunnerUiManager extends StateManager<RunnerUiSnapshot> {
     this.update({
       ...initialSnapshot,
       dialog: "restart",
+      profileId,
+      label: runnerName,
+      returnFocusId,
+    });
+  }
+
+  /** Offered only for the server the desktop app runs on this computer. */
+  openStop(profileId: string, runnerName: string, returnFocusId: string) {
+    this.update({
+      ...initialSnapshot,
+      dialog: "stop",
       profileId,
       label: runnerName,
       returnFocusId,

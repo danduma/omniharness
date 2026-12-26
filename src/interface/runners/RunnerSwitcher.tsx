@@ -83,14 +83,19 @@ const recoveryActionKeys: Partial<Record<RunnerConnectionStatus, string>> = {
 export function RunnerConnectionStatusPanel({
   runnerName,
   status,
+  actionKey: offlineActionKey,
   onAction,
 }: {
   runnerName: string;
   status: RunnerConnectionStatus;
+  /** Replaces "Retry" when something more useful than trying again is on offer. */
+  actionKey?: string;
   onAction?: () => void;
 }) {
   useI18nSnapshot();
-  const actionKey = recoveryActionKeys[status];
+  const actionKey = status === "offline" && offlineActionKey
+    ? offlineActionKey
+    : recoveryActionKeys[status];
   if (status === "online") return null;
   const Icon = status === "connecting" || status === "resync"
     ? LoaderCircle
@@ -135,5 +140,6 @@ export function runnerDialogTitleKey(dialog: RunnerUiDialog) {
     tls: "runner.tls.title",
     identity: "runner.identity.title",
     restart: "runner.restart.title",
+    stop: "runner.stop.title",
   } satisfies Record<RunnerUiDialog, string>)[dialog];
 }

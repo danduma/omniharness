@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld("omniElectron", {
   tls(command: string, payload: unknown) {
     return ipcRenderer.invoke("omni:tls", { command, payload });
   },
+  localServer(command: "status" | "start" | "stop", password?: string) {
+    return ipcRenderer.invoke("omni:local-server", { command, password });
+  },
   openExternal(input: { url: string }) {
     return ipcRenderer.invoke("omni:native", {
       command: "openExternal",

@@ -391,7 +391,8 @@ export class RunnerConnection extends StateManager<RunnerConnectionSnapshot> {
   private async connectGeneration(generation: number) {
     try {
       this.profile = this.persistence.getProfile(this.profile.id) ?? this.profile;
-      const runtime = this.trackSettings(await this.runtimeFactory(this.profile));
+      let runtime = this.trackSettings(await this.runtimeFactory(this.profile));
+      const identityBefore = this.profile.runnerInstanceId;
       const loadCompatibleBootstrap = async () => {
         const candidate = await runtime.bootstrap.load({});
         if (!this.isCurrent(generation)) return null;
@@ -457,6 +458,12 @@ export class RunnerConnection extends StateManager<RunnerConnectionSnapshot> {
         ...this.profile,
         runnerInstanceId: payload.runner.runnerInstanceId,
       };
+      if (this.profile.credentialRef && this.profile.runnerInstanceId !== identityBefore) {
+        // Learning the identity re-bound the credential, and native hosts refuse
+        // it to a runtime created before that.
+        runtime = this.trackSettings(await this.runtimeFactory(this.profile));
+        if (!this.isCurrent(generation)) return;
+      }
       this.runtime = runtime;
       this.retryAttempt = 0;
       if (payload.initialLastEventId) {

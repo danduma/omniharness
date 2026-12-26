@@ -13,6 +13,7 @@ import {
 
 const PROFILE_STORAGE_KEY = "omniharness.runnerProfiles";
 export const SAME_ORIGIN_PROFILE_ID = "same-origin";
+const NATIVE_LEGACY_PROFILE_ID = "native-local";
 
 type ProfileStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -136,17 +137,40 @@ function normalizeProfile(value: unknown, origin: string, now: string): RunnerPr
   }
 }
 
-function parseDocument(raw: string | null, origin: string, now: string) {
+/**
+ * A native app is not served by a server, so it has no same-origin profile.
+ * Earlier versions saved one anyway. Keep it as an ordinary server if it ever
+ * reached one that no other profile covers.
+ */
+function nativeProfiles(profiles: RunnerProfile[]) {
+  const others = profiles.filter((profile) => !profile.isSameOrigin);
+  const legacy = profiles.find((profile) => profile.isSameOrigin);
+  if (
+    !legacy?.runnerInstanceId
+    || others.some((profile) => (
+      profile.id === NATIVE_LEGACY_PROFILE_ID
+      || profile.baseUrl === legacy.baseUrl
+      || profile.runnerInstanceId === legacy.runnerInstanceId
+    ))
+  ) {
+    return others;
+  }
+  return [{
+    ...legacy,
+    id: NATIVE_LEGACY_PROFILE_ID,
+    authTransport: "bearer" as const,
+    isSameOrigin: false,
+  }, ...others];
+}
+
+function parseDocument(
+  raw: string | null,
+  origin: string,
+  now: string,
+  servedByServer: boolean,
+) {
   if (!raw) {
-    return {
-      document: {
-        schemaVersion: RUNNER_REGISTRY_SCHEMA_VERSION,
-        activeRunnerId: SAME_ORIGIN_PROFILE_ID,
-        profiles: [sameOriginProfile(origin, now)],
-        scopedState: {},
-      } satisfies ProfileDocument,
-      recovered: false,
-    };
+    return { document: initialDocument(origin, now, servedByServer), recovered: false };
   }
   const parsed = JSON.parse(raw) as Record<string, unknown>;
   const rawProfiles = Array.isArray(parsed.profiles) ? parsed.profiles : [];
@@ -154,10 +178,10 @@ function parseDocument(raw: string | null, origin: string, now: string) {
     .map((profile) => normalizeProfile(profile, origin, now))
     .filter((profile): profile is RunnerProfile => Boolean(profile));
   const sameOrigin = profiles.find((profile) => profile.id === SAME_ORIGIN_PROFILE_ID);
-  const normalizedProfiles = [
+  const normalizedProfiles = servedByServer ? [
     sameOrigin ?? sameOriginProfile(origin, now),
     ...profiles.filter((profile) => profile.id !== SAME_ORIGIN_PROFILE_ID),
-  ];
+  ] : nativeProfiles(profiles);
   const legacyActive = typeof parsed.selectedProfileId === "string"
     ? parsed.selectedProfileId
     : null;
@@ -166,7 +190,7 @@ function parseDocument(raw: string | null, origin: string, now: string) {
     : legacyActive;
   const activeRunnerId = normalizedProfiles.some((profile) => profile.id === requestedActive)
     ? requestedActive!
-    : SAME_ORIGIN_PROFILE_ID;
+    : firstProfileId(normalizedProfiles);
   const rawScoped = parsed.scopedState && typeof parsed.scopedState === "object" && !Array.isArray(parsed.scopedState)
     ? parsed.scopedState as Record<string, unknown>
     : {};
@@ -183,13 +207,29 @@ function parseDocument(raw: string | null, origin: string, now: string) {
   };
 }
 
-function initialSnapshot(origin: string, now: string): RunnerProfileStoreSnapshot {
+/** The same-origin profile always comes first where there is one. */
+function firstProfileId(profiles: RunnerProfile[]) {
+  return profiles[0]?.id ?? "";
+}
+
+function initialDocument(origin: string, now: string, servedByServer: boolean): ProfileDocument {
+  const profiles = servedByServer ? [sameOriginProfile(origin, now)] : [];
   return {
     schemaVersion: RUNNER_REGISTRY_SCHEMA_VERSION,
-    hydrated: false,
-    activeRunnerId: SAME_ORIGIN_PROFILE_ID,
-    profiles: [sameOriginProfile(origin, now)],
+    activeRunnerId: firstProfileId(profiles),
+    profiles,
     scopedState: {},
+  };
+}
+
+function initialSnapshot(
+  origin: string,
+  now: string,
+  servedByServer: boolean,
+): RunnerProfileStoreSnapshot {
+  return {
+    ...initialDocument(origin, now, servedByServer),
+    hydrated: false,
     recoveryNoticeCode: null,
   };
 }
@@ -198,6 +238,7 @@ export class RunnerProfileStore extends StateManager<RunnerProfileStoreSnapshot>
   private readonly storage: ProfileStorage | null;
   private readonly credentialStore: RunnerCredentialStore;
   private readonly locationOrigin: string;
+  private readonly servedByServer: boolean;
   private readonly randomUUID: () => string;
   private readonly now: () => string;
 
@@ -205,6 +246,8 @@ export class RunnerProfileStore extends StateManager<RunnerProfileStoreSnapshot>
     storage?: ProfileStorage | null;
     credentialStore: RunnerCredentialStore;
     locationOrigin?: string;
+    /** False in native apps, whose page does not come from a server. */
+    servedByServer?: boolean;
     randomUUID?: () => string;
     now?: () => string;
   }) {
@@ -213,7 +256,9 @@ export class RunnerProfileStore extends StateManager<RunnerProfileStoreSnapshot>
       ?? (typeof window !== "undefined" ? window.location.origin : "http://localhost"),
     );
     const now = options.now ?? (() => new Date().toISOString());
-    super(initialSnapshot(origin, now()));
+    const servedByServer = options.servedByServer ?? true;
+    super(initialSnapshot(origin, now(), servedByServer));
+    this.servedByServer = servedByServer;
     this.storage = options.storage === undefined ? defaultStorage() : options.storage;
     this.credentialStore = options.credentialStore;
     this.locationOrigin = origin;
@@ -227,6 +272,7 @@ export class RunnerProfileStore extends StateManager<RunnerProfileStoreSnapshot>
         this.storage?.getItem(PROFILE_STORAGE_KEY) ?? null,
         this.locationOrigin,
         this.now(),
+        this.servedByServer,
       );
       this.storage?.setItem(PROFILE_STORAGE_KEY, JSON.stringify(document));
       this.update({
@@ -235,7 +281,7 @@ export class RunnerProfileStore extends StateManager<RunnerProfileStoreSnapshot>
         recoveryNoticeCode: this.credentialStore.getRecoveryNoticeCode(),
       });
     } catch {
-      const fallback = initialSnapshot(this.locationOrigin, this.now());
+      const fallback = initialSnapshot(this.locationOrigin, this.now(), this.servedByServer);
       const document = this.toDocument({ ...fallback, hydrated: true });
       try {
         this.storage?.setItem(PROFILE_STORAGE_KEY, JSON.stringify(document));
@@ -336,10 +382,19 @@ export class RunnerProfileStore extends StateManager<RunnerProfileStoreSnapshot>
   }
 
   async attachCredential(profileId: string, credentialRef: string) {
-    const current = this.getSnapshot();
-    if (!this.getProfile(profileId)) {
+    const profile = this.getProfile(profileId);
+    if (!profile) {
       throw new Error("Server profile not found.");
     }
+    // The server's identity can arrive while the login is still in flight, which
+    // leaves the new credential bound to no identity and refused from then on.
+    if (profile.runnerInstanceId) {
+      await this.credentialStore.rebind(credentialRef, {
+        origin: profile.baseUrl,
+        runnerInstanceId: profile.runnerInstanceId,
+      });
+    }
+    const current = this.getSnapshot();
     this.persist({
       ...current,
       profiles: current.profiles.map((profile) => (
@@ -402,12 +457,13 @@ export class RunnerProfileStore extends StateManager<RunnerProfileStoreSnapshot>
     const scope = profile.runnerInstanceId ?? profile.id;
     const scopedState = { ...current.scopedState };
     delete scopedState[scope];
+    const profiles = current.profiles.filter((item) => item.id !== profileId);
     this.persist({
       ...current,
       activeRunnerId: current.activeRunnerId === profileId
-        ? SAME_ORIGIN_PROFILE_ID
+        ? firstProfileId(profiles)
         : current.activeRunnerId,
-      profiles: current.profiles.filter((item) => item.id !== profileId),
+      profiles,
       scopedState,
     });
     if (profile.credentialRef) {

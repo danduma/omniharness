@@ -18,6 +18,7 @@ allowBuilds:
   "@danduma/i18n": true
   "@vscode/vsce-sign": false
   better-sqlite3: true
+  electron-winstaller: false
   esbuild: true
   keytar: false
   msw: true

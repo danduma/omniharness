@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import { resolveRunnerConfig } from "../src/server/runner/config";
+import { recordLocalServer } from "../src/server/runner/local-server-record";
 
 const RUNNER_HELP = `Usage: pnpm runner -- [options]
 
@@ -35,11 +36,15 @@ async function main() {
     );
   }
 
+  const configuredRoot = process.env.OMNIHARNESS_ROOT?.trim();
   process.env.OMNIHARNESS_ROOT = config.instanceRoot;
   process.env.OMNIHARNESS_BRIDGE_URL = config.bridgeUrl;
   fs.mkdirSync(config.instanceRoot, { recursive: true });
   const { startRunnerProcess } = await import("../src/server/runner/run");
   const runner = await startRunnerProcess(config);
+  if (!configuredRoot) {
+    recordLocalServer(config, runner.origin);
+  }
   process.stdout.write(`${JSON.stringify({
     ok: true,
     event: "runner.ready",

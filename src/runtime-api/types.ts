@@ -208,6 +208,8 @@ export interface RuntimeAPIs {
     startCall(input: LiveVoiceStart, options?: RuntimeCallOptions): Promise<{ callId: string; sdp: string }>;
     /** Answers as soon as something happens after `after`, or empty after a while. */
     callEvents(input: { callId: string; after: number }, options?: RuntimeCallOptions): Promise<{ events: LiveVoiceEvent[] }>;
+    /** Answers `start_conversation`: the conversation the client created, or null when it couldn't. */
+    attachCall(input: { callId: string; conversationId: string | null }, options?: RuntimeCallOptions): Promise<unknown>;
     endCall(input: { callId: string }, options?: RuntimeCallOptions): Promise<unknown>;
   };
   agentClis: {

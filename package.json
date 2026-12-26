@@ -38,12 +38,14 @@
     "test:e2e:live:cleanup": "tsx scripts/cleanup-live-agent-journey.ts",
     "test:e2e:live:unit": "vitest run --config vitest.live.config.ts",
     "electron:build": "node ./apps/electron/scripts/build.mjs",
-    "electron:package:local": "node ./apps/electron/scripts/package-local.mjs",
+    "electron:package": "electron-builder --projectDir apps/electron --config electron-builder.config.mjs",
+    "electron:package:local": "pnpm electron:build && pnpm electron:package --dir",
     "vscode:build": "node ./apps/vscode/scripts/build.mjs",
     "vscode:package": "node ./apps/vscode/scripts/package.mjs",
     "mobile:sync": "pnpm --dir apps/mobile sync",
     "mobile:build:ios": "xcodebuild -project apps/mobile/ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build",
     "mobile:build:android": "pnpm --dir apps/mobile exec -- ./android/gradlew -p ./android testDebugUnitTest assembleDebug",
+    "mobile:package:android": "pnpm --dir apps/mobile exec -- ./android/gradlew -p ./android assembleRelease bundleRelease",
     "test:lifecycle": "vitest run tests/lifecycle",
     "check:acp": "tsx scripts/check-acp-compatibility.ts",
     "measure:dev": "node ./scripts/measure-local-dev.mjs"
@@ -85,7 +87,6 @@
     "zustand": "^5.0.12"
   },
   "devDependencies": {
-    "@electron/packager": "20.0.4",
     "@playwright/test": "^1.53.0",
     "@tailwindcss/postcss": "^4",
     "@types/adm-zip": "^0.5.8",
@@ -105,7 +106,8 @@
     "blessed": "^0.1.81",
     "blessed-contrib": "^4.11.0",
     "drizzle-kit": "^0.31.10",
-    "electron": "^42.2.0",
+    "electron": "^42.11.18",
+    "electron-builder": "26.18.0",
     "esbuild": "0.28.0",
     "eslint": "^9",
     "tailwindcss": "^4",

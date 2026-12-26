@@ -113,6 +113,17 @@ function persistence(initial = profile()) {
 }
 
 describe("RunnerConnection", () => {
+  it("rebuilds the runtime with the identity its credential was re-bound to", async () => {
+    const runtimeFactory = vi.fn(async (_profile: RunnerProfile) => runtime().api);
+    const initial = { ...profile(), runnerInstanceId: null, credentialRef: "credential" };
+    const store = persistence();
+    store.setProfile(initial);
+    const connection = new RunnerConnection({ profile: initial, runtimeFactory, persistence: store });
+    await connection.start();
+    expect(runtimeFactory.mock.calls.map(([item]) => item.runnerInstanceId)).toEqual([null, "runner-1"]);
+    connection.stop();
+  });
+
   it("opens a pinned session with the latest background catalog before the selected-run poll returns", async () => {
     let stream!: RunnerStreamHandlers;
     const transport = runtime({

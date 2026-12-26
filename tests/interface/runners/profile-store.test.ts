@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   RunnerProfileStore,
   SAME_ORIGIN_PROFILE_ID,
@@ -368,5 +368,76 @@ describe("mixed-content detection", () => {
   it("reports no verdict for an address it cannot parse", () => {
     expect(isMixedContentBlocked("https://app.example.test", "not a url")).toBe(false);
     expect(isInsecureServerFromSecurePage("not a url", "http://runner.example")).toBe(false);
+  });
+
+  it("binds a credential to an identity learned while the login was in flight", async () => {
+    const rebind = vi.fn(async () => {});
+    const store = new RunnerProfileStore({
+      storage: new MemoryStorage(),
+      credentialStore: { ...createCredentialStore().store, rebind },
+      locationOrigin: "https://app.example.test",
+    });
+    await store.hydrate();
+    const profile = await store.addProfile({ label: "Mac", baseUrl: "https://mac.example" });
+    await store.learnIdentity(profile.id, "runner-1");
+    await store.attachCredential(profile.id, "credential");
+    expect(rebind).toHaveBeenCalledWith("credential", {
+      origin: "https://mac.example",
+      runnerInstanceId: "runner-1",
+    });
+  });
+
+  describe("in a native app", () => {
+    const nativeStore = (storage = new MemoryStorage()) => new RunnerProfileStore({
+      storage,
+      credentialStore: createCredentialStore().store,
+      locationOrigin: "http://127.0.0.1:3050",
+      servedByServer: false,
+    });
+    const legacyDocument = (runnerInstanceId: string | null) => JSON.stringify({
+      schemaVersion: 1,
+      activeRunnerId: SAME_ORIGIN_PROFILE_ID,
+      profiles: [{
+        id: SAME_ORIGIN_PROFILE_ID,
+        runnerInstanceId,
+        label: "127.0.0.1:3050",
+        baseUrl: "http://127.0.0.1:3050",
+        authTransport: "cookie",
+      }],
+      scopedState: {},
+    });
+
+    it("starts with no servers and lets the last one be forgotten", async () => {
+      const store = nativeStore();
+      await store.hydrate();
+      expect(store.getSnapshot()).toMatchObject({ hydrated: true, activeRunnerId: "", profiles: [] });
+
+      const profile = await store.addProfile({ label: "Mac", baseUrl: "https://mac.example" });
+      await store.setActiveRunner(profile.id);
+      await expect(store.forgetProfile(profile.id)).resolves.toBe(true);
+      expect(store.getSnapshot()).toMatchObject({ activeRunnerId: "", profiles: [] });
+    });
+
+    it("drops a saved same-origin server that never connected", async () => {
+      const storage = new MemoryStorage();
+      storage.setItem("omniharness.runnerProfiles", legacyDocument(null));
+      const store = nativeStore(storage);
+      await store.hydrate();
+      expect(store.getSnapshot().profiles).toEqual([]);
+    });
+
+    it("keeps a saved same-origin server that did connect as an ordinary one", async () => {
+      const storage = new MemoryStorage();
+      storage.setItem("omniharness.runnerProfiles", legacyDocument("runner-1"));
+      await nativeStore(storage).hydrate();
+      const store = nativeStore(storage);
+      await store.hydrate();
+      expect(store.getSnapshot().profiles).toEqual([expect.objectContaining({
+        runnerInstanceId: "runner-1",
+        authTransport: "bearer",
+        isSameOrigin: false,
+      })]);
+      expect(store.getSnapshot().activeRunnerId).toBe(store.getSnapshot().profiles[0]!.id);
+    });
   });
 });

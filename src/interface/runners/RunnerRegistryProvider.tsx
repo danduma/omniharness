@@ -14,6 +14,7 @@ import {
   createElectronProfileStorage,
   createElectronRuntimeForProfile,
   ElectronRunnerCredentialStore,
+  electronLocalServer,
   isElectronNativeRuntime,
 } from "@/runtime-api/electron";
 import {
@@ -22,6 +23,7 @@ import {
   isCapacitorNativeRuntime,
 } from "@/runtime-api/capacitor";
 import type { RuntimeAPIs } from "@/runtime-api/types";
+import { t } from "@/lib/i18n";
 import {
   RunnerConnection,
   type RunnerConnectionRuntime,
@@ -36,6 +38,7 @@ import type { RunnerProfile } from "./RunnerProfile";
 import { RunnerUiManager } from "./RunnerUiManager";
 import { SubscriptionUsageManager } from "./SubscriptionUsageManager";
 import { PinnedItemsManager } from "./PinnedItemsManager";
+import { LocalServerManager } from "./LocalServerManager";
 import { conversationNotificationManager } from "@/interface/home/ConversationNotificationManager";
 import type { EventStreamState } from "@/interface/home/types";
 
@@ -46,6 +49,7 @@ type RunnerRegistryContextValue = {
   uiManager: RunnerUiManager;
   pins: PinnedItemsManager;
   subscriptions: SubscriptionUsageManager;
+  localServer: LocalServerManager;
 };
 
 const RunnerRegistryContext = createContext<RunnerRegistryContextValue | null>(null);
@@ -138,6 +142,7 @@ export function createDefaultRunnerRegistry() {
     const profiles = new RunnerProfileStore({
       credentialStore: credentials,
       locationOrigin: "http://127.0.0.1:3050",
+      servedByServer: false,
     });
     const registry = new RunnerRegistry({
       profileStore: profiles,
@@ -183,6 +188,7 @@ export function createDefaultRunnerRegistry() {
       credentialStore: credentials,
       storage,
       locationOrigin: "http://127.0.0.1:3050",
+      servedByServer: false,
     });
     const registry = new RunnerRegistry({
       profileStore: profiles,
@@ -253,6 +259,19 @@ export function RunnerRegistryProvider({
     [profileStore, registry],
   );
 
+  const localServer = useMemo(() => new LocalServerManager({
+    control: electronLocalServer(),
+    registry,
+    profileStore,
+    credentialStore,
+    profileLabel: () => t("localServer.name"),
+    clientLabel: () => t("runner.authorization.nativeClientLabel"),
+  }), [credentialStore, profileStore, registry]);
+
+  useEffect(() => {
+    void localServer.refresh();
+  }, [localServer]);
+
   useEffect(() => {
     pins.start();
     return () => pins.stop();
@@ -316,6 +335,7 @@ export function RunnerRegistryProvider({
       uiManager,
       pins,
       subscriptions,
+      localServer,
     }}>
       <QueryClientProvider client={queryClient}>
         {children}

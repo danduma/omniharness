@@ -55,3 +55,9 @@ export function resolveElectronAssetPath(interfaceDir: string, requestUrl: strin
   }
   return resolved;
 }
+
+export function withoutBrowserProvenance(headers: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([name]) => !/^(?:sec-fetch-.*|origin|referer)$/i.test(name)),
+  );
+}

@@ -18,10 +18,12 @@ import {
   resolveElectronAssetPath,
   resolveElectronInterfaceDir,
   resolveElectronRendererUrl,
+  withoutBrowserProvenance,
 } from "./src/runtime";
 import { handleElectronNativeCommand } from "./src/native-bridge";
 import { ElectronCredentialStore } from "./src/credential-store";
 import { ElectronProfileDocumentStore } from "./src/profile-store";
+import { LocalServer } from "./src/local-server";
 import { ElectronTlsPinStore } from "./src/tls-pin-store";
 import { importLegacyPreferenceExport } from "./src/legacy-preferences-migration";
 import {
@@ -44,6 +46,11 @@ let runtimeHost: ElectronRuntimeHost | null = null;
 let profileStore: ElectronProfileDocumentStore | null = null;
 let credentialStore: ElectronCredentialStore | null = null;
 let tlsPinStore: ElectronTlsPinStore | null = null;
+const localServer = new LocalServer({
+  archivePath: app.isPackaged
+    ? path.join(process.resourcesPath, "server.tar.gz")
+    : path.resolve(__dirname, "../../../dist/server.tar.gz"),
+});
 const pendingTlsFailures = new Map<string, {
   origin: string;
   fingerprint: string;
@@ -165,6 +172,11 @@ function networkSessionForTarget(target: {
       callback(-2);
     }
   });
+  // Chromium marks every request like a web page's, and servers refuse a native
+  // login that looks like one.
+  networkSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    callback({ requestHeaders: withoutBrowserProvenance(details.requestHeaders) });
+  });
   runnerNetworkSessions.set(scope, networkSession);
   return networkSession;
 }
@@ -258,6 +270,18 @@ function installIpc() {
     },
   );
 
+  ipcMain.handle("omni:local-server", (event, request) => {
+    if (!isTrustedSender(event.senderFrame?.url ?? event.sender.getURL())) {
+      throw new Error("Electron local server request refused from an untrusted origin.");
+    }
+    if (request?.command === "status") return localServer.status();
+    if (request?.command === "start") {
+      return localServer.start(typeof request.password === "string" ? request.password : undefined);
+    }
+    if (request?.command === "stop") return localServer.stop();
+    throw new Error("Invalid Electron local server command.");
+  });
+
   ipcMain.handle("omni:native", async (event, request) => {
     const senderUrl = event.senderFrame?.url ?? event.sender.getURL();
     return handleElectronNativeCommand(request, {
@@ -291,6 +315,7 @@ async function createWindow() {
     height: 860,
     minWidth: 960,
     minHeight: 640,
+    autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -312,6 +337,17 @@ async function createWindow() {
   });
   await mainWindow.loadURL(resolveElectronRendererUrl());
 }
+
+// Windows only shows notifications for an app id that matches the installed shortcut.
+app.setAppUserModelId("dev.omniharness.app");
+
+// Two copies would overwrite each other's profile and credential files.
+if (!app.requestSingleInstanceLock()) app.exit();
+app.on("second-instance", () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
 
 app.whenReady().then(async () => {
   await installHostStores();

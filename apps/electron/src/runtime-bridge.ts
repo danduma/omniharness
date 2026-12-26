@@ -48,6 +48,12 @@ function safeMessage(error: unknown) {
     .replace(/([?&](?:ticket|token|code)=)[^&\s]+/gi, "$1[redacted]");
 }
 
+/** Nothing saved can sign in to this server, so the user has to log in again. */
+class UnauthorizedError extends Error {}
+
+/** The server answered and refused the login. */
+class LoginRefusedError extends Error {}
+
 function bridgeError(
   request: ElectronRuntimeBridgeRequest,
   code: string,
@@ -231,7 +237,11 @@ export class ElectronRuntimeHost {
 
   private tokenFor<T>(target: ElectronRunnerTarget, consumer: (token: string) => T) {
     if (!target.credentialRef) {
-      throw new Error("Runner authorization is required.");
+      throw new UnauthorizedError("Runner authorization is required.");
+    }
+    // Without OS encryption, credentials do not outlive the app.
+    if (!this.options.credentials.metadata(target.credentialRef)) {
+      throw new UnauthorizedError("Credential is no longer available.");
     }
     return this.options.credentials.useCredential(target.credentialRef, {
       profileId: target.profileId,
@@ -274,7 +284,7 @@ export class ElectronRuntimeHost {
         redirect: "manual",
       });
     }
-    throw new Error("Runner authorization is required.");
+    throw new UnauthorizedError("Runner authorization is required.");
   }
 
   private async proxy(request: ElectronRuntimeBridgeRequest) {
@@ -359,7 +369,7 @@ export class ElectronRuntimeHost {
       error?: { message?: unknown };
     };
     if (!response.ok || typeof body.token !== "string") {
-      throw new Error(
+      throw new LoginRefusedError(
         typeof body.error?.message === "string"
           ? body.error.message
           : `Runner login failed with HTTP ${response.status}.`,
@@ -472,7 +482,13 @@ export class ElectronRuntimeHost {
       const tlsFailure = target ? this.options.getTlsFailure?.(target) : null;
       return bridgeError(
         request,
-        tlsFailure ? "tls.untrusted" : "electron.bridge.request_failed",
+        tlsFailure
+          ? "tls.untrusted"
+          : error instanceof LoginRefusedError
+            ? "runtime.login_failed"
+            : error instanceof UnauthorizedError
+              ? "runtime.unauthorized"
+              : "electron.bridge.request_failed",
         error,
         tlsFailure ?? undefined,
       );

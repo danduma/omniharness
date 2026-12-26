@@ -230,9 +230,9 @@ export async function waitForConversationActive(page: Page, runId: string): Prom
 
 export async function queueAndInterruptConversation(page: Page, runId: string, content: string): Promise<void> {
   await waitForConversationActive(page, runId);
-  const workerQuestion = page.getByRole("region", { name: "Worker question", exact: true });
+  const workerQuestion = page.getByRole("region", { name: /^(?:Question from the agent|Agent needs \d+ decisions)$/ });
   if (await workerQuestion.isVisible().catch(() => false)) {
-    await workerQuestion.getByRole("button", { name: "Skip", exact: true }).click();
+    await workerQuestion.getByRole("button", { name: /^Skip(?: all)?$/ }).click();
     await expect(workerQuestion).toBeHidden({ timeout: 60_000 });
     await waitForConversationActive(page, runId);
   }

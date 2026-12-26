@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { packServer } from "./pack-server.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..");
@@ -49,6 +50,8 @@ execFileSync("pnpm", ["build:interface:packaged"], {
   env: process.env,
   stdio: "inherit",
 });
+
+packServer(repoRoot, path.join(repoRoot, "dist", "server.tar.gz"));
 
 await build({
   entryPoints: [path.join(appRoot, "main.ts")],
