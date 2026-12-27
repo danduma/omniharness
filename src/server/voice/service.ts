@@ -21,7 +21,7 @@ import { LiveVoiceCall } from "./live-call";
 import { LocalTranscriber } from "./local-transcriber";
 import { VoiceModelStore } from "./model-store";
 
-// Signing in or out elsewhere shows up within this time.
+// Background refresh interval for voice settings.
 const SIGN_IN_CHECK_MS = 60_000;
 // Long enough for the client to read how a call ended.
 const FORGET_CALL_AFTER_MS = 60_000;
@@ -71,9 +71,10 @@ export class VoiceService {
   }
 
   async snapshot(): Promise<VoiceSnapshot> {
-    // Asking Codex takes a moment, so the answer arrives with a later snapshot.
-    void this.checkSignIn();
     const engine = await this.readEngine();
+    // Only wait for Codex when a stale answer would block the microphone.
+    if (engine === "chatgpt" && this.signedIn === false) await this.checkSignIn(true);
+    else void this.checkSignIn();
     return {
       engine,
       ready: engine === "chatgpt" ? this.signedIn !== false : this.store.isInstalled(engine),
@@ -145,13 +146,18 @@ export class VoiceService {
     this.local.unload();
   }
 
-  private checkSignIn() {
-    if (Date.now() - this.signInCheckedAt < SIGN_IN_CHECK_MS) return this.signInCheck;
+  private checkSignIn(force = false) {
+    if (this.signInCheck) return this.signInCheck;
+    if (!force && Date.now() - this.signInCheckedAt < SIGN_IN_CHECK_MS) return;
     this.signInCheckedAt = Date.now();
     this.signInCheck = this.chatgpt.isSignedIn().then(
-      (signedIn) => { this.signedIn = signedIn; },
+      (signedIn) => {
+        this.signInCheck = null;
+        this.signedIn = signedIn;
+      },
       (error) => {
-        this.signedIn = false;
+        this.signInCheck = null;
+        this.signedIn = null;
         emitNamedEvent({ kind: "voice.sign_in_check_failed", reason: asVoiceError(error).message });
       },
     );
