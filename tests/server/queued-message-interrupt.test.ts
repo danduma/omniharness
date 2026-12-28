@@ -603,6 +603,39 @@ describe("queued conversation message interrupt", () => {
     expect(storedSecond?.status).toBe("delivered");
   });
 
+  it("requeues a superseded message the busy agent never accepted, then delivers it once", async () => {
+    // Both rows used to be closed as `delivered` although the agent had refused
+    // the first one, so that message was lost.
+    const runId = await createRun("direct");
+    const workerId = await createBusyWorker(runId);
+    const first = await createQueuedConversationMessage({ runId, targetWorkerId: workerId, action: "queue", content: "First interrupt", attachments: [] });
+    mockAskAgent.mockImplementationOnce(() => {
+      const signal = currentWorkerTurnSignal();
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(Object.assign(
+          new Error("Worker turn aborted: user steer"), { promptAccepted: false },
+        )), { once: true });
+      });
+    });
+
+    await interruptAndSendQueuedConversationMessageNow({ runId, messageId: first.id });
+    await delay(20);
+    await interruptWithDraftMessage({ runId, content: "Second interrupt", attachments: [] });
+    await waitForConversationBackgroundTasksForTests();
+
+    const readFirst = () => db.select().from(queuedConversationMessages)
+      .where(eq(queuedConversationMessages.id, first.id)).get();
+    expect((await readFirst())?.status).toBe("pending");
+    expect(await db.select().from(messages).where(eq(messages.id, first.id))).toHaveLength(0);
+
+    await drainQueuedWorkerMessages({ runId, workerId });
+
+    expect((await readFirst())?.status).toBe("delivered");
+    expect(await db.select().from(messages).where(eq(messages.id, first.id))).toHaveLength(1);
+    const entries = await readWorkerOutputEntries(runId, workerId);
+    expect(entries.filter((entry) => entry.id === first.id)).toHaveLength(1);
+  });
+
   it("removes a message from the queue as soon as it is dispatched", async () => {
     // The row goes to `delivered` only after the agent's whole turn ends, so a
     // force-sent message used to sit in the queue for the entire turn even

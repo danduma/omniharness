@@ -2424,6 +2424,37 @@ describe("syncConversationSessions", () => {
     expect(queued?.deliveredAt).not.toBeNull();
   });
 
+  it("persists a background sub-agent's progress after the run settled", async () => {
+    const planId = randomUUID();
+    const runId = randomUUID();
+    const workerId = `${runId}-worker-1`;
+    const now = new Date(0);
+    const answered = "The sub-agent is still working.";
+    await db.insert(plans).values({ id: planId, path: "vibes/ad-hoc/background-subagent.md", status: "done", createdAt: now, updatedAt: now });
+    await db.insert(runs).values({ id: runId, planId, mode: "direct", status: "done", title: "Background sub-agent", createdAt: now, updatedAt: now });
+    await db.insert(workers).values({
+      id: workerId, runId, type: "claude", status: "idle", cwd: process.cwd(), outputLog: answered,
+      outputEntriesJson: "[]", currentText: "", lastText: answered, workerNumber: 1, createdAt: now, updatedAt: now,
+    });
+
+    await syncConversationSessions([{
+      name: workerId, type: "claude", cwd: process.cwd(), state: "idle", sessionId: "session-1",
+      sessionMode: "full-access", currentText: "", lastText: answered, renderedOutput: answered,
+      outputEntries: [
+        { id: "message-1", type: "message", text: answered, timestamp: now.toISOString() },
+        {
+          id: "sub-tool-1", type: "tool_call", text: "Run the tests", toolCallId: "sub-1", status: "pending", timestamp: now.toISOString(),
+          raw: { _meta: { claudeCode: { toolName: "Bash", parentToolUseId: "agent-tool-1" } } },
+        },
+      ],
+      stderrBuffer: [], stopReason: "end_turn",
+    }]);
+
+    const entries = await readWorkerOutputEntries(runId, workerId);
+    expect(entries.some((entry) => entry.id === "sub-tool-1")).toBe(true);
+    expect((await db.select().from(runs).where(eq(runs.id, runId)).get())?.status).toBe("done");
+  });
+
   it("fails a running direct run when the live worker is idle with no output", async () => {
     const planId = randomUUID();
     const runId = randomUUID();

@@ -7,6 +7,7 @@ import { retryDeferredGoalControl } from "@/server/runs/goal-control-dispatch";
 import { listAgents, normalizeAgentRecord, type AgentRecord } from "@/server/bridge-client";
 import { notifyEventStreamSubscribers } from "@/server/events/live-updates";
 import { listExecutionEventsForWorker, recordExecutionEvent } from "@/server/events/execution-event-store";
+import { isSubagentUpdate } from "@/server/agent-runtime/acp/subagent-updates";
 import { emitNamedEvent } from "@/server/events/named-events";
 import { persistRunFailure } from "@/server/runs/failures";
 import { providerQuotaNoticeText } from "@/server/quota/reset-parser";
@@ -409,6 +410,31 @@ function hasUnpersistedFinishedProviderTurn(
   if (!isCleanLiveAgent(agent) || normalizedStatus(agent.state) !== "idle") return false;
   const finishedText = agent.lastText.trim();
   return Boolean(finishedText) && finishedText !== worker.lastText.trim();
+}
+
+/** Last sub-agent entry persisted per worker, so an unchanged tail is not rewritten every sweep. */
+const persistedSubagentTails = new Map<string, string>();
+
+/**
+ * A background sub-agent keeps working after the turn that launched it settled
+ * the run. The agent itself is idle then, so nothing below would persist the
+ * sub-agent's progress until the session's next turn.
+ */
+async function persistSettledRunSubagentOutput(
+  runId: string,
+  worker: { id: string; turnGeneration: number },
+  agent: ReturnType<typeof normalizeAgentRecord>,
+) {
+  const tail = agent.outputEntries?.at(-1);
+  if (!tail || !isSubagentUpdate(tail.raw)) return;
+  const tailKey = `${tail.id}:${tail.status ?? ""}`;
+  if (persistedSubagentTails.get(worker.id) === tailKey) return;
+  const persisted = await writeWorkerOutputEntries(runId, worker.id, agent.outputEntries, {
+    expectedTurnGeneration: worker.turnGeneration,
+  });
+  if (!persisted) return;
+  persistedSubagentTails.set(worker.id, tailKey);
+  notifyEventStreamSubscribers();
 }
 
 function isWorkerQueueDrainableStatus(status: string) {
@@ -898,6 +924,8 @@ async function syncConversationSessionsUnlocked(
       // whole sync body, which would rewrite run and worker state as a side
       // effect of what should only be a queue flush.
       if (agent) {
+        progress.at("persist_worker_output", run.id, worker.id);
+        await persistSettledRunSubagentOutput(run.id, worker, agent);
         progress.at("drain_queue", run.id, worker.id);
         await drainQueuedWorkerMessagesWithObservation({
           runId: run.id,

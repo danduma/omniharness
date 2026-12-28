@@ -15,6 +15,7 @@ import {
   findPermissionOptionId as findExtractedPermissionOptionId,
   RuntimeClient as ExtractedRuntimeClient,
   setPromptSuggestion,
+  settleUnpromptedTurnAfterCancel,
 } from "./acp/runtime-client";
 import { PROMPT_SUGGESTIONS_SETTING } from "@/shared/prompt-suggestion";
 import { operationalClientCapabilities } from "./acp/capability-registry";
@@ -2742,6 +2743,7 @@ export class AgentRuntimeManager {
     } finally {
       if (timeout) clearTimeout(timeout);
     }
+    settleUnpromptedTurnAfterCancel(record);
     record.updatedAt = nowIso();
     emitNamedEvent({ kind: "acp.method_completed", workerId: name, method: "session/cancel", notification: true });
     return { ok: true, name: record.name, cancelledPermissions, cancelledElicitations };
