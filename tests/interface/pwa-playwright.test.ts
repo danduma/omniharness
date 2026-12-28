@@ -319,7 +319,7 @@ describe.sequential("PWA browser behavior", () => {
     expect(mobileStyles).toMatchObject({
       maxHeight: "400px",
       overflowY: "auto",
-      overscrollBehaviorY: "contain",
+      overscrollBehaviorY: "auto",
       shellWidth: 378,
       touchAction: "pan-y",
     });

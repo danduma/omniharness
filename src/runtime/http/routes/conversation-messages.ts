@@ -1,6 +1,6 @@
 import { errorResponse } from "@/server/api-errors";
 import { requireApiSession } from "@/server/auth/guards";
-import { sendConversationMessage, type WorkerPreferencePatch } from "@/server/conversations/send-message";
+import { sendConversationMessage } from "@/server/conversations/send-message";
 import { normalizeChatAttachments } from "@/lib/chat-attachments";
 import { parseElicitationReplyContext } from "@/lib/acp/elicitation-questions";
 import { db } from "@/server/db";
@@ -20,6 +20,7 @@ import {
 } from "@/server/conversations/queued-message-interrupt";
 import { emitNamedEvent } from "@/server/events/named-events";
 import type { OmniHttpHandler } from "@/runtime/http/registry";
+import { readWorkerPreferencePatch } from "@/runtime/http/worker-preference-patch";
 import { startSlowProbe } from "@/server/slow-probe";
 
 function statusFromError(error: unknown) {
@@ -65,22 +66,7 @@ export const handleConversationMessagesRequest: OmniHttpHandler = async (request
     const clientMessageId = typeof body?.clientMessageId === "string" ? body.clientMessageId : null;
     const attachments = normalizeChatAttachments(body?.attachments);
     const busyAction = parseBusyMessageAction(body?.busyAction);
-    const preferencePatch: WorkerPreferencePatch = {};
-    const readStringPatch = (key: string) => {
-      if (!body || !Object.prototype.hasOwnProperty.call(body, key)) return undefined;
-      const value = typeof body[key] === "string" ? body[key].trim() : "";
-      return value ? { operation: "set" as const, value } : { operation: "reset" as const };
-    };
-    preferencePatch.workerType = readStringPatch("preferredWorkerType");
-    preferencePatch.model = readStringPatch("preferredWorkerModel");
-    preferencePatch.effort = readStringPatch("preferredWorkerEffort");
-    preferencePatch.accountId = readStringPatch("preferredWorkerAccountId");
-    preferencePatch.permissionMode = readStringPatch("preferredWorkerPermissionMode");
-    if (body && Object.prototype.hasOwnProperty.call(body, "allowedWorkerTypes")) {
-      preferencePatch.allowedWorkerTypes = Array.isArray(body.allowedWorkerTypes) || typeof body.allowedWorkerTypes === "string"
-        ? { operation: "set", value: body.allowedWorkerTypes }
-        : { operation: "reset" };
-    }
+    const preferencePatch = readWorkerPreferencePatch(body);
     if (!content && attachments.length === 0) {
       return errorResponse("Message content or attachment is required", {
         status: 400,

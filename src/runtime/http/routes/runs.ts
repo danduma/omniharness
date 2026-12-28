@@ -4,6 +4,7 @@ import { db } from "@/server/db";
 import { cancelAgent, cancelAgentTerminalProcess } from "@/server/bridge-client";
 import { errorResponse } from "@/server/api-errors";
 import { recoverRun } from "@/server/runs/recovery";
+import { readWorkerPreferencePatch } from "@/runtime/http/worker-preference-patch";
 import { assertRunNotHandoffFenced } from "@/server/handoff/fence";
 import { getAppDataPath } from "@/server/app-root";
 import { requireApiSession } from "@/server/auth/guards";
@@ -698,6 +699,7 @@ export const handleRunPostRequest: OmniHttpHandler = async (request, context) =>
       action,
       targetMessageId,
       content,
+      preferencePatch: action === "edit" ? readWorkerPreferencePatch(body) : undefined,
       gitWorkspaceLaunch: readGitWorkspaceLaunch(body?.gitWorkspaceLaunch),
     });
     probe.mark("recoverRun");

@@ -71,6 +71,7 @@ import { handleWorkerQuotaExhaustion } from "@/server/quota/recovery";
 import type { GitWorkspaceRunSnapshot, GitWorkspaceSnapshot, GitWorkspaceTarget, GitWorkspaceWarning } from "@/lib/git-workspace";
 import { allocateWorkerAccount } from "@/server/accounts/account-allocator";
 import { reconcileRecoveredHumanInputEntries } from "@/server/workers/human-input-entries";
+import { applyWorkerPreferenceForMessage, type WorkerPreferencePatch } from "@/server/conversations/send-message";
 import { assertRunNotHandoffFenced } from "@/server/handoff/fence";
 import { readVisibleConversationTranscript, type ConversationTranscriptEntry } from "@/server/conversations/visible-transcript";
 import {
@@ -104,6 +105,8 @@ interface RecoverRunArgs {
   action: RecoveryAction;
   targetMessageId: string;
   content?: string;
+  /** Worker and model chosen for an edited message; it reruns on these. */
+  preferencePatch?: WorkerPreferencePatch;
   gitWorkspaceLaunch?: GitWorkspaceLaunchRequest | null;
 }
 
@@ -236,6 +239,17 @@ async function supersedeDiscardedBranch(runId: string, targetMessageId: string, 
       throughSeq: through,
     });
   }
+}
+
+/** `messages.createdAt` holds whole seconds, so the worker stream settles which of two came first. */
+async function wasDeliveredAfter(runId: string, messageId: string, targetMessageId: string) {
+  const runWorkers = await db.select({ id: workers.id }).from(workers).where(eq(workers.runId, runId));
+  for (const worker of runWorkers) {
+    const targetSeq = await findWorkerEntrySeqById(runId, worker.id, targetMessageId);
+    const seq = await findWorkerEntrySeqById(runId, worker.id, messageId);
+    if (targetSeq !== null && seq !== null) return seq > targetSeq;
+  }
+  return false;
 }
 
 async function clearRunDerivedState(runId: string, planId: string) {
@@ -1511,7 +1525,7 @@ async function restoreUserMessageFromWorkerStream(
 
 async function recoverRunUnlocked(args: RecoverRunArgs, recoveryEpoch?: number) {
   await assertRunNotHandoffFenced(args.runId);
-  const run = await db.select().from(runs).where(eq(runs.id, args.runId)).get();
+  let run = await db.select().from(runs).where(eq(runs.id, args.runId)).get();
   if (!run) {
     throw new Error("Run not found");
   }
@@ -1571,12 +1585,32 @@ async function recoverRunUnlocked(args: RecoverRunArgs, recoveryEpoch?: number) 
     }
   }
 
+  // Before anything is discarded, so a refused choice leaves the conversation as it was.
+  if (args.action === "edit" && args.preferencePatch && Object.values(args.preferencePatch).some(Boolean)) {
+    run = (await applyWorkerPreferenceForMessage({
+      run,
+      content: nextContent,
+      patch: args.preferencePatch,
+      messageId: args.targetMessageId,
+    })).run;
+  }
+
   await cancelRunWorkers(args.runId);
 
   const laterMessages = await db.select().from(messages).where(eq(messages.runId, args.runId));
-  const laterMessageIds = laterMessages
-    .filter((message) => message.createdAt > targetMessage.createdAt)
-    .map((message) => message.id);
+  const laterMessageIds: string[] = [];
+  for (const message of laterMessages) {
+    if (
+      message.createdAt > targetMessage.createdAt
+      || (
+        message.id !== targetMessage.id
+        && message.createdAt.getTime() === targetMessage.createdAt.getTime()
+        && await wasDeliveredAfter(args.runId, message.id, targetMessage.id)
+      )
+    ) {
+      laterMessageIds.push(message.id);
+    }
+  }
 
   if (laterMessageIds.length > 0) {
     await db.delete(messages).where(inArray(messages.id, laterMessageIds));

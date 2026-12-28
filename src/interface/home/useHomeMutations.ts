@@ -3,6 +3,7 @@
 import type React from "react";
 import { useCallback, useMemo } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { handOverAttachmentPreviews } from "@/interface/attachments/AttachmentUrlManager";
 import type { PendingChatAttachment } from "@/lib/chat-attachments";
 import type { ElicitationReplyContext } from "@/lib/acp/elicitation-questions";
 import { mergeAppErrors } from "@/lib/app-errors";
@@ -125,8 +126,6 @@ export function useHomeMutations({
     setRenameSource,
     setMovingRunId,
     setMoveRunProjectPath,
-    setEditingMessageId,
-    setEditingMessageValue,
     setSelectedRunId,
     setApiKeys,
     setShowSettings,
@@ -439,19 +438,33 @@ export function useHomeMutations({
   });
 
   const recoverRun = useMutation({
-    mutationFn: async ({ runId, action, targetMessageId, content, gitWorkspaceLaunch, manualRecovery }: {
+    mutationFn: async ({ runId, action, targetMessageId, content, gitWorkspaceLaunch, manualRecovery, launch }: {
       runId: string;
       action: "retry" | "resume" | "edit" | "fork";
       targetMessageId: string;
       content?: string;
       gitWorkspaceLaunch?: GitWorkspaceLaunchRequest;
       manualRecovery?: boolean;
+      launch?: ComposerLaunchSelection;
     }) => runtimeApis.runs.act({
       runId,
-      body: { action, targetMessageId, content, gitWorkspaceLaunch, manualRecovery },
+      body: {
+        action,
+        targetMessageId,
+        content,
+        gitWorkspaceLaunch,
+        manualRecovery,
+        ...(launch ? buildLaunchPreferenceBody(launch) : {}),
+      },
     }) as Promise<{ runId?: string }>,
     onMutate: async (variables) => {
       const previousState = state;
+      let discardedMessageIds: string[] = [];
+      if (variables.action === "edit") {
+        const kept = new Set(applyRunRecoveryOptimisticUpdate(state as RecoverableConversationState, variables).messages.map((message) => message.id));
+        discardedMessageIds = (state.messages || []).filter((message) => !kept.has(message.id)).map((message) => message.id);
+        sentConversationMessagesManager.discard(discardedMessageIds);
+      }
       if (variables.action !== "fork") {
         setState((current) => applyRunRecoveryOptimisticUpdate(
           current as RecoverableConversationState,
@@ -459,9 +472,10 @@ export function useHomeMutations({
         ) as typeof current);
       }
 
-      return { previousState };
+      return { previousState, discardedMessageIds };
     },
     onError: (_error, _variables, context) => {
+      if (context) sentConversationMessagesManager.undoDiscard(context.discardedMessageIds);
       if (context?.previousState) setState(context.previousState);
     },
     onSuccess: (data, variables) => {
@@ -473,8 +487,6 @@ export function useHomeMutations({
       })) {
         setSelectedRunId(data.runId ?? null);
       }
-      setEditingMessageId(null);
-      setEditingMessageValue("");
     },
   });
 
@@ -561,7 +573,7 @@ export function useHomeMutations({
     },
     onSuccess: (data, variables, context) => {
       if (context && !variables.keepDraft) {
-        homeUiStateManager.revokeAttachmentPreviews(context.previousDraft.attachments);
+        handOverAttachmentPreviews(context.previousDraft.attachments, data.message?.attachments);
       }
       if (variables.projectPath) {
         gitWorkspaceManager.consumePendingLaunch(variables.projectPath);
@@ -665,7 +677,8 @@ export function useHomeMutations({
       const composerCleared = ownsSideEffects && snapshot.command === payload.content;
       if (composerCleared) {
         setCommand("");
-        clearAttachments();
+        // Not `clearAttachments`: the message on screen still draws these previews.
+        setAttachments([]);
       }
       // A queued row lands in the composer drawer, not the transcript, so
       // there is nothing below to scroll to.
@@ -712,6 +725,8 @@ export function useHomeMutations({
       }>;
     },
     onSuccess: (data, variables, context) => {
+      if (context?.composerCleared) handOverAttachmentPreviews(variables.attachments, data.message?.attachments);
+      if (data.message && sentConversationMessagesManager.isDiscarded(data.message.id)) return;
       if (context?.optimisticMessageId) {
         sentConversationMessagesManager.settleSend(context.optimisticMessageId, data.message);
       }
@@ -783,6 +798,8 @@ export function useHomeMutations({
       ) {
         setCommand(context.commandAtStart);
         setAttachments(context.attachmentsAtStart);
+      } else if (!sendWasAcknowledged && context.composerCleared) {
+        homeUiStateManager.revokeAttachmentPreviews(context.attachmentsAtStart);
       }
     },
   });
@@ -1063,6 +1080,15 @@ export function useHomeMutations({
     sendConversationMessageMutate({ ...payload, launch: composerLaunchSelection });
   }, [composerLaunchSelection, sendConversationMessageMutate]);
 
+  const recoverRunMutate = recoverRun.mutate;
+  /** Rerun from a rewritten message, on the worker and model the composer shows now. */
+  const sendEditedMessage = useCallback((
+    payload: { runId: string; targetMessageId: string; content: string },
+    options?: { onError?: () => void },
+  ) => {
+    recoverRunMutate({ ...payload, action: "edit", launch: composerLaunchSelection }, options);
+  }, [composerLaunchSelection, recoverRunMutate]);
+
   return {
     loginMutation,
     logoutMutation,
@@ -1080,6 +1106,7 @@ export function useHomeMutations({
     startSpokenConversation,
     sendConversationMessage,
     sendMessageToConversation,
+    sendEditedMessage,
     cancelQueuedMessage,
     editQueuedMessage,
     sendQueuedMessageNow,

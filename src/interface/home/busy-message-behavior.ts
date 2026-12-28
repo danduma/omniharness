@@ -23,12 +23,24 @@ export function resolveBusyComposerBehavior({
   isConversationStoppable,
   hasContent,
   busyMessageAction,
+  isEditingMessage = false,
 }: {
   hasBusyConversation: boolean;
   isConversationStoppable: boolean;
   hasContent: boolean;
   busyMessageAction: BusyMessageAction;
+  /** A sent message is being rewritten; sending it replaces the active work. */
+  isEditingMessage?: boolean;
 }): BusyComposerBehavior {
+  if (isEditingMessage) {
+    return {
+      buttonKind: "send",
+      submitAction: "send_normal",
+      ariaLabelKey: "conversation.messageEdit.send",
+      allowAlternateBusyAction: false,
+    };
+  }
+
   if (isConversationStoppable && !hasContent) {
     return {
       buttonKind: "stop",

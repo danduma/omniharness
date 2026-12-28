@@ -59,6 +59,15 @@ export type ComposerSelection = {
 
 export type ComposerSelectionField = keyof ComposerSelection;
 
+/**
+ * A sent message being rewritten in the composer. The composer holds the new
+ * text meanwhile, so the unsent draft it replaced waits here.
+ */
+export type MessageEdit = {
+  messageId: string;
+  draft: Pick<ComposerDraft, "command" | "commandCursor" | "attachments">;
+};
+
 export const NEW_CONVERSATION_DRAFT_KEY = "__new__";
 
 const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
@@ -115,8 +124,7 @@ export type HomeUiState = {
   movingRunId: string | null;
   moveRunProjectPath: string;
   moveDialogRevision: number;
-  editingMessageId: string | null;
-  editingMessageValue: string;
+  messageEditsByRun: Record<string, MessageEdit>;
   expandedDirectMessageIds: Set<string>;
   routeReady: boolean;
   hasReceivedInitialEventStreamPayload: boolean;
@@ -178,8 +186,7 @@ const initialHomeUiState: HomeUiState = {
   movingRunId: null,
   moveRunProjectPath: "",
   moveDialogRevision: 0,
-  editingMessageId: null,
-  editingMessageValue: "",
+  messageEditsByRun: {},
   expandedDirectMessageIds: new Set(),
   routeReady: false,
   hasReceivedInitialEventStreamPayload: false,
@@ -549,6 +556,17 @@ export class HomeUiStateManager extends StateManager<HomeUiState> {
    */
   placeTextForEditing(args: { runId: string; content: string }) {
     this.update((current) => {
+      const edit = current.messageEditsByRun[args.runId];
+      if (edit) {
+        // The composer is busy rewriting a sent message; this joins the draft behind it.
+        const waiting = edit.draft.command;
+        const draft = {
+          ...edit.draft,
+          command: waiting.trim() ? `${args.content}\n\n${waiting}` : args.content,
+          commandCursor: args.content.length,
+        };
+        return { ...current, messageEditsByRun: { ...current.messageEditsByRun, [args.runId]: { ...edit, draft } } };
+      }
       const isSelected = current.selectedRunId === args.runId;
       const existing = isSelected ? current.command : current.composerDraftsByRun[args.runId]?.command ?? "";
       const next = {
@@ -566,6 +584,68 @@ export class HomeUiStateManager extends StateManager<HomeUiState> {
           },
         };
     });
+  }
+
+  private composerContent(state: HomeUiState, runId: string): MessageEdit["draft"] {
+    const { command, commandCursor, attachments } = state.selectedRunId === runId
+      ? state
+      : state.composerDraftsByRun[runId] ?? EMPTY_COMPOSER_DRAFT;
+    return { command, commandCursor, attachments };
+  }
+
+  private withComposerContent(state: HomeUiState, runId: string, content: MessageEdit["draft"]): HomeUiState {
+    const next = { ...content, mentionIndex: 0 };
+    if (state.selectedRunId === runId) return { ...state, ...next };
+    return {
+      ...state,
+      composerDraftsByRun: {
+        ...state.composerDraftsByRun,
+        [runId]: { ...EMPTY_COMPOSER_DRAFT, ...state.composerDraftsByRun[runId], ...next },
+      },
+    };
+  }
+
+  /** Put a sent message in the composer for rewriting and set the unsent draft aside. */
+  beginMessageEdit(args: { runId: string; messageId: string; content: string }) {
+    this.update((current) => {
+      const active = current.messageEditsByRun[args.runId];
+      if (active?.messageId === args.messageId) return current;
+      const draft = active?.draft ?? this.composerContent(current, args.runId);
+      return {
+        ...this.withComposerContent(current, args.runId, {
+          command: args.content,
+          commandCursor: args.content.length,
+          attachments: [],
+        }),
+        messageEditsByRun: { ...current.messageEditsByRun, [args.runId]: { messageId: args.messageId, draft } },
+      };
+    });
+  }
+
+  /** Leave editing and bring the unsent draft back. Returns the edit that ended. */
+  endMessageEdit(runId: string): MessageEdit | null {
+    const edit = this.getSnapshot().messageEditsByRun[runId] ?? null;
+    if (!edit) return null;
+    this.update((current) => {
+      const { [runId]: _ended, ...messageEditsByRun } = current.messageEditsByRun;
+      return { ...this.withComposerContent(current, runId, edit.draft), messageEditsByRun };
+    });
+    return edit;
+  }
+
+  /**
+   * Bring back an edit whose send failed. The failure can arrive a whole turn
+   * later, so anything typed since then is left alone.
+   */
+  reopenMessageEdit(runId: string, edit: MessageEdit, content: string) {
+    const current = this.getSnapshot();
+    const composer = this.composerContent(current, runId);
+    if (
+      current.messageEditsByRun[runId]
+      || composer.command !== edit.draft.command
+      || composer.attachments !== edit.draft.attachments
+    ) return;
+    this.beginMessageEdit({ runId, messageId: edit.messageId, content });
   }
 
   selectRun(nextRunId: string | null, notify = true) {
@@ -793,8 +873,6 @@ export const homeUiSetters = {
   setRenameSource: homeUiStateManager.createSetter("renameSource"),
   setMovingRunId: (value: string | null) => homeUiStateManager.setMovingRunId(value),
   setMoveRunProjectPath: homeUiStateManager.createSetter("moveRunProjectPath"),
-  setEditingMessageId: homeUiStateManager.createSetter("editingMessageId"),
-  setEditingMessageValue: homeUiStateManager.createSetter("editingMessageValue"),
   setExpandedDirectMessageIds: homeUiStateManager.createSetter("expandedDirectMessageIds"),
   setRouteReady: homeUiStateManager.createSetter("routeReady"),
   setHasReceivedInitialEventStreamPayload: homeUiStateManager.createSetter("hasReceivedInitialEventStreamPayload"),

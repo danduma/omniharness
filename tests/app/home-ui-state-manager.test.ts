@@ -56,6 +56,47 @@ describe("HomeUiStateManager", () => {
     expect(notifications).toBe(1);
   });
 
+  it("sets the draft aside while a sent message is edited and brings it back", () => {
+    const manager = new HomeUiStateManager();
+    manager.selectRun("run-a");
+    manager.addAttachmentFiles([new File(["x"], "notes.txt")]);
+    manager.setComposerDraft({ command: "unsent", commandCursor: 6 });
+    const { attachments } = manager.getSnapshot();
+
+    manager.beginMessageEdit({ runId: "run-a", messageId: "m1", content: "first" });
+    manager.beginMessageEdit({ runId: "run-a", messageId: "m2", content: "second" });
+    expect(manager.getSnapshot()).toMatchObject({ command: "second", attachments: [] });
+    manager.setComposerDraft({ command: "second, reworded" });
+
+    // The edit belongs to its conversation: it waits there while another is open.
+    manager.selectRun("run-b");
+    expect(manager.getSnapshot().command).toBe("");
+    manager.selectRun("run-a");
+    expect(manager.getSnapshot().command).toBe("second, reworded");
+
+    expect(manager.endMessageEdit("run-a")?.messageId).toBe("m2");
+    expect(manager.getSnapshot()).toMatchObject({ command: "unsent", messageEditsByRun: {} });
+    expect(manager.getSnapshot().attachments).toBe(attachments);
+  });
+
+  it("reopens a failed edit unless something was typed since", () => {
+    const manager = new HomeUiStateManager();
+    manager.selectRun("run-a");
+    manager.beginMessageEdit({ runId: "run-a", messageId: "m1", content: "first" });
+    const edit = manager.endMessageEdit("run-a")!;
+
+    manager.setComposerDraft({ command: "typing something new" });
+    manager.reopenMessageEdit("run-a", edit, "reworded");
+    expect(manager.getSnapshot().command).toBe("typing something new");
+
+    manager.setComposerDraft({ command: "" });
+    manager.selectRun("run-b");
+    manager.reopenMessageEdit("run-a", edit, "reworded");
+    expect(manager.getSnapshot().command).toBe("");
+    manager.selectRun("run-a");
+    expect(manager.getSnapshot()).toMatchObject({ command: "reworded", messageEditsByRun: { "run-a": { messageId: "m1" } } });
+  });
+
   it("restores saved composer drafts when switching between selected runs", () => {
     const manager = new HomeUiStateManager();
 

@@ -41,6 +41,8 @@ type SentConversationMessagesState = {
 const EMPTY_STATE: SentConversationMessagesState = { entries: new Map() };
 
 export class SentConversationMessagesManager extends StateManager<SentConversationMessagesState> {
+  private readonly discardedIds = new Set<string>();
+
   constructor() {
     super(EMPTY_STATE);
   }
@@ -69,7 +71,7 @@ export class SentConversationMessagesManager extends StateManager<SentConversati
   settleSend(sentMessageId: string, message: MessageRecord | null | undefined) {
     this.write((draft) => {
       const had = draft.delete(sentMessageId);
-      if (message) {
+      if (message && !this.discardedIds.has(message.id)) {
         draft.set(message.id, { message, inFlight: false });
         return true;
       }
@@ -123,6 +125,25 @@ export class SentConversationMessagesManager extends StateManager<SentConversati
     }
     this.failSend(sentMessageId);
     return false;
+  }
+
+  /**
+   * An edit further up is removing these rows from the server, so the stream
+   * will never carry them and would shadow them forever. A POST still running
+   * for one of them must not bring it back when it settles.
+   */
+  discard(messageIds: readonly string[]) {
+    messageIds.forEach((messageId) => this.discardedIds.add(messageId));
+    this.acknowledge(messageIds);
+  }
+
+  /** The edit was refused: the server still has these rows. */
+  undoDiscard(messageIds: readonly string[]) {
+    messageIds.forEach((messageId) => this.discardedIds.delete(messageId));
+  }
+
+  isDiscarded(messageId: string) {
+    return this.discardedIds.has(messageId);
   }
 
   /** The event stream now carries these rows; stop shadowing them. */

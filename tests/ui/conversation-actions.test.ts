@@ -290,8 +290,9 @@ test("direct control user messages expose retry and edit; assistant replies expo
   expect(assistantActionsStart).toBeGreaterThan(userActionsStart);
   expect(pageSource.slice(userActionsStart, assistantActionsStart)).not.toContain("conversation.message.action.forkFromHere");
   expect(pageSource.slice(assistantActionsStart)).toContain("conversation.message.action.forkFromHere");
-  expect(pageSource).toContain('body: { action, targetMessageId, content, gitWorkspaceLaunch, manualRecovery }');
   expect(pageSource).toContain('manualRecovery: true');
+  // An edit reruns on the composer's current choice.
+  expect(pageSource).toContain('action: "edit", launch: composerLaunchSelection');
 });
 
 test("user input messages share the direct-control bubble renderer", () => {
@@ -409,33 +410,6 @@ test("attachment image previews use a global full-screen dialog", () => {
   expect(dialogSource).toContain("download={preview.name}");
   expect(dialogSource).toContain("attachment.preview.closeAria");
   expect(dialogSource).toContain("top-[calc(1rem+env(safe-area-inset-top,0px))]");
-});
-
-test("saving an edited message closes the inline editor before the rerun request resolves", () => {
-  const handleSaveStart = pageSource.indexOf("const handleSaveEditedMessage = (messageId: string");
-  const clearEditorIndex = pageSource.indexOf("setEditingMessageId(null);", handleSaveStart);
-  const clearDraftIndex = pageSource.indexOf('setEditingMessageValue("");', handleSaveStart);
-  const mutateIndex = pageSource.indexOf("recoverRun.mutate(", handleSaveStart);
-  const restoreEditorIndex = pageSource.indexOf("setEditingMessageId(messageId);", mutateIndex);
-  const restoreDraftIndex = pageSource.indexOf("setEditingMessageValue(content);", mutateIndex);
-
-  expect(handleSaveStart).toBeGreaterThanOrEqual(0);
-  expect(clearEditorIndex).toBeGreaterThan(handleSaveStart);
-  expect(clearDraftIndex).toBeGreaterThan(clearEditorIndex);
-  expect(mutateIndex).toBeGreaterThan(clearDraftIndex);
-  expect(restoreEditorIndex).toBeGreaterThan(mutateIndex);
-  expect(restoreDraftIndex).toBeGreaterThan(restoreEditorIndex);
-});
-
-test("direct-control terminal user messages can render the inline edit form", () => {
-  expect(pageSource).toContain("editingUserMessageId={editingMessageId}");
-  expect(pageSource).toContain("editingUserMessageValue={editingMessageValue}");
-  expect(pageSource).toContain("onEditingUserMessageValueChange={setEditingMessageValue}");
-  expect(pageSource).toContain("onCancelEditingUserMessage={handleCancelEditingMessage}");
-  expect(pageSource).toContain("onSaveEditedUserMessage={handleSaveEditedMessage}");
-  expect(terminalSource).toContain("editingUserMessageId?: string | null;");
-  expect(terminalSource).toContain("activity.messageId === editingUserMessageId");
-  expect(terminalSource).toContain("function UserMessageEditForm");
 });
 
 test("failed runs render a single persisted error in the conversation view", () => {

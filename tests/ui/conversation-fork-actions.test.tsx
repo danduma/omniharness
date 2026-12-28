@@ -15,7 +15,7 @@ function renderActions(apis = createDefaultWebRuntimeAPIs()) {
   const params: UseConversationActionsParams = {
     mutations: {
       renameRun: mutation, moveRunToProject: mutation, deleteRun: mutation,
-      archiveRun: mutation, recoverRun: mutation, resumeRunRecovery: mutation,
+      archiveRun: mutation, recoverRun: mutation, sendEditedMessage: vi.fn(), resumeRunRecovery: mutation,
       autoCommitChat: mutation, runPresetCommand: mutation,
       commitWorkflowSettings: mutation, cancelQueuedMessage: mutation,
     },

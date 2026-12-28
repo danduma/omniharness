@@ -41,7 +41,7 @@ class AttachmentUrlManager extends StateManager<AttachmentUrlState> {
       path: attachment.storagePath,
       mimeType: attachment.mimeType,
     }).then((blob) => {
-      if (!this.references.has(key)) {
+      if (!this.references.has(key) || this.getSnapshot().urlsByKey[key]) {
         return;
       }
       const url = URL.createObjectURL(blob);
@@ -52,6 +52,16 @@ class AttachmentUrlManager extends StateManager<AttachmentUrlState> {
       this.pending.delete(key);
     });
     this.pending.set(key, request);
+  }
+
+  /** Shows a stored attachment from the local copy it was uploaded from. Takes over the URL. */
+  adopt(attachment: ChatAttachment, url: string) {
+    const key = attachmentKey(attachment);
+    if (!key || this.getSnapshot().urlsByKey[key]) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    this.patch((current) => ({ urlsByKey: { ...current.urlsByKey, [key]: url } }));
   }
 
   release(attachment: ChatAttachment) {
@@ -84,6 +94,20 @@ class AttachmentUrlManager extends StateManager<AttachmentUrlState> {
 }
 
 const attachmentUrlManager = new AttachmentUrlManager();
+
+/**
+ * A sent image is drawn from its local preview until the server's copy of the
+ * message replaces it. Passing the preview on keeps the image, and an opened
+ * view of it, on screen through the swap. `stored` is in upload order.
+ */
+export function handOverAttachmentPreviews(sent: readonly ChatAttachment[], stored: readonly ChatAttachment[] = []) {
+  sent.forEach((attachment, index) => {
+    if (!attachment.previewUrl) return;
+    const target = stored.length === sent.length ? stored[index] : undefined;
+    if (target) attachmentUrlManager.adopt(target, attachment.previewUrl);
+    else URL.revokeObjectURL(attachment.previewUrl);
+  });
+}
 
 export function useAttachmentUrls(attachments: ChatAttachment[]) {
   const runtimeApis = useRuntimeAPIs();

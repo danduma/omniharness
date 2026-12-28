@@ -15,7 +15,7 @@ import {
   type BusyMessageAction,
 } from "./busy-message-behavior";
 import { voiceManager } from "@/interface/voice/VoiceManager";
-import { homeUiSetters, homeUiStateManager, type HomeUiState } from "./HomeUiStateManager";
+import { homeUiSetters, homeUiStateManager, type HomeUiState, type MessageEdit } from "./HomeUiStateManager";
 import type {
   ComposerWorkerOption,
   ProjectFilesResponse,
@@ -29,7 +29,7 @@ import { goalPlanManager } from "./GoalPlanManager";
 import { promptSuggestionManager } from "./PromptSuggestionManager";
 import type { PromptSuggestion } from "@/shared/prompt-suggestion";
 
-type ComposerDraftState = Pick<HomeUiState, "command" | "commandCursor" | "mentionIndex" | "attachments">;
+type ComposerDraftState = Pick<HomeUiState, "command" | "commandCursor" | "mentionIndex" | "attachments"> & { messageEdit: MessageEdit | null };
 
 function createGoalId() {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -43,6 +43,7 @@ function selectComposerDraftState(s: HomeUiState): ComposerDraftState {
     commandCursor: s.commandCursor,
     mentionIndex: s.mentionIndex,
     attachments: s.attachments,
+    messageEdit: s.selectedRunId ? s.messageEditsByRun[s.selectedRunId] ?? null : null,
   };
 }
 
@@ -86,6 +87,8 @@ export interface ComposerContainerProps {
   onCancelQueuedMessage: (messageId: string) => void;
   onInterruptConversation: (draft: { content: string; attachments: PendingChatAttachment[] } | null) => void;
   onSendConversationMessage: (content: string, attachments: PendingChatAttachment[], busyAction?: BusyMessageAction) => void;
+  onSendEditedMessage: (content: string) => void;
+  onCancelMessageEdit: () => void;
   onRunCommand: (content: string, attachments: PendingChatAttachment[]) => void;
   onStopConversation: () => void;
   planSurfaceOwner: PlanSurfaceOwner;
@@ -134,6 +137,8 @@ function ComposerContainerInner({
   onCancelQueuedMessage,
   onInterruptConversation,
   onSendConversationMessage,
+  onSendEditedMessage,
+  onCancelMessageEdit,
   onRunCommand,
   onStopConversation,
   planSurfaceOwner,
@@ -143,7 +148,7 @@ function ComposerContainerInner({
   const runtimeApis = useRuntimeAPIs();
   const { setCommandCursor, setMentionIndex, setComposerDraft, addAttachmentFiles, addPastedImages, removeAttachment } = homeUiSetters;
 
-  const { command, commandCursor, mentionIndex, attachments } = useManagerSelector(
+  const { command, commandCursor, mentionIndex, attachments, messageEdit } = useManagerSelector(
     homeUiStateManager,
     selectComposerDraftState,
     shallowEqualRecord,
@@ -151,6 +156,7 @@ function ComposerContainerInner({
 
   const { dismissedIds } = useManagerSnapshot(promptSuggestionManager);
   const visibleSuggestion = promptSuggestion
+    && !messageEdit
     && !command
     && attachments.length === 0
     && !dismissedIds.has(promptSuggestion.id)
@@ -188,6 +194,7 @@ function ComposerContainerInner({
     isConversationStoppable,
     hasContent: isDictating || Boolean(command.trim() || attachments.length > 0),
     busyMessageAction,
+    isEditingMessage: Boolean(messageEdit),
   });
 
   useEffect(() => {
@@ -267,6 +274,10 @@ function ComposerContainerInner({
   // Both the submit button and the Enter key send through here, so a `/goal`
   // typed into a conversation always reaches the goals API instead of the chat.
   const sendConversationMessageOrGoal = (content: string, busyAction?: BusyMessageAction) => {
+    if (messageEdit) {
+      onSendEditedMessage(content);
+      return;
+    }
     if (selectedRunId && attachments.length === 0) {
       const goalCommand = parseGoalComposerCommand(content);
       if (goalCommand && executeGoalComposerCommand(goalCommand)) return;
@@ -280,7 +291,7 @@ function ComposerContainerInner({
     event.preventDefault();
     if (composerBehavior.submitAction === "stop") { onStopConversation(); return; }
     if (!command.trim() && attachments.length === 0) return;
-    if (selectedRunId && attachments.length === 0 && isManualStopCommand(command)) {
+    if (selectedRunId && !messageEdit && attachments.length === 0 && isManualStopCommand(command)) {
       homeUiSetters.setComposerDraft({ command: "", commandCursor: 0 });
       onStopConversation();
       return;
@@ -350,6 +361,8 @@ function ComposerContainerInner({
         onInterruptConversation(hasDraft ? { content: command, attachments } : null);
       }}
       onSendConversationMessage={sendConversationMessageOrGoal}
+      editingMessageId={messageEdit?.messageId ?? null}
+      onCancelMessageEdit={onCancelMessageEdit}
       onRunCommand={(content) => onRunCommand(content, attachments)}
       onStopConversation={onStopConversation}
       planSurfaceOwner={planSurfaceOwner}

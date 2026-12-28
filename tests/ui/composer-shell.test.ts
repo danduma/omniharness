@@ -78,7 +78,7 @@ test("mobile composer keeps the summary in one bounded controls row and grows on
   expect(pageSource).toContain('data-composer-controls="true"');
   expect(pageSource).toContain('className="mt-0 flex min-w-0 items-center gap-1 pb-2 sm:gap-2"');
   expect(pageSource).not.toContain('className="mt-0 flex flex-wrap items-center gap-1 pb-2 sm:flex-nowrap sm:gap-2"');
-  expect(pageSource).toContain('import { collectScrolledAncestors, keepComposerEndInView, resizeComposerTextarea, restoreKeyboardAfterSpellcheckReplacement } from "@/lib/composer-textarea";');
+  expect(pageSource).toContain('import { collectScrolledAncestors, keepComposerEndInView, keepComposerEndInViewOnResize, resizeComposerTextarea, restoreKeyboardAfterSpellcheckReplacement } from "@/lib/composer-textarea";');
   expect(pageSource).toContain("resizeComposerTextarea");
   expect(pageSource).toContain("useLayoutEffect");
   expect(pageSource).not.toContain('textarea.style.height = "0px"');
@@ -98,7 +98,8 @@ test("mobile composer keeps the summary in one bounded controls row and grows on
 test("mobile composer keeps vertical touch scrolling available when viewport height changes", () => {
   expect(globalsSource).toContain("@media (max-width: 639px)");
   expect(globalsSource).toContain("touch-action: pan-y;");
-  expect(globalsSource).toContain("overscroll-behavior-y: contain;");
+  // Containing the drag in the text box would leave the page stuck under a finger.
+  expect(globalsSource).not.toMatch(/\.omni-composer-input \{[^}]*overscroll-behavior/);
   expect(globalsSource).toContain("-webkit-overflow-scrolling: touch;");
 });
 
@@ -114,7 +115,7 @@ test("composer supports auto agent selection while pinning explicit agent choice
   // Every request that carries worker preferences builds them from one frozen
   // selection, so none of them can pick up a composer reset mid-flight.
   // Preset commands carry no composer preferences: the server owns their worker.
-  expect(pageSource.match(/buildLaunchPreferenceBody\(/g)).toHaveLength(3);
+  expect(pageSource.match(/buildLaunchPreferenceBody\(/g)).toHaveLength(4);
   expect(pageSource).toContain("options: composerWorkerOptions,");
   expect(composerSelectSource).toContain("options.map");
   expect(pageSource).toContain('window.localStorage.getItem(COMPOSER_WORKER_STORAGE_KEY)');
@@ -163,7 +164,7 @@ test("composer exposes native file input, paste ingestion, previews, and removal
   expect(pageSource).toContain('onAddAttachmentFiles(files)');
   expect(pageSource).toContain('event.clipboardData.items');
   expect(pageSource).toContain('onAddPastedImages(pastedImages)');
-  expect(pageSource).toContain('attachment.kind === "image" && attachment.previewUrl');
+  expect(pageSource).toContain('attachment.kind === "image" && previewUrl');
   expect(pageSource).toContain('t("conversation.composer.removeAttachment", { attachment: attachment.name })');
   expect(pageSource).toContain('<Plus className="h-[18px] w-[18px]" />');
   expect(pageSource).not.toContain("FileAttachmentPickerDialog");
@@ -265,7 +266,7 @@ test("composer draft state is isolated from the root home app subscription", () 
   expect(pageSource).toContain("export const ComposerContainer = memo(ComposerContainerInner)");
   expect(pageSource).toContain("function ConversationComposerInner");
   expect(pageSource).toContain("export const ConversationComposer = memo(ConversationComposerInner)");
-  expect(pageSource).toContain("const { command, commandCursor, mentionIndex, attachments } = useManagerSelector(");
+  expect(pageSource).toContain("const { command, commandCursor, mentionIndex, attachments, messageEdit } = useManagerSelector(");
   expect(pageSource).toContain("export type HomeAppState = Omit<");
   expect(pageSource).toContain('"command" | "commandCursor" | "mentionIndex" | "attachments"');
   expect(pageSource).toContain("const handleComposerInterruptQueuedMessage = useCallback(");

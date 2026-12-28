@@ -392,6 +392,11 @@
    * pin the shell to the visible area so nothing ends up behind the keyboard
    * out of scroll reach. The home-indicator inset is hidden by the keyboard.
    */
+  /* A drag that runs out of text to scroll moves the page, but must not reload it. */
+  html[data-omni-keyboard-open] {
+    overscroll-behavior-y: contain;
+  }
+
   html[data-omni-keyboard-open] #root {
     position: fixed;
     inset-inline: 0;
@@ -492,7 +497,6 @@
   @media (max-width: 639px) {
     .omni-composer-input {
       touch-action: pan-y;
-      overscroll-behavior-y: contain;
       -webkit-overflow-scrolling: touch;
     }
   }

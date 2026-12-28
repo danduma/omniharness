@@ -68,22 +68,37 @@ function findScrollContainer(element: HTMLElement): HTMLElement | null {
 
 /**
  * The browser reveals the caret during the input event, before React renders
- * and the textarea grows. When the user is typing at the end of the draft the
- * growth pushes the caret (and the send controls) below the visible part of
- * the scroll container, so scroll just enough to bring them back.
+ * and the textarea grows. The growth can push the caret (and the send controls)
+ * below the visible part of the scroll container, so scroll just enough to
+ * bring them back. A composer too tall to fit only follows typing at its end;
+ * scrolling to the end would hide a caret further up.
  */
 export function keepComposerEndInView(textarea: HTMLTextAreaElement) {
   if (textarea.ownerDocument.activeElement !== textarea) return;
-  if (textarea.selectionEnd !== textarea.value.length) return;
   const container = findScrollContainer(textarea);
   if (!container) return;
 
   const containerRect = container.getBoundingClientRect();
   const form = textarea.form;
   const formRect = form?.getBoundingClientRect();
-  const target = formRect && formRect.height <= containerRect.height ? formRect : textarea.getBoundingClientRect();
+  const formFits = formRect !== undefined && formRect.height <= containerRect.height;
+  if (!formFits && textarea.selectionEnd !== textarea.value.length) return;
+  const target = formFits ? formRect : textarea.getBoundingClientRect();
   const overflow = target.bottom - containerRect.bottom;
   if (overflow > 0) container.scrollTop += Math.ceil(overflow);
+}
+
+/**
+ * Typing is not the only thing that hides the composer: the soft keyboard
+ * opening shortens the scroll container, and attachments make the form taller.
+ */
+export function keepComposerEndInViewOnResize(textarea: HTMLTextAreaElement): () => void {
+  const container = textarea.closest('[data-slot="scroll-area-viewport"]');
+  if (!container || typeof ResizeObserver === "undefined") return () => {};
+  const observer = new ResizeObserver(() => keepComposerEndInView(textarea));
+  observer.observe(container);
+  if (textarea.form) observer.observe(textarea.form);
+  return () => observer.disconnect();
 }
 
 interface VirtualKeyboardLike {

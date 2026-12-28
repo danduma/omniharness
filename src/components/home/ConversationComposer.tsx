@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type React from "react";
-import { ArrowUp, FileText, ListPlus, LoaderCircle, Navigation, Plus, Square, X } from "lucide-react";
+import { ArrowUp, FileText, ListPlus, LoaderCircle, Navigation, Pencil, Plus, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WorkerLaunchControls } from "@/components/composer/WorkerLaunchControls";
 import { AgentUpdateNotice } from "@/components/agent-clis/AgentUpdateNotice";
@@ -8,12 +8,13 @@ import { MobileComposerSettings } from "@/components/composer/MobileComposerSett
 import { QueuedMessageDrawer } from "./QueuedMessageDrawer";
 import { WaitingAgentMessages } from "./WaitingAgentMessages";
 import { BranchWorkspaceButton } from "./BranchWorkspaceButton";
+import { attachmentImagePreviewManager } from "@/components/component-state-managers";
 import { modelEffortOptions } from "@/interface/home/utils";
 import { isManualStopCommand, resolveBusyMessageActionForSubmitAction, type BusyComposerBehavior, type BusyMessageAction } from "@/interface/home/busy-message-behavior";
 import { getComposerSubmitShortcutLabel, isAppleComposerShortcutPlatform, shouldInterruptQueuedMessageKeyDown, shouldSubmitComposerKeyDown, shouldUseAlternateComposerSubmitKeyDown } from "@/interface/home/composer-keyboard";
 import type { ComposerWorkerOption, QueuedConversationMessageRecord, WorkerModelOption } from "@/interface/home/types";
 import { formatBytes, type PendingChatAttachment } from "@/lib/chat-attachments";
-import { collectScrolledAncestors, keepComposerEndInView, resizeComposerTextarea, restoreKeyboardAfterSpellcheckReplacement } from "@/lib/composer-textarea";
+import { collectScrolledAncestors, keepComposerEndInView, keepComposerEndInViewOnResize, resizeComposerTextarea, restoreKeyboardAfterSpellcheckReplacement } from "@/lib/composer-textarea";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { isPermissionModeForWorker, permissionModesForWorker } from "@/shared/worker-permission-modes";
 import { normalizeWorkerType } from "@/shared/worker-types";
@@ -83,12 +84,56 @@ interface ConversationComposerProps {
   onCancelQueuedMessage: (messageId: string) => void;
   onInterruptComposer: () => void;
   onSendConversationMessage: (content: string, busyAction?: BusyMessageAction) => void;
+  /** The sent message whose text is in the box, when it is not a new one. */
+  editingMessageId: string | null;
+  onCancelMessageEdit: () => void;
   onRunCommand: (content: string) => void;
   onStopConversation: () => void;
   planSurfaceOwner: PlanSurfaceOwner;
   goal: GoalSnapshot | null;
   onGoalSnapshot: (snapshot: GoalSnapshot, eventKey: string | null) => void;
   onOpenGoalPlanArtifact: (uri: string) => void;
+}
+
+function scrollToMessage(messageId: string, block: ScrollLogicalPosition) {
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.querySelector(`[data-user-message-id="${CSS.escape(messageId)}"]`)
+    ?.scrollIntoView({ block, behavior: reduceMotion ? "auto" : "smooth" });
+}
+
+/** Says that the box holds a sent message, and what sending it again will do. */
+function MessageEditStrip({ messageId, onCancel }: { messageId: string; onCancel: () => void }) {
+  useI18nSnapshot();
+  return (
+    <div
+      data-composer-message-edit="true"
+      className="mb-3 flex items-start gap-2 border-b border-border/60 pb-2.5 text-[13px] leading-5 animate-in fade-in slide-in-from-bottom-1 duration-200 motion-reduce:animate-none"
+    >
+      <button
+        type="button"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => scrollToMessage(messageId, "center")}
+        title={t("conversation.messageEdit.show")}
+        className="flex min-w-0 flex-1 items-start gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
+      >
+        <Pencil aria-hidden="true" className="mt-[3px] h-3.5 w-3.5 shrink-0 text-primary" />
+        <span className="min-w-0 [overflow-wrap:anywhere]" role="status">
+          <span className="font-medium text-foreground">{t("conversation.messageEdit.title")}</span>{" "}
+          <span className="text-muted-foreground">{t("conversation.messageEdit.notice")}</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onCancel}
+        aria-label={t("conversation.messageEdit.cancel")}
+        title={t("conversation.messageEdit.cancelTitle")}
+        className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors after:absolute after:-inset-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
+      >
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  );
 }
 
 class ComposerUiManager extends StateManager<{ fileDragDepth: number; mobileSettingsOpen: boolean; busyActionMenuOpen: boolean }> {
@@ -181,6 +226,8 @@ function ConversationComposerInner({
   onCancelQueuedMessage,
   onInterruptComposer,
   onSendConversationMessage,
+  editingMessageId,
+  onCancelMessageEdit,
   onRunCommand,
   onStopConversation,
   planSurfaceOwner,
@@ -196,9 +243,12 @@ function ConversationComposerInner({
   });
   const trimmedCommand = command.trim();
   const hasAttachments = attachments.length > 0;
+  const isEditingMessage = editingMessageId !== null;
+  // A rewritten message keeps the files it was sent with.
+  const canAttachFiles = !isEditingMessage && !isComposerSubmitBlocked;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { fileDragDepth, mobileSettingsOpen, busyActionMenuOpen } = useManagerSnapshot(composerUiManager);
-  const isFileDragActive = fileDragDepth > 0;
+  const isFileDragActive = fileDragDepth > 0 && editingMessageId === null;
   const isStopButtonVisible = composerBehavior.buttonKind === "stop";
   const showSeparateStopButton = isConversationStoppable && !isStopButtonVisible;
   // A send already in flight is a spinner, never a lock. The transport can stay
@@ -230,7 +280,7 @@ function ConversationComposerInner({
   const canChooseBusyAction = composerBehavior.allowAlternateBusyAction && !isSubmitButtonDisabled;
   const isBusyActionMenuVisible = busyActionMenuOpen && canChooseBusyAction;
   const sendLongPress = useMemo(() => new LongPressGesture(() => composerUiManager.setBusyActionMenuOpen(true)), []);
-  const sendTarget = selectedRunId ?? `new:${currentProjectScope ?? ""}`;
+  const sendTarget = `${selectedRunId ?? `new:${currentProjectScope ?? ""}`}${isEditingMessage ? `:edit:${editingMessageId}` : ""}`;
   /** While dictating, sending ends the recording and waits for its text. */
   const sendAfterDictation = (choice: SendAfterDictation["choice"]) => {
     if (dictationPhase === "idle") return false;
@@ -239,7 +289,7 @@ function ConversationComposerInner({
   };
   const sendMessage = (choice: SendAfterDictation["choice"]) => {
     if (!isComposerSubmitBlocked && (trimmedCommand || hasAttachments)) {
-      if (selectedRunId && !hasAttachments && isManualStopCommand(command)) {
+      if (selectedRunId && !isEditingMessage && !hasAttachments && isManualStopCommand(command)) {
         setComposerDraft({ command: "", commandCursor: 0 });
         onStopConversation();
         return;
@@ -277,7 +327,17 @@ function ConversationComposerInner({
       resizeComposerTextarea(textarea, collectScrolledAncestors(textarea));
       keepComposerEndInView(textarea);
     }
-  }, [attachments.length, command, commandInputRef, suggestion]);
+  }, [attachments.length, command, commandInputRef, editingMessageId, suggestion]);
+
+  useEffect(() => {
+    const textarea = commandInputRef.current;
+    return textarea ? keepComposerEndInViewOnResize(textarea) : undefined;
+  }, [commandInputRef, selectedRunId]);
+
+  // The box grows to fit the message, which can push the original out of view.
+  useEffect(() => {
+    if (editingMessageId) scrollToMessage(editingMessageId, "nearest");
+  }, [editingMessageId]);
 
   return (
   <div className={cn("relative z-20 w-full shrink-0 bg-background px-1.5 py-3 sm:p-4", className)}>
@@ -398,7 +458,7 @@ function ConversationComposerInner({
               return;
             }
             event.preventDefault();
-            event.dataTransfer.dropEffect = isComposerSubmitBlocked ? "none" : "copy";
+            event.dataTransfer.dropEffect = canAttachFiles ? "copy" : "none";
           }}
           onDragLeave={(event) => {
             const relatedTarget = event.relatedTarget;
@@ -409,7 +469,7 @@ function ConversationComposerInner({
           onDrop={(event) => {
             event.preventDefault();
             composerUiManager.clearFileDrag();
-            if (isComposerSubmitBlocked) {
+            if (!canAttachFiles) {
               return;
             }
             const files = Array.from(event.dataTransfer.files);
@@ -432,8 +492,10 @@ function ConversationComposerInner({
               </span>
             </div>
           ) : null}
+          {editingMessageId ? <MessageEditStrip messageId={editingMessageId} onCancel={onCancelMessageEdit} /> : null}
           <textarea
           data-composer-input="true"
+          aria-label={isEditingMessage ? t("conversation.messageEdit.ariaLabel") : undefined}
           ref={commandInputRef}
           value={command}
           onChange={(e) => {
@@ -463,7 +525,7 @@ function ConversationComposerInner({
 
             if (pastedImages.length > 0) {
               event.preventDefault();
-              onAddPastedImages(pastedImages);
+              if (!isEditingMessage) onAddPastedImages(pastedImages);
             }
           }}
           onKeyDown={(e) => {
@@ -493,6 +555,12 @@ function ConversationComposerInner({
                 setCommandCursor(0);
                 return;
               }
+            }
+
+            if (isEditingMessage && e.key === "Escape" && !e.nativeEvent.isComposing && dictationPhase === "idle") {
+              e.preventDefault();
+              onCancelMessageEdit();
+              return;
             }
 
             // Claude Code-style Escape: interrupt the active turn and deliver
@@ -562,7 +630,10 @@ function ConversationComposerInner({
             "omni-composer-input w-full resize-none bg-transparent outline-none",
             "min-h-[56px] sm:min-h-[72px] overflow-y-auto",
             suggestion && "pr-16",
-            selectedRunId ? "max-h-[100px] sm:max-h-[120px]" : "max-h-[min(50dvh,max(5rem,calc(var(--omni-viewport-height,100dvh)-15rem)))] sm:max-h-[120px]",
+            isEditingMessage
+              // Rewriting needs the whole message in sight, not its last lines.
+              ? "max-h-[min(45dvh,max(5rem,calc(var(--omni-viewport-height,100dvh)-18rem)))] sm:max-h-[min(40dvh,24rem)]"
+              : selectedRunId ? "max-h-[100px] sm:max-h-[120px]" : "max-h-[min(50dvh,max(5rem,calc(var(--omni-viewport-height,100dvh)-15rem)))] sm:max-h-[120px]",
             themeMode === "night"
               ? "text-foreground placeholder:text-muted-foreground/80"
               : "text-[#454545] placeholder:text-[#c4c4c2] dark:text-foreground dark:placeholder:text-muted-foreground/80",
@@ -586,7 +657,15 @@ function ConversationComposerInner({
 
         {attachments.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-2">
-            {attachments.map((attachment) => (
+            {attachments.map((attachment) => {
+              const { previewUrl } = attachment;
+              const details = (
+                <>
+                  <span className="truncate">{attachment.name}</span>
+                  <span className="shrink-0 text-[10px] opacity-60">{formatBytes(attachment.size)}</span>
+                </>
+              );
+              return (
               <div
                 key={attachment.id}
                 className={cn(
@@ -598,22 +677,29 @@ function ConversationComposerInner({
                     : "border border-[#e2e2df] bg-white/95 text-[#4d4d4d] dark:border-transparent dark:bg-black/20 dark:text-foreground",
                 )}
               >
-                {attachment.kind === "image" && attachment.previewUrl ? (
-                  <img
-                    src={attachment.previewUrl}
-                    alt=""
-                    width={40}
-                    height={40}
-                    className="h-10 w-10 rounded-xl object-cover"
-                  />
-                ) : null}
-                <span className="truncate">{attachment.name}</span>
-                <span className="shrink-0 text-[10px] opacity-60">{formatBytes(attachment.size)}</span>
+                {attachment.kind === "image" && previewUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => attachmentImagePreviewManager.open({ url: previewUrl, name: attachment.name, size: attachment.size })}
+                    aria-label={t("attachment.preview.openAria", { attachment: attachment.name })}
+                    title={t("attachment.preview.openAria", { attachment: attachment.name })}
+                    className="flex min-w-0 items-center gap-2 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
+                  >
+                    <img
+                      src={previewUrl}
+                      alt=""
+                      width={40}
+                      height={40}
+                      className="h-10 w-10 shrink-0 rounded-xl object-cover"
+                    />
+                    {details}
+                  </button>
+                ) : details}
                 <button
                   type="button"
                   onClick={() => handleRemoveAttachment(attachment.id)}
                   className={cn(
-                    "inline-flex h-4 w-4 items-center justify-center rounded-full transition-colors",
+                    "relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors after:absolute after:-inset-2",
                     themeMode === "night"
                       ? "text-muted-foreground hover:bg-background/60 hover:text-foreground"
                       : "text-[#8f8f8f] hover:bg-black/5 hover:text-[#5c5c5c] dark:text-muted-foreground dark:hover:bg-background/60 dark:hover:text-foreground",
@@ -623,7 +709,8 @@ function ConversationComposerInner({
                   <X className="h-3 w-3" />
                 </button>
               </div>
-            ))}
+              );
+            })}
           </div>
         ) : null}
 
@@ -645,7 +732,7 @@ function ConversationComposerInner({
               event.currentTarget.value = "";
             }}
           />
-          <Button
+          {isEditingMessage ? null : <Button
               type="button"
               variant="ghost"
               size="icon"
@@ -659,7 +746,7 @@ function ConversationComposerInner({
               aria-label={t("conversation.composer.attachFiles")}
             >
               <Plus className="h-[18px] w-[18px]" />
-            </Button>
+            </Button>}
 
           <AgentUpdateNotice compact className="sm:hidden" />
 
@@ -708,7 +795,7 @@ function ConversationComposerInner({
             commandInputRef={commandInputRef}
             runId={selectedRunId}
             busyAction={busyMessageAction}
-            hasDraft={Boolean(trimmedCommand) || hasAttachments}
+            hasDraft={isEditingMessage || Boolean(trimmedCommand) || hasAttachments}
           />
 
           {showSeparateStopButton && (

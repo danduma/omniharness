@@ -41,6 +41,22 @@ function buildState(overrides: Partial<EventStreamState> = {}): EventStreamState
 }
 
 describe("SentConversationMessagesManager", () => {
+  it("does not bring back a message an edit discarded, even when its POST settles later", () => {
+    const manager = new SentConversationMessagesManager();
+    const settled = buildMessage({ id: "settled" });
+    const running = buildMessage({ id: "running" });
+    manager.trackDeliveredMessage(settled);
+    manager.beginSend(running);
+
+    manager.discard(["settled", "running"]);
+    manager.settleSend("running", running);
+
+    expect(manager.getPendingMessages().size).toBe(0);
+    expect(manager.isDiscarded("running")).toBe(true);
+    manager.undoDiscard(["running"]);
+    expect(manager.isDiscarded("running")).toBe(false);
+  });
+
   it("keeps an in-flight bubble across a frame that does not carry it yet", () => {
     const manager = new SentConversationMessagesManager();
     const message = buildMessage();

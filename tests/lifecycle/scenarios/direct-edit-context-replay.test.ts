@@ -166,10 +166,20 @@ describe("lifecycle harness — direct edit context replay", () => {
         action: "edit",
         targetMessageId: followUp.message.id,
         content: "Is Safari the issue? Run Safari locally and add it to the tests.",
+        preferredWorkerType: "claude",
+        preferredWorkerModel: "claude-sonnet-5-6",
+        preferredWorkerEffort: "low",
       }),
     });
     expect(editResponse.status).toBe(200);
     await waitUntil(() => mockAskAgent.mock.calls.length === 3);
+
+    // The edit reruns on the model picked when it was sent, and the conversation stays on it.
+    expect(mockSpawnAgent.mock.calls.at(-1)?.[0]).toMatchObject({ model: "claude-sonnet-5-6", effort: "low" });
+    expect(await db.select().from(runs).where(eq(runs.id, runId)).get()).toMatchObject({
+      preferredWorkerModel: "claude-sonnet-5-6",
+      preferredWorkerEffort: "low",
+    });
 
     const replayPrompt = String(mockAskAgent.mock.calls.at(-1)?.[1] ?? "");
     expect(replayPrompt).toContain("User: Diagnose the Safari export failure.");
@@ -203,5 +213,60 @@ describe("lifecycle harness — direct edit context replay", () => {
       predicate: (frame) => (frame.payload as { runId?: string } | null)?.runId === runId,
       timeoutMs: 10_000,
     });
+  });
+
+  it("keeps the conversation's model when the edit names none, and refuses another CLI untouched", async () => {
+    const created = await client.fetch("/api/conversations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        mode: "direct",
+        command: "Original question.",
+        preferredWorkerType: "claude",
+        preferredWorkerModel: "claude-opus-5-6",
+        allowedWorkerTypes: ["claude"],
+      }),
+    });
+    const { runId } = await created.json() as { runId: string };
+    await waitUntil(() => mockAskAgent.mock.calls.length === 1);
+    const target = (await db.select().from(messages).where(eq(messages.runId, runId)).get())!;
+    const edit = (body: Record<string, unknown>) => client.fetch(`/api/runs/${runId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "edit", targetMessageId: target.id, ...body }),
+    });
+
+    const refused = await edit({ content: "Never applied.", preferredWorkerType: "codex" });
+    expect(refused.status).toBe(409);
+    expect((await db.select().from(messages).where(eq(messages.id, target.id)).get())?.content).toBe("Original question.");
+
+    expect((await edit({ content: "Reworded." })).status).toBe(200);
+    expect(mockSpawnAgent.mock.calls.at(-1)?.[0]).toMatchObject({ model: "claude-opus-5-6" });
+  });
+
+  it("discards a later message sent within the same second, and keeps an earlier one", async () => {
+    const post = (url: string, body: unknown) => client.fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const created = await post("/api/conversations", {
+      mode: "direct", command: "First.", preferredWorkerType: "claude", allowedWorkerTypes: ["claude"],
+    });
+    const { runId } = await created.json() as { runId: string };
+    await waitUntil(() => mockAskAgent.mock.calls.length === 1);
+    const ids: string[] = [];
+    for (const content of ["Second.", "Third."]) {
+      const sent = await post(`/api/conversations/${runId}/messages`, { content });
+      expect(sent.status).toBe(200);
+      ids.push((await sent.json() as { message: { id: string } }).message.id);
+    }
+    await db.update(messages).set({ createdAt: new Date("2026-08-26T11:16:00.000Z") }).where(eq(messages.runId, runId));
+
+    mockAskAgent.mockResolvedValue({ response: "Rerun.", state: "idle" });
+    const edited = await post(`/api/runs/${runId}`, { action: "edit", targetMessageId: ids[0], content: "Second, reworded." });
+    expect(edited.status).toBe(200);
+    const left = await db.select().from(messages).where(eq(messages.runId, runId));
+    expect(left.map((message) => message.content).sort()).toEqual(["First.", "Second, reworded."]);
   });
 });

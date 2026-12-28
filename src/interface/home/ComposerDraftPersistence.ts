@@ -48,6 +48,7 @@ export type ComposerDraftSource = Pick<
   | "attachments"
   | "selectedRunId"
   | "composerDraftsByRun"
+  | "messageEditsByRun"
   | "selectedCliAgent"
   | "selectedWorkerAccountId"
   | "selectedModel"
@@ -158,16 +159,33 @@ export function parsePersistedComposerDrafts(raw: string | null, now: number) {
 }
 
 /**
+ * While a sent message is being rewritten, the composer holds that rewrite.
+ * What has to survive a reload is the unsent draft waiting behind it.
+ */
+function withDraftsBehindEdits<T extends Pick<ComposerDraftSource, "command" | "commandCursor" | "attachments" | "selectedRunId" | "composerDraftsByRun" | "messageEditsByRun">>(state: T): T {
+  const edits = Object.entries(state.messageEditsByRun);
+  if (edits.length === 0) return state;
+  const composerDraftsByRun = { ...state.composerDraftsByRun };
+  for (const [key, edit] of edits) {
+    const stored = composerDraftsByRun[key];
+    if (stored) composerDraftsByRun[key] = { ...stored, ...edit.draft };
+  }
+  const activeEdit = state.messageEditsByRun[composerDraftKey(state.selectedRunId)];
+  return { ...state, ...activeEdit?.draft, composerDraftsByRun };
+}
+
+/**
  * `composerDraftsByRun` only receives the active composer when the run
  * selection changes, so the live `command`/`commandCursor` fields have to be
  * folded in separately. Timestamps are carried over for unchanged drafts so an
  * untouched conversation does not keep refreshing its own expiry.
  */
 export function collectComposerDrafts(
-  state: ComposerDraftSource,
+  source: ComposerDraftSource,
   now: number,
   previous: Record<string, PersistedComposerDraft> = {},
 ) {
+  const state = withDraftsBehindEdits(source);
   const drafts: Record<string, PersistedComposerDraft> = {};
 
   const record = (
@@ -239,7 +257,8 @@ export function collectComposerDrafts(
 }
 
 /** Live attachments per draft key, using the same active-wins rule as the text. */
-export function collectComposerAttachments(state: Pick<HomeUiState, "selectedRunId" | "attachments" | "composerDraftsByRun">) {
+export function collectComposerAttachments(source: ComposerDraftSource) {
+  const state = withDraftsBehindEdits(source);
   const attachments = new Map<string, PendingChatAttachment[]>();
   for (const [key, draft] of Object.entries(state.composerDraftsByRun)) {
     if (draft.attachments.length > 0) {

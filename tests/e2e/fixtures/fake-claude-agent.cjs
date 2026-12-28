@@ -14,7 +14,8 @@ const select = (id, currentValue, values) => ({
   id, name: id, category: id, type: "select", currentValue, options: values.map((value) => ({ value, name: value })),
 });
 const configOptions = [
-  select("model", "claude-opus-5-6", ["claude-opus-5-6", "claude-sonnet-5-6"]),
+  // The real one starts on the model named here, and OmniHarness checks that it did.
+  select("model", process.env.ANTHROPIC_MODEL || "claude-opus-5-6", ["claude-opus-5-6", "claude-sonnet-5-6"]),
   select("effort", "high", ["low", "medium", "high"]),
 ];
 

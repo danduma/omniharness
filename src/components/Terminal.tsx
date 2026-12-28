@@ -8,7 +8,6 @@ import { AgentCommunicationCard } from "@/components/terminal/AgentCommunication
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { ProjectFileContextMenu } from "@/components/ProjectFileContextMenu";
 import { conversationCopyNoticeManager, terminalUiManager } from "@/components/component-state-managers";
-import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   appearancePreferencesManager,
@@ -85,11 +84,6 @@ interface TerminalProps {
   /** Extra hover actions for an assistant reply, shown beside Copy. */
   getAssistantMessageActions?: (message: TerminalAssistantMessage) => TerminalUserMessageAction[];
   editingUserMessageId?: string | null;
-  editingUserMessageValue?: string;
-  isEditingUserMessageSaving?: boolean;
-  onEditingUserMessageValueChange?: (value: string) => void;
-  onCancelEditingUserMessage?: () => void;
-  onSaveEditedUserMessage?: (messageId: string) => void;
   hasMoreHistory?: boolean;
   onRequestMoreHistory?: () => void;
   variant?: "terminal" | "native";
@@ -1282,53 +1276,6 @@ function PendingAssistantActivity({ status }: { status: TerminalPendingAssistant
   );
 }
 
-function UserMessageEditForm({
-  messageId,
-  value,
-  isSaving,
-  conversationMessageTextSize,
-  onValueChange,
-  onCancel,
-  onSave,
-}: {
-  messageId: string;
-  value: string;
-  isSaving: boolean;
-  conversationMessageTextSize: boolean;
-  onValueChange: (value: string) => void;
-  onCancel: () => void;
-  onSave: (messageId: string) => void;
-}) {
-  useI18nSnapshot();
-
-  return (
-    <div className="w-full max-w-[min(72ch,calc(100%-1rem))] rounded-xl border border-primary/30 bg-background p-3 shadow-sm sm:max-w-[min(78ch,calc(100%-1.5rem))]">
-      <textarea
-        value={value}
-        aria-label={t("conversation.messageEdit.ariaLabel")}
-        onChange={(event) => onValueChange(event.target.value)}
-        className={cn(
-          "min-h-28 w-full resize-y rounded-lg border border-border bg-background p-3 outline-none focus:ring-1 focus:ring-primary/40",
-          conversationMessageTextSize
-            ? "text-sm leading-6"
-            : "text-[length:var(--terminal-message-size)] leading-[1.55]",
-        )}
-      />
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">{t("conversation.messageEdit.notice")}</p>
-        <div className="flex gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-            {t("common.cancel")}
-          </Button>
-          <Button type="button" size="sm" disabled={isSaving || !value.trim()} onClick={() => onSave(messageId)}>
-            {t("conversation.messageEdit.saveAndRerun")}
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 const PROJECT_FILE_REFERENCE_TOKEN_PATTERN = /(https?:\/\/[^\s<>()]+|\/[A-Za-z0-9._~/%+-][^\s<>()]*:\d+(?::\d+)?)/g;
 
 function ProjectFileReferenceText({
@@ -2343,13 +2290,9 @@ const ActivityRow = memo(function ActivityRow({
   connectorExtendsAfter = false,
   connectorExtendsBefore = false,
   variant,
-  editingUserMessageId = null,
-  editingUserMessageValue = "",
-  isEditingUserMessageSaving = false,
+  isEditing = false,
+  isReplacedByEdit = false,
   conversationMessageTextSize = false,
-  onEditingUserMessageValueChange,
-  onCancelEditingUserMessage,
-  onSaveEditedUserMessage,
   getAssistantMessageActions,
   thoughtsDefaultOpen,
   toolGroupsDefaultOpen,
@@ -2360,13 +2303,11 @@ const ActivityRow = memo(function ActivityRow({
   connectorExtendsAfter?: boolean;
   connectorExtendsBefore?: boolean;
   variant: "terminal" | "native";
-  editingUserMessageId?: string | null;
-  editingUserMessageValue?: string;
-  isEditingUserMessageSaving?: boolean;
+  /** This sent message is being rewritten in the composer. */
+  isEditing?: boolean;
+  /** Sending the rewritten message will discard this row. */
+  isReplacedByEdit?: boolean;
   conversationMessageTextSize?: boolean;
-  onEditingUserMessageValueChange?: (value: string) => void;
-  onCancelEditingUserMessage?: () => void;
-  onSaveEditedUserMessage?: (messageId: string) => void;
   getAssistantMessageActions?: (message: TerminalAssistantMessage) => TerminalUserMessageAction[];
   thoughtsDefaultOpen: boolean;
   toolGroupsDefaultOpen: boolean;
@@ -2411,37 +2352,27 @@ const ActivityRow = memo(function ActivityRow({
     ? getAssistantMessageActions?.({ id: activity.id, content: activity.text }) ?? []
     : [];
 
-  if (activity.kind === "user_message") {
-    const isEditing = activity.messageId === editingUserMessageId
-      && onEditingUserMessageValueChange
-      && onCancelEditingUserMessage
-      && onSaveEditedUserMessage;
+  const replacedByEditClass = cn(
+    "transition-opacity duration-200 motion-reduce:transition-none",
+    isReplacedByEdit && "opacity-35",
+  );
 
+  if (activity.kind === "user_message") {
     return (
-      <div className="relative z-10 flex w-full flex-col items-end">
-        {isEditing ? (
-          <UserMessageEditForm
-            messageId={activity.messageId}
-            value={editingUserMessageValue}
-            isSaving={isEditingUserMessageSaving}
-            conversationMessageTextSize={conversationMessageTextSize}
-            onValueChange={onEditingUserMessageValueChange}
-            onCancel={onCancelEditingUserMessage}
-            onSave={onSaveEditedUserMessage}
-          />
-        ) : (
-          <div data-sending={activity.sending ? "true" : undefined} className={cn(
-            "max-w-[min(72ch,calc(100%-1rem))] overflow-hidden rounded-[1.55rem] bg-[#f3f3f3] px-5 py-3.5 text-[#202124] dark:bg-[#3a3a3a] dark:text-[#d8d8d8] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] sm:max-w-[min(78ch,calc(100%-1.5rem))]",
-            conversationMessageTextSize
-              ? "text-sm leading-6"
-              : "text-[length:var(--terminal-message-size)] leading-[1.55]",
-            activity.sending && "opacity-70",
-          )}>
-            {activity.text ? <p className="max-w-none whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{activity.text}</p> : null}
-            {activity.attachments.length > 0 ? <UserMessageAttachments attachments={activity.attachments} /> : null}
-          </div>
-        )}
-        {!isEditing && activity.actions.length > 0 ? (
+      <div className={cn("relative z-10 flex w-full flex-col items-end", replacedByEditClass)}>
+        <div data-user-message-id={activity.messageId} data-editing={isEditing ? "true" : undefined} data-sending={activity.sending ? "true" : undefined} className={cn(
+          "max-w-[min(72ch,calc(100%-1rem))] overflow-hidden rounded-[1.55rem] bg-[#f3f3f3] px-5 py-3.5 text-[#202124] dark:bg-[#3a3a3a] dark:text-[#d8d8d8] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] sm:max-w-[min(78ch,calc(100%-1.5rem))]",
+          conversationMessageTextSize
+            ? "text-sm leading-6"
+            : "text-[length:var(--terminal-message-size)] leading-[1.55]",
+          "transition-shadow duration-200 motion-reduce:transition-none",
+          activity.sending && "opacity-70",
+          isEditing && "ring-2 ring-primary/60",
+        )}>
+          {activity.text ? <p className="max-w-none whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{activity.text}</p> : null}
+          {activity.attachments.length > 0 ? <UserMessageAttachments attachments={activity.attachments} /> : null}
+        </div>
+        {activity.actions.length > 0 ? (
           <div className="mt-1 flex items-center justify-end gap-1 pr-1 text-muted-foreground/70">
             {activity.actions.map((action) => {
               const showCopiedNotice = action.feedback === "copy-message" && copiedIdForThisRow === activity.messageId;
@@ -2480,7 +2411,7 @@ const ActivityRow = memo(function ActivityRow({
 
   if (activity.kind === "pending_assistant") {
     return (
-      <div className="relative z-10 mt-3 flex w-full justify-start px-1" aria-live="polite">
+      <div className={cn("relative z-10 mt-3 flex w-full justify-start px-1", replacedByEditClass)} aria-live="polite">
         <PendingAssistantActivity status={activity.status} />
       </div>
     );
@@ -2498,7 +2429,7 @@ const ActivityRow = memo(function ActivityRow({
     : "thought";
 
   return (
-    <div className={timelineRowClass("gap-3", connectorExtendsAfter)}>
+    <div className={cn(timelineRowClass("gap-3", connectorExtendsAfter), replacedByEditClass)}>
       <TimelineMarker
         running={running}
         tone={markerTone}
@@ -2701,11 +2632,6 @@ export function Terminal({
   getUserMessageActions,
   getAssistantMessageActions,
   editingUserMessageId = null,
-  editingUserMessageValue = "",
-  isEditingUserMessageSaving = false,
-  onEditingUserMessageValueChange,
-  onCancelEditingUserMessage,
-  onSaveEditedUserMessage,
   hasMoreHistory = false,
   onRequestMoreHistory,
   variant = "terminal",
@@ -3210,6 +3136,10 @@ export function Terminal({
     });
   }, [filteredActivity, scrollAnchorKey, variant]);
 
+  const editedIndex = editingUserMessageId
+    ? filteredActivity.findIndex((entry) => entry.kind === "user_message" && entry.messageId === editingUserMessageId)
+    : -1;
+
   return (
     <div className={cn(
       "relative w-full",
@@ -3254,13 +3184,9 @@ export function Terminal({
                   connectorExtendsBefore={shouldTerminalConnectorExtend(entry.kind, previousEntry?.kind)}
                   connectorExtendsAfter={shouldTerminalConnectorExtend(entry.kind, nextEntry?.kind)}
                   variant={variant}
-                  editingUserMessageId={editingUserMessageId}
-                  editingUserMessageValue={editingUserMessageValue}
-                  isEditingUserMessageSaving={isEditingUserMessageSaving}
+                  isEditing={index === editedIndex}
+                  isReplacedByEdit={editedIndex >= 0 && index > editedIndex}
                   conversationMessageTextSize={conversationMessageTextSize}
-                  onEditingUserMessageValueChange={onEditingUserMessageValueChange}
-                  onCancelEditingUserMessage={onCancelEditingUserMessage}
-                  onSaveEditedUserMessage={onSaveEditedUserMessage}
                   getAssistantMessageActions={getAssistantMessageActions}
                   thoughtsDefaultOpen={thoughtsDefaultOpen}
                   toolGroupsDefaultOpen={effectiveToolGroupsDefaultOpen}

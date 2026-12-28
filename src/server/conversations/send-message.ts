@@ -1393,7 +1393,7 @@ function parseWorkerSwitchFromText(content: string) {
   return parseExplicitWorkerType(match[1]);
 }
 
-async function applyWorkerPreferenceForMessage(args: {
+export async function applyWorkerPreferenceForMessage(args: {
   run: RunRecord;
   content: string;
   patch: WorkerPreferencePatch;

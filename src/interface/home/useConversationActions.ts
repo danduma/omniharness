@@ -30,6 +30,7 @@ type MutationsRef = {
     mutate: (vars: { runId: string; action: "retry" | "resume" | "edit" | "fork"; targetMessageId: string; content?: string; gitWorkspaceLaunch?: GitWorkspaceLaunchRequest; manualRecovery?: boolean }, opts?: { onError?: (err: unknown) => void }) => void;
     isPending: boolean;
   };
+  sendEditedMessage: (vars: { runId: string; targetMessageId: string; content: string }, opts?: { onError?: () => void }) => void;
   resumeRunRecovery: { mutate: (vars: { runId: string }) => void };
   autoCommitChat: { mutate: (vars: { runId: string; action: ManualCommitAction }) => void; isPending: boolean };
   runPresetCommand: { mutate: (vars: { projectPath: string; presetCommandId: string }) => void; isPending: boolean };
@@ -72,8 +73,6 @@ export function useConversationActions({
     setRenameSource,
     setMovingRunId,
     setMoveRunProjectPath,
-    setEditingMessageId,
-    setEditingMessageValue,
     setExpandedDirectMessageIds,
     setProjectExpanded,
     revealMoreProjectSessions,
@@ -262,6 +261,8 @@ export function useConversationActions({
 
   const handleRetryMessage = (messageId: string) => {
     if (!selectedRunId) return;
+    // A retry can discard the very message being rewritten.
+    homeUiStateManager.endMessageEdit(selectedRunId);
     mutations.recoverRun.mutate({ runId: selectedRunId, action: "retry", targetMessageId: messageId, manualRecovery: true });
   };
 
@@ -270,30 +271,33 @@ export function useConversationActions({
     mutations.resumeRunRecovery.mutate({ runId: selectedRunId });
   };
 
+  const focusComposerAtEnd = () => {
+    const input = commandInputRef.current;
+    // Synchronous, or a phone will not raise its keyboard for the tap.
+    input?.focus();
+    requestAnimationFrame(() => input?.setSelectionRange(input.value.length, input.value.length));
+  };
+
   const handleStartEditingMessage = (message: Pick<MessageRecord, "id" | "content">) => {
-    setEditingMessageId(message.id);
-    setEditingMessageValue(message.content);
+    if (!selectedRunId) return;
+    homeUiStateManager.beginMessageEdit({ runId: selectedRunId, messageId: message.id, content: message.content });
+    focusComposerAtEnd();
   };
 
   const handleCancelEditingMessage = () => {
-    setEditingMessageId(null);
-    setEditingMessageValue("");
+    if (!selectedRunId) return;
+    homeUiStateManager.endMessageEdit(selectedRunId);
+    focusComposerAtEnd();
   };
 
-  const handleSaveEditedMessage = (messageId: string, editingMessageValue: string) => {
-    if (!selectedRunId) return;
-    const content = editingMessageValue.trim();
-    if (!content) return;
-    setEditingMessageId(null);
-    setEditingMessageValue("");
-    mutations.recoverRun.mutate(
-      { runId: selectedRunId, action: "edit", targetMessageId: messageId, content },
-      {
-        onError: () => {
-          setEditingMessageId(messageId);
-          setEditingMessageValue(content);
-        },
-      },
+  const handleSendEditedMessage = (nextContent: string) => {
+    const content = nextContent.trim();
+    if (!selectedRunId || !content) return;
+    const edit = homeUiStateManager.endMessageEdit(selectedRunId);
+    if (!edit) return;
+    mutations.sendEditedMessage(
+      { runId: selectedRunId, targetMessageId: edit.messageId, content },
+      { onError: () => homeUiStateManager.reopenMessageEdit(selectedRunId, edit, content) },
     );
   };
 
@@ -420,7 +424,7 @@ export function useConversationActions({
     handleResumeRunRecovery,
     handleStartEditingMessage,
     handleCancelEditingMessage,
-    handleSaveEditedMessage,
+    handleSendEditedMessage,
     handleForkMessage,
     handleForkMessageIntoWorktree,
     handleForkSessionIntoWorktree,

@@ -119,10 +119,6 @@ interface ConversationMainProps {
     targetMessageId: string;
   }) => void;
   editingMessageId: string | null;
-  editingMessageValue: string;
-  setEditingMessageValue: (value: string) => void;
-  handleCancelEditingMessage: () => void;
-  handleSaveEditedMessage: (messageId: string) => void;
   conversationAgents: AgentSnapshot[];
   showDirectControlWorkingIndicator: boolean;
   directControlPendingAssistantStatus: TerminalPendingAssistantStatus | null;
@@ -230,10 +226,6 @@ const ConversationMain = memo(function ConversationMain({
   handleQuotaHandoffToDifferentCli,
   handleConfirmForkMessageIntoWorktree,
   editingMessageId,
-  editingMessageValue,
-  setEditingMessageValue,
-  handleCancelEditingMessage,
-  handleSaveEditedMessage,
   conversationAgents,
   showDirectControlWorkingIndicator,
   directControlPendingAssistantStatus,
@@ -663,11 +655,6 @@ const ConversationMain = memo(function ConversationMain({
                 getUserMessageActions={getUserMessageActions}
                 getAssistantMessageActions={getAssistantMessageActions}
                 editingUserMessageId={editingMessageId}
-                editingUserMessageValue={editingMessageValue}
-                isEditingUserMessageSaving={recoverRun.isPending}
-                onEditingUserMessageValueChange={setEditingMessageValue}
-                onCancelEditingUserMessage={handleCancelEditingMessage}
-                onSaveEditedUserMessage={handleSaveEditedMessage}
                 variant="native"
                 textSizeScope="conversation"
                 conversationMessageTextSize

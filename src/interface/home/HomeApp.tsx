@@ -195,10 +195,15 @@ function shouldShowRecoverRunError(args: {
   selectedRun: RunRecord | null;
   selectedRunExecutionEvents: ExecutionEventRecord[];
   submittedAt: number | undefined;
+  /** The edit that failed is open in the composer again. */
+  isFailedEditOpen: boolean;
 }) {
   if (!args.error || !args.variablesRunId || args.variablesRunId !== args.selectedRunId) {
     return false;
   }
+  // The server can refuse an edit and leave the conversation healthy. Without
+  // the reason, the message would just jump back into the composer.
+  if (args.isFailedEditOpen) return true;
   if (args.selectedRun && args.selectedRun.status !== "failed" && args.selectedRun.status !== "needs_recovery") {
     return false;
   }
@@ -262,8 +267,7 @@ export function HomeApp({
     renameSource,
     movingRunId,
     moveRunProjectPath,
-    editingMessageId,
-    editingMessageValue,
+    messageEditsByRun,
     routeReady,
     hasReceivedInitialEventStreamPayload,
     selectedCliAgent,
@@ -312,7 +316,6 @@ export function HomeApp({
     collapseProjects,
     setRenameValue,
     setMoveRunProjectPath,
-    setEditingMessageValue,
     setExpandedDirectMessageIds,
     setRouteReady,
     setHasReceivedInitialEventStreamPayload,
@@ -775,6 +778,7 @@ export function HomeApp({
     startSpokenConversation,
     sendConversationMessage,
     sendMessageToConversation,
+    sendEditedMessage,
     cancelQueuedMessage,
     editQueuedMessage,
     sendQueuedMessageNow,
@@ -805,6 +809,7 @@ export function HomeApp({
       deleteRun,
       archiveRun,
       recoverRun,
+      sendEditedMessage,
       resumeRunRecovery,
       autoCommitChat,
       runPresetCommand,
@@ -1211,6 +1216,9 @@ export function HomeApp({
       selectedRun,
       selectedRunExecutionEvents,
       submittedAt: recoverRun.submittedAt,
+      isFailedEditOpen: recoverRun.variables?.action === "edit"
+        && Boolean(selectedRunId)
+        && messageEditsByRun[selectedRunId!]?.messageId === recoverRun.variables.targetMessageId,
     })
       ? recoverRun.error
       : null,
@@ -1429,6 +1437,8 @@ export function HomeApp({
       onCancelQueuedMessage={handleComposerCancelQueuedMessage}
       onInterruptConversation={handleComposerInterruptConversation}
       onSendConversationMessage={handleComposerSendConversationMessage}
+      onSendEditedMessage={actions.handleSendEditedMessage}
+      onCancelMessageEdit={actions.handleCancelEditingMessage}
       onRunCommand={handleComposerRunCommand}
       onStopConversation={handleStopConversation}
       planSurfaceOwner={vm.planSurfaceOwner}
@@ -1665,11 +1675,7 @@ export function HomeApp({
           handleForkMessageToDifferentCli={(message) => { openHandoff("manual_message", message.id); }}
           handleQuotaHandoffToDifferentCli={() => { openHandoff("quota_exhausted"); }}
           handleConfirmForkMessageIntoWorktree={actions.handleConfirmForkMessageIntoWorktree}
-          editingMessageId={editingMessageId}
-          editingMessageValue={editingMessageValue}
-          setEditingMessageValue={setEditingMessageValue}
-          handleCancelEditingMessage={actions.handleCancelEditingMessage}
-          handleSaveEditedMessage={(messageId) => actions.handleSaveEditedMessage(messageId, editingMessageValue)}
+          editingMessageId={selectedRunId ? messageEditsByRun[selectedRunId]?.messageId ?? null : null}
           conversationAgents={conversationAgents}
           showDirectControlWorkingIndicator={showDirectControlWorkingIndicator}
           directControlPendingAssistantStatus={directControlPendingAssistantStatus}

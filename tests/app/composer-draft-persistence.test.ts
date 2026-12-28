@@ -122,8 +122,20 @@ function readDrafts(entries: Map<string, string>) {
 }
 
 describe("collectComposerDrafts", () => {
+  it("keeps the unsent draft, not the rewrite, while a sent message is being edited", () => {
+    const manager = new HomeUiStateManager();
+    manager.selectRun("run-a");
+    manager.setComposerDraft({ command: "unsent draft", commandCursor: 3 });
+    manager.beginMessageEdit({ runId: "run-a", messageId: "message-1", content: "sent text" });
+    expect(collectComposerDrafts(manager.getSnapshot(), 1)["run-a"]?.command).toBe("unsent draft");
+
+    manager.selectRun("run-b");
+    expect(collectComposerDrafts(manager.getSnapshot(), 1)["run-a"]?.command).toBe("unsent draft");
+  });
+
   it("captures the live composer alongside drafts parked on other runs", () => {
     const drafts = collectComposerDrafts({
+      messageEditsByRun: {},
       command: "half-typed prompt",
       commandCursor: 4,
       selectedRunId: null,
@@ -146,6 +158,7 @@ describe("collectComposerDrafts", () => {
 
   it("omits empty composers so a sent message clears its draft", () => {
     const drafts = collectComposerDrafts({
+      messageEditsByRun: {},
       command: "",
       commandCursor: 0,
       selectedRunId: "run-a",
@@ -164,6 +177,7 @@ describe("collectComposerDrafts", () => {
   it("keeps the original timestamp when a draft is unchanged", () => {
     const previous = { "run-a": persistedDraft("parked", 6, NOW - 5_000) };
     const drafts = collectComposerDrafts({
+      messageEditsByRun: {},
       command: "",
       commandCursor: 0,
       selectedRunId: null,
