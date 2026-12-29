@@ -142,6 +142,11 @@ export function resolveDirectRunStatusFromWorkerOutput(source: WorkerOutputSourc
   return directWorkerOutputAsksBlockingQuestion(source) ? "awaiting_user" : "done";
 }
 
+function isCancelledStatus(status: string | null | undefined) {
+  const normalized = normalizeWorkerStatus(status);
+  return normalized === "cancelled" || normalized === "canceled";
+}
+
 export async function updateDirectRunStatusFromWorkerOutput(args: WorkerOutputSource & {
   runId: string;
   workerId?: string | null;
@@ -156,10 +161,13 @@ export async function updateDirectRunStatusFromWorkerOutput(args: WorkerOutputSo
       .from(workers)
       .where(eq(workers.runId, args.runId))
       .orderBy(desc(workers.createdAt), desc(workers.workerNumber), desc(workers.id));
-    const currentWorker = runWorkers[0];
+    // Same choice as `selectConversationWorker`: a cancelled worker only owns the
+    // run when nothing else is left. A retry can resume an older worker after a
+    // failed edit left a newer cancelled one behind, and going by age alone would
+    // then ignore every finished turn and leave the conversation busy forever.
+    const currentWorker = runWorkers.find((worker) => !isCancelledStatus(worker.status)) ?? runWorkers[0];
     const sourceWorker = runWorkers.find((worker) => worker.id === args.workerId);
-    const sourceWorkerStatus = normalizeWorkerStatus(sourceWorker?.status);
-    const sourceWorkerCancelled = sourceWorkerStatus === "cancelled" || sourceWorkerStatus === "canceled";
+    const sourceWorkerCancelled = isCancelledStatus(sourceWorker?.status);
     // A cancelled worker's terminal snapshot is only stale when something else
     // already owns the run's status: a newer worker that replaced it, or a stop
     // the user already recorded on the run itself (that path writes `cancelled`

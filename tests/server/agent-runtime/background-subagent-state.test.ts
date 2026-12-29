@@ -120,6 +120,21 @@ describe("background sub-agent activity", () => {
     expect(reply.response).toContain("Answer 2.");
   });
 
+  // 9c64c414ea49: Claude compacted the idle conversation an hour after its turn.
+  // The session then read as busy until the stuck-worker reaper killed it.
+  it("stays idle while Claude compacts an idle conversation", async () => {
+    const { manager, record } = await startFakeAgent(afterTurnScript(`
+      update({ sessionUpdate: 'tool_call', toolCallId: 'compact-1', title: 'Compact conversation', kind: 'think',
+        status: 'in_progress', _meta: { claudeCode: { toolName: 'compact' } } });
+    `));
+    await manager.askAgent("worker", "Go");
+    await sawToolCall(record, "compact-1");
+
+    expect(record.state).toBe("idle");
+    const reply = await manager.askAgent("worker", "Hello");
+    expect(reply.response).toContain("Answer 2.");
+  });
+
   it("still reads a turn Claude starts itself as working", async () => {
     const { manager, record } = await startFakeAgent(afterTurnScript("toolCall('main-1')"));
     await manager.askAgent("worker", "Go");

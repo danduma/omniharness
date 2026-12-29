@@ -281,6 +281,42 @@ describe("directWorkerOutputHasPendingHumanInput", () => {
     );
   });
 
+  it("settles a run on the resumed worker when a failed edit left a newer cancelled worker behind", async () => {
+    // Session 5f73e778c81b: an edit created worker 2, which could not spawn. A
+    // retry cancelled it and resumed worker 1, whose finished turns were then
+    // ignored because worker 2 is newer, so the conversation spun forever.
+    const runId = "run-resumed-older-worker";
+    await seedSoleCancelledWorkerRun(runId, "running");
+    const later = new Date("2026-09-19T09:05:00.000Z");
+    await db.update(workers).set({ status: "idle" }).where(eq(workers.id, `${runId}-worker-1`));
+    await db.insert(workers).values({
+      id: `${runId}-worker-2`,
+      runId,
+      type: "claude",
+      status: "cancelled",
+      cwd: process.cwd(),
+      workerNumber: 2,
+      outputLog: "",
+      outputEntriesJson: "[]",
+      currentText: "",
+      lastText: "Spawn failed: system resources are low.",
+      createdAt: later,
+      updatedAt: later,
+    });
+
+    await updateDirectRunStatusFromWorkerOutput({
+      runId,
+      workerId: `${runId}-worker-1`,
+      workerStatus: "idle",
+      responseText: "The work is done and pushed.",
+    });
+
+    const run = await db.select().from(runs).where(eq(runs.id, runId)).get();
+    expect(run?.status).toBe("done");
+    const events = await db.select().from(executionEvents).where(eq(executionEvents.runId, runId));
+    expect(events.map((event) => event.eventType)).not.toContain("stale_direct_worker_status_ignored");
+  });
+
   async function seedSoleCancelledWorkerRun(runId: string, runStatus: string) {
     const now = new Date("2026-09-19T09:00:00.000Z");
     await db.insert(plans).values({

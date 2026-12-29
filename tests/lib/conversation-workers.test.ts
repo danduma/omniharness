@@ -169,6 +169,27 @@ describe("conversation worker helpers", () => {
     expect(selectPrimaryConversationAgent(agents, true)?.name).toBe("worker-latest-output");
   });
 
+  it("stays on the worker that was just stopped when a newer worker had already failed", () => {
+    // Session 5f73e778c81b: Stop cancelled worker 1 and the view jumped to
+    // worker 2, a failed spawn, which hid the reply worker 1 had just written.
+    const agents: ConversationWorkerAgent[] = [
+      {
+        name: "worker-1",
+        state: "cancelled",
+        lastText: "The work is done and pushed.",
+        updatedAt: "2026-12-29T04:20:25.000Z",
+      },
+      {
+        name: "worker-2",
+        state: "cancelled",
+        lastText: "Spawn failed: system resources are low.",
+        updatedAt: "2026-12-29T02:41:35.000Z",
+      },
+    ];
+
+    expect(selectPrimaryConversationAgent(agents, true)?.name).toBe("worker-1");
+  });
+
   it("does not let an empty active placeholder hide older direct output", () => {
     const agents: ConversationWorkerAgent[] = [
       {

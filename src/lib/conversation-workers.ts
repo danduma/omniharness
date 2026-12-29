@@ -20,6 +20,7 @@ export type ConversationWorkerAgent = {
   displayText?: string;
   lastError?: string | null;
   stopReason?: string | null;
+  updatedAt?: string | Date | null;
   bridgeMissing?: boolean;
   pendingPermissions?: ReadonlyArray<unknown>;
   pendingElicitations?: ReadonlyArray<unknown>;
@@ -199,6 +200,19 @@ function isActivelyWorkingOrInteractive(agent: ConversationWorkerAgent) {
   );
 }
 
+/**
+ * The agent that was active last; ties and missing timestamps go to the later
+ * one. Position alone is not enough: a retry can resume an older worker after a
+ * newer one failed to start, and pressing Stop must not jump to the failed one.
+ */
+function latestUpdatedAgent<T extends ConversationWorkerAgent>(agents: T[]) {
+  return agents.reduce<T | undefined>((latest, agent) => (
+    latest && (parseTimestampMs(latest.updatedAt) ?? 0) > (parseTimestampMs(agent.updatedAt) ?? 0)
+      ? latest
+      : agent
+  ), undefined);
+}
+
 export function selectPrimaryConversationAgent<T extends ConversationWorkerAgent>(agents: T[], directConversation: boolean) {
   if (!directConversation) {
     return agents[0] ?? null;
@@ -208,7 +222,7 @@ export function selectPrimaryConversationAgent<T extends ConversationWorkerAgent
     [...agents].reverse().find((agent) => !isCancelledAgent(agent) && hasActiveReadableAgentOutput(agent))
     ?? [...agents].reverse().find((agent) => !isCancelledAgent(agent) && hasReadableAgentOutput(agent))
     ?? [...agents].reverse().find((agent) => !isCancelledAgent(agent) && isActivelyWorkingOrInteractive(agent))
-    ?? [...agents].reverse().find(hasReadableAgentOutput)
+    ?? latestUpdatedAgent(agents.filter(hasReadableAgentOutput))
     ?? agents.find((agent) => !isCancelledAgent(agent) && hasActiveAgentOutput(agent))
     ?? agents.find((agent) => !isCancelledAgent(agent))
     ?? agents.at(-1)

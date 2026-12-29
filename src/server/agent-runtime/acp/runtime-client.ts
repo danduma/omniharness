@@ -10,7 +10,7 @@ import {
 } from "../output-store";
 import { normalizeSessionUpdate } from "./session-updates";
 import { trackArmedWake } from "./armed-wakes";
-import { isSubagentUpdate } from "./subagent-updates";
+import { isCompactionUpdate, isSubagentUpdate } from "./subagent-updates";
 import { TerminalService } from "./terminal-service";
 import { McpService, registeredAcpMcpHandlersSnapshot, type AcpMcpHandler } from "./mcp-service";
 import { emitNamedEvent } from "@/server/events/named-events";
@@ -709,9 +709,10 @@ export class RuntimeClient implements acp.Client {
     }
 
     // A background sub-agent keeps calling tools after the session's own turn
-    // ended, and no turn result follows those calls. Reading them as a turn left
-    // the agent busy, so it refused every message.
-    if (normalized.entry.type === "tool_call" && !isSubagentUpdate(update)) {
+    // ended, and Claude compacts an idle conversation on its own. No turn result
+    // follows either, so reading them as a turn left the agent busy: it refused
+    // every message until the stuck-worker reaper killed it.
+    if (normalized.entry.type === "tool_call" && !isSubagentUpdate(update) && !isCompactionUpdate(update)) {
       record.state = "working";
     }
     appendOutputEntry(record, normalized.entry);
