@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { askAgent, cancelAgentTurn, getAgent, steerAgentTurn } from "@/server/bridge-client";
+import { isPromptNotAcceptedError } from "@/server/bridge-client/retry";
 import { db } from "@/server/db";
 import { messages, queuedConversationMessages, recoveryIncidents, runs, workers } from "@/server/db/schema";
 import { recordExecutionEvent } from "@/server/events/execution-event-store";
@@ -741,50 +742,54 @@ async function deliverInterruptedQueuedMessage(args: {
    * forever — a state nothing else ever resolves. So a superseded delivery is
    * released here instead:
    *
-   * - `appended: false` — nothing was written yet, so the row goes back to
-   *   `pending`: the message is still queued, visible, and retryable.
-   * - `appended: true` — the message is already in the transcript and its id is
-   *   the primary key of the `messages` row, so re-delivering it would collide.
-   *   The row is closed as delivered and the supersede is recorded.
+   * - `reachedAgent: false` — the agent never took the prompt, so the row goes
+   *   back to `pending`: the message is still queued, visible, and retryable.
+   *   Its `messages` row shares the queue row's id, so it is removed first or
+   *   the retry could not insert it again. The stream entry dedups by id.
+   * - `reachedAgent: true` — sending it again would deliver it twice. The row
+   *   is closed as delivered and the supersede is recorded.
    */
-  const releaseSupersededRow = async (appended: boolean) => {
+  const releaseSupersededRow = async (reachedAgent: boolean) => {
     if (await queuedRowStatus(record.id) !== "delivering") {
       return;
     }
     const now = new Date();
+    if (!reachedAgent) {
+      await db.delete(messages).where(eq(messages.id, userMessage.id));
+    }
     await db.update(queuedConversationMessages).set({
-      status: appended ? "delivered" : "pending",
+      status: reachedAgent ? "delivered" : "pending",
       lastError: null,
       updatedAt: now,
-      ...(appended ? { deliveredAt: now } : {}),
+      ...(reachedAgent ? { deliveredAt: now } : {}),
     }).where(eq(queuedConversationMessages.id, record.id));
     await recordExecutionEvent({
       runId,
       workerId: worker.id,
       eventType: "queued_message_interrupt_superseded",
       details: {
-        summary: appended
+        summary: reachedAgent
           ? `A newer turn took over after ${worker.id} already received this message.`
-          : `Requeued the message for ${worker.id} because a newer turn took over before it was sent.`,
+          : `Requeued the message for ${worker.id} because a newer turn took over before the agent accepted it.`,
         queuedMessageId: record.id,
-        appendedToTranscript: appended,
+        reachedAgent,
         source,
       },
     });
   };
 
-  const isStillCurrent = async (appended = false) => {
+  const isStillCurrent = async () => {
     if (await queuedRowStatus(record.id) !== "delivering") {
       return false;
     }
     if (await isWorkerTurnGenerationCurrent(worker.id, generation)) {
       return true;
     }
-    await releaseSupersededRow(appended);
+    await releaseSupersededRow(promptSent);
     return false;
   };
 
-  let appendedToTranscript = false;
+  let promptSent = false;
 
   try {
     // The API has already returned, so waiting here does not hold up the UI.
@@ -830,10 +835,9 @@ async function deliverInterruptedQueuedMessage(args: {
         return;
       }
       await db.insert(messages).values(userMessage);
-      appendedToTranscript = true;
       notifyEventStreamSubscribers();
 
-      if (!(await isStillCurrent(true))) {
+      if (!(await isStillCurrent())) {
         notifyEventStreamSubscribers();
         return;
       }
@@ -853,6 +857,7 @@ async function deliverInterruptedQueuedMessage(args: {
       }
       const imageAttachments = resolveImageAttachments(attachments, getAppDataPath);
       let response;
+      promptSent = true;
       try {
         response = imageAttachments.length
           ? await askAgent(worker.id, workerPrompt, imageAttachments)
@@ -886,7 +891,7 @@ async function deliverInterruptedQueuedMessage(args: {
 
       // Before any terminal persistence, confirm a newer interrupt has not
       // superseded this delivery and the row was not cancelled.
-      if (!(await isStillCurrent(true))) {
+      if (!(await isStillCurrent())) {
         notifyEventStreamSubscribers();
         return;
       }
@@ -900,7 +905,7 @@ async function deliverInterruptedQueuedMessage(args: {
         expectedTurnGeneration: generation,
       });
 
-      if (!(await isStillCurrent(true))) {
+      if (!(await isStillCurrent())) {
         notifyEventStreamSubscribers();
         return;
       }
@@ -936,7 +941,7 @@ async function deliverInterruptedQueuedMessage(args: {
     // Neither is a delivery failure, and reporting them as one puts a red error
     // on the conversation every time the user presses stop or steers again.
     if (isWorkerTurnSupersededError(error) || isWorkerTurnAbortedError(error)) {
-      await releaseSupersededRow(appendedToTranscript);
+      await releaseSupersededRow(promptSent && !isPromptNotAcceptedError(error));
       notifyEventStreamSubscribers();
       return;
     }

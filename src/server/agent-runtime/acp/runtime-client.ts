@@ -10,6 +10,7 @@ import {
 } from "../output-store";
 import { normalizeSessionUpdate } from "./session-updates";
 import { trackArmedWake } from "./armed-wakes";
+import { isSubagentUpdate } from "./subagent-updates";
 import { TerminalService } from "./terminal-service";
 import { McpService, registeredAcpMcpHandlersSnapshot, type AcpMcpHandler } from "./mcp-service";
 import { emitNamedEvent } from "@/server/events/named-events";
@@ -145,6 +146,18 @@ function applyProviderThreadStatus(record: AgentRecord, status: "active" | "idle
   } else if (status === "idle" && record.state === "working") {
     endProviderTurn(record);
   }
+}
+
+/**
+ * End a turn no prompt of ours owns once it was cancelled. A turn result
+ * normally does this, but a cancel does not always produce one, and without it
+ * the agent read as working and refused every later message.
+ */
+export function settleUnpromptedTurnAfterCancel(record: AgentRecord) {
+  // `askAgent` settles the turn it started, and a Codex /goal turn ends on
+  // its own thread status.
+  if (record.promptInFlight || record.providerTurnActive || record.state !== "working") return;
+  endProviderTurn(record);
 }
 
 function endProviderTurn(record: AgentRecord) {
@@ -420,7 +433,10 @@ export class RuntimeClient implements acp.Client {
     }
     const requestId = nextPermissionRequestId++;
     record.updatedAt = nowIso();
-    record.state = "working";
+    const autoApproved = isFullAccessPermissionMode(record.sessionMode) && !isModeSwitchPermission(params);
+    // Nothing waits on an auto-approved sub-agent call, so it must not start a
+    // working state that no turn result would end.
+    if (!autoApproved || !isSubagentUpdate(params.toolCall)) record.state = "working";
     appendOutputEntry(record, {
       type: "permission",
       text: buildPermissionRequestText(params),
@@ -428,7 +444,7 @@ export class RuntimeClient implements acp.Client {
       raw: { ...params, requestId },
     });
     emitNamedEvent({ kind: "acp.interaction_requested", workerId: record.name, interaction: "permission", requestId });
-    if (isFullAccessPermissionMode(record.sessionMode) && !isModeSwitchPermission(params)) {
+    if (autoApproved) {
       const optionId = findAutoApprovePermissionOptionId(params);
       appendPermissionOutcomeEntry(record, requestId, params, "approve", optionId);
       record.updatedAt = nowIso();
@@ -655,7 +671,7 @@ export class RuntimeClient implements acp.Client {
     } else if (
       update.sessionUpdate === "agent_message_chunk"
       || update.sessionUpdate === "agent_thought_chunk"
-      || update.sessionUpdate === "tool_call"
+      || (update.sessionUpdate === "tool_call" && !isSubagentUpdate(update))
     ) {
       // Only output a turn produces counts. Trailing usage, title and status
       // updates follow a turn's result and must not read as a new turn.
@@ -692,7 +708,10 @@ export class RuntimeClient implements acp.Client {
       return;
     }
 
-    if (normalized.entry.type === "tool_call") {
+    // A background sub-agent keeps calling tools after the session's own turn
+    // ended, and no turn result follows those calls. Reading them as a turn left
+    // the agent busy, so it refused every message.
+    if (normalized.entry.type === "tool_call" && !isSubagentUpdate(update)) {
       record.state = "working";
     }
     appendOutputEntry(record, normalized.entry);

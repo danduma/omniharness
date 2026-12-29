@@ -256,6 +256,45 @@ describe("bridge client", () => {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
+  // The runtime answers 200 before it checks whether the agent is busy, so the
+  // refusal arrives inside the stream and the ask waits to retry.
+  it("says the agent never got the prompt when a turn is superseded after a busy refusal", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(
+      'event: error\ndata: {"error":"Agent is busy: worker-1","statusCode":409}\n\n',
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    ));
+    mockCaptureWorkerTurnGeneration.mockResolvedValueOnce(4);
+    mockIsWorkerTurnGenerationCurrent.mockResolvedValueOnce(true).mockResolvedValue(false);
+    global.fetch = fetchMock as typeof fetch;
+
+    const { askAgent } = await import("@/server/bridge-client");
+    const { isPromptNotAcceptedError } = await import("@/server/bridge-client/retry");
+    const failure = askAgent("worker-1", "hello").catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const error = await failure;
+
+    expect(String(error)).toMatch(/newer worker turn/i);
+    expect(isPromptNotAcceptedError(error)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not claim the agent missed a prompt it was already answering", async () => {
+    mockCaptureWorkerTurnGeneration.mockResolvedValueOnce(4);
+    mockIsWorkerTurnGenerationCurrent.mockResolvedValueOnce(true).mockResolvedValue(false);
+    global.fetch = vi.fn().mockResolvedValue(new Response(
+      'event: done\ndata: {"response":"Hi","state":"idle"}\n\n',
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    )) as typeof fetch;
+
+    const { askAgent } = await import("@/server/bridge-client");
+    const { isPromptNotAcceptedError } = await import("@/server/bridge-client/retry");
+    const error = await askAgent("worker-1", "hello").catch((caught: unknown) => caught);
+
+    expect(String(error)).toMatch(/newer worker turn/i);
+    expect(isPromptNotAcceptedError(error)).toBe(false);
+  });
+
   it("does not retry an incomplete ACP diagnostic ask", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({

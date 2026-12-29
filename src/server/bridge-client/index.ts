@@ -712,6 +712,7 @@ export async function askAgent(
       throw workerTurnSupersededError(name);
     }
   };
+  let promptAccepted = false;
 
   try {
     return await retryBridgeRequest(async () => {
@@ -745,8 +746,14 @@ export async function askAgent(
           retryable: isAgentBusyError(detail) ? false : undefined,
         });
       }
+      promptAccepted = true;
       await options.onAccepted?.();
-      const result = await readAskStream(res, signal);
+      const result = await readAskStream(res, signal).catch((error: unknown) => {
+        // The stream opens before the runtime checks for a running turn, so a
+        // refusal arrives inside it.
+        if (isAgentBusyError(error)) promptAccepted = false;
+        throw error;
+      });
       // Some runtimes acknowledge cancellation with a normal terminal frame
       // instead of a connection error. Fence that late success as well.
       await assertTurnIsCurrent();
@@ -773,7 +780,12 @@ export async function askAgent(
     });
   } catch (error) {
     if (isWorkerTurnSupersededError(error) || isWorkerTurnAbortedError(error)) {
-      throw error;
+      if (promptAccepted) throw error;
+      // A copy: an abort error is shared by everything the turn was running.
+      throw Object.assign(new Error(error instanceof Error ? error.message : String(error), { cause: error }), {
+        name: error instanceof Error ? error.name : "Error",
+        promptAccepted: false,
+      });
     }
     if (isBridgeConnectionRefused(error)) {
       throw new Error(

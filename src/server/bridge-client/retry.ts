@@ -216,6 +216,14 @@ export function isAgentBusyError(error: unknown) {
   return /\bagent is busy\b/i.test(message);
 }
 
+/**
+ * True when an ask was stopped or superseded before the agent took its prompt.
+ * The message never reached the agent, so it has to be sent again.
+ */
+export function isPromptNotAcceptedError(error: unknown): boolean {
+  return (error as { promptAccepted?: unknown } | null)?.promptAccepted === false;
+}
+
 export function isRecoverableBridgeConnectionError(error: unknown) {
   return extractErrorChain(error).some((entry) => {
     const message = typeof entry.message === "string" ? entry.message : "";
