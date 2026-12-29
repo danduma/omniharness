@@ -105,14 +105,18 @@ export type AttachmentImagePreview = {
   size: number;
 };
 
-export const attachmentImagePreviewManager = new class extends StateManager<{ preview: AttachmentImagePreview | null }> {
+export const attachmentImagePreviewManager = new class extends StateManager<{ images: AttachmentImagePreview[]; index: number }> {
   constructor() {
-    super({ preview: null });
+    super({ images: [], index: 0 });
   }
 
-  open = (preview: AttachmentImagePreview) => this.setKey("preview", preview);
+  /** `gallery` holds the images shown beside this one, which the viewer can move between. */
+  open = (preview: AttachmentImagePreview, gallery: AttachmentImagePreview[] = [preview]) =>
+    this.patch({ images: gallery, index: Math.max(0, gallery.findIndex((image) => image.url === preview.url)) });
 
-  close = () => this.setKey("preview", null);
+  select = (index: number) => this.setKey("index", index);
+
+  close = () => this.patch({ images: [], index: 0 });
 }();
 
 export type PairingState<TPairing, TStatus> = {

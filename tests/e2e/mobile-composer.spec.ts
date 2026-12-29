@@ -33,14 +33,14 @@ async function setKeyboard(page: Page, covered: number) {
   }, covered);
 }
 
-/** One finger, moving up or down by `distance`, the way a person drags. */
-async function drag(page: Page, from: { x: number; y: number }, distance: number) {
+/** One finger, moving by `distance` down and `across` to the right, the way a person drags. */
+async function drag(page: Page, from: { x: number; y: number }, distance: number, across = 0) {
   const client = await page.context().newCDPSession(page);
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) => client.send("Input.dispatchTouchEvent", {
-    type, touchPoints: y === undefined ? [] : [{ x: from.x, y, id: 1 }],
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", progress?: number) => client.send("Input.dispatchTouchEvent", {
+    type, touchPoints: progress === undefined ? [] : [{ x: from.x + across * progress, y: from.y + distance * progress, id: 1 }],
   });
-  await touch("touchStart", from.y);
-  for (let step = 1; step <= 12; step += 1) await touch("touchMove", from.y + (distance * step) / 12);
+  await touch("touchStart", 0);
+  for (let step = 1; step <= 12; step += 1) await touch("touchMove", step / 12);
   await touch("touchEnd");
   await client.detach();
   await page.waitForTimeout(400);
@@ -126,7 +126,7 @@ test("dragging inside the draft scrolls the page once the text has no further to
   expect((await composerMetrics(page)).pageScrollTop).toBeGreaterThan(0);
 });
 
-test("tapping an attached image opens it, before and after sending", async ({ page }) => {
+async function withConversation(page: Page, use: () => Promise<void>) {
   const runId = randomBytes(6).toString("hex");
   const planId = randomUUID();
   const times = { createdAt: new Date(), updatedAt: new Date() };
@@ -138,6 +138,21 @@ test("tapping an attached image opens it, before and after sending", async ({ pa
       id: `${runId}-worker-1`, runId, type: "claude", status: "idle", cwd: folder, outputLog: "", outputEntriesJson: "[]", currentText: "", lastText: "Ready", workerNumber: 1, ...times,
     });
     await unlockApp(page, `/session/${runId}`);
+    await use();
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.goto("about:blank");
+    for (const table of [executionEvents, recoveryIncidents, queuedConversationMessages, messages, processSessions, workerCredentialAllocations, workers, workerCounters, conversationReadMarkers] as const) {
+      await db.delete(table).where(eq(table.runId, runId));
+    }
+    await db.delete(runs).where(eq(runs.id, runId));
+    await db.delete(plans).where(eq(plans.id, planId));
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+test("tapping an attached image opens it, before and after sending", async ({ page }) => {
+  await withConversation(page, async () => {
     const opened = page.locator('[data-slot="dialog-content"] img');
     const isDrawn = () => opened.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0);
     const preview = page.getByRole("button", { name: "Preview photo.png" });
@@ -175,14 +190,83 @@ test("tapping an attached image opens it, before and after sending", async ({ pa
     await preview.tap();
     await expect.poll(isDrawn).toBe(true);
     await shot(page, "image-sent");
-  } finally {
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-    await page.goto("about:blank");
-    for (const table of [executionEvents, recoveryIncidents, queuedConversationMessages, messages, processSessions, workerCredentialAllocations, workers, workerCounters, conversationReadMarkers] as const) {
-      await db.delete(table).where(eq(table.runId, runId));
-    }
-    await db.delete(runs).where(eq(runs.id, runId));
-    await db.delete(plans).where(eq(plans.id, planId));
-    rmSync(folder, { recursive: true, force: true });
-  }
+  });
+});
+
+test("several images show as one strip and swipe full screen", async ({ page }) => {
+  await withConversation(page, async () => {
+    const sizes = [[540, 1200], [540, 1200], [1200, 700], [540, 1200]];
+    const files = await page.evaluate((list) => list.map(([width, height], index) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = ["#a33", "#383", "#33a", "#a83"][index];
+      context.fillRect(0, 0, width, height);
+      context.fillStyle = "#fff";
+      context.font = "200px sans-serif";
+      context.fillText(String(index + 1), width / 2 - 55, height / 2 + 70);
+      return canvas.toDataURL("image/png").split(",")[1];
+    }), sizes);
+    await page.locator('form input[type="file"]').setInputFiles([
+      ...files.map((data, index) => ({ name: `Screenshot_20261227-22350${index}.png`, mimeType: "image/png", buffer: Buffer.from(data, "base64") })),
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") },
+    ]);
+    const pending = page.locator("[data-composer-attachments]");
+    await expect(pending.getByRole("button", { name: /^Preview/ })).toHaveCount(4);
+    await shot(page, "strip-composer");
+    expect((await pending.boundingBox())!.height).toBeLessThan(90);
+
+    await page.locator("[data-composer-input]").fill("Compare these");
+    await page.locator("form button[type=submit]").tap();
+    await expect(page.getByText("Reply 1", { exact: true })).toBeAttached({ timeout: 25_000 });
+    const strip = page.locator("[data-image-strip]");
+    await expect.poll(() => strip.locator("img").evaluateAll((all) => all.filter((node) => (node as HTMLImageElement).naturalWidth > 0).length)).toBe(4);
+    await expect(page.getByText("notes.txt")).toBeVisible();
+    await page.waitForTimeout(300);
+    await shot(page, "strip-sent");
+    const range = await strip.evaluate((node) => node.scrollWidth - node.clientWidth);
+    expect(range).toBeGreaterThan(50);
+
+    // Swiping the strip moves it both ways, and never pulls out the conversation list.
+    const area = (await strip.boundingBox())!;
+    const y = area.y + 100;
+    await drag(page, { x: area.x + area.width - 40, y }, 0, -180);
+    expect(await strip.evaluate((node) => node.scrollLeft)).toBeGreaterThan(50);
+    await drag(page, { x: area.x + 60, y }, 0, 180);
+    await expect(page.locator('[data-slot="sheet-content"]:visible')).toHaveCount(0);
+
+    // The viewer opens on the image that was tapped, and swipes to its neighbours.
+    await strip.getByRole("button").nth(1).tap();
+    const viewer = page.locator('[data-slot="dialog-content"]');
+    await expect(viewer.getByText("Image 2 of 4")).toBeVisible();
+    await page.waitForTimeout(300);
+    await shot(page, "strip-viewer");
+    await drag(page, { x: 320, y: 420 }, 0, -240);
+    await expect(viewer.getByText("Image 3 of 4")).toBeVisible();
+    await expect(viewer.getByRole("link")).toHaveAttribute("download", "Screenshot_20261227-223502.png");
+    await drag(page, { x: 60, y: 420 }, 0, 240);
+    await expect(viewer.getByText("Image 2 of 4")).toBeVisible();
+    // Turning the phone keeps the same image in view.
+    const settledOn = async (position: string) => {
+      await page.waitForTimeout(700);
+      await expect(viewer.getByText(position)).toBeVisible();
+      expect(await page.locator("[data-image-viewer-strip]").evaluate((node) => node.scrollLeft / node.clientWidth)).toBeCloseTo(Number(position.split(" ")[1]) - 1, 1);
+    };
+    await settledOn("Image 2 of 4");
+    await page.setViewportSize({ width: SCREEN.height, height: SCREEN.width });
+    await settledOn("Image 2 of 4");
+    await page.setViewportSize(SCREEN);
+    await settledOn("Image 2 of 4");
+    await page.keyboard.press("ArrowLeft");
+    await settledOn("Image 1 of 4");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await settledOn("Image 1 of 4");
+    await viewer.getByRole("button", { name: "Next image" }).click();
+    await settledOn("Image 2 of 4");
+    await shot(page, "strip-viewer-desktop");
+    await viewer.getByRole("button", { name: "Close image preview" }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "strip-desktop");
+  });
 });
