@@ -22,7 +22,7 @@ import type { AgentPeerEvent } from "./agent-peer-events";
 import type { ClaudeSessionModelReason } from "@/lib/claude-session-model";
 import type { GoalAction, GoalMutationAction, GoalPublishedEventKind, GoalSnapshot } from "@/shared/goal-plan";
 import type { AgentCliFailure, AgentCliId, AgentSignInType } from "@/shared/agent-clis";
-import type { LiveVoiceEndReason, VoiceEngineId, VoiceFailure, VoiceModelId } from "@/shared/voice";
+import type { LiveVoiceEndReason, LiveVoiceTiming, VoiceEngineId, VoiceFailure, VoiceModelId } from "@/shared/voice";
 import type { SubscriptionSignIn } from "@/server/accounts/stray-api-keys";
 import { randomBytes } from "node:crypto";
 import {
@@ -44,6 +44,8 @@ export type SurfacedErrorCode =
   | "agent.update_failed"
   | "agent.sign_in_failed"
   | "voice.call_failed"
+  | "voice.request_failed"
+  | "voice.speech_failed"
   | "agent_peer.delivery_failed"
   | "plan.review.leftover_state"
   | "plan.review.failed"
@@ -1036,6 +1038,7 @@ export type ErrorSurfacedEvent = {
   code: SurfacedErrorCode;
   message: string;
   surface: ErrorSurface;
+  callId?: string;
   runId?: string;
   workerId?: string;
   conversationId?: string;
@@ -1216,7 +1219,11 @@ export type AgentUpdateEvent =
   | { kind: "agent.sign_in_failed"; workerType: AgentSignInType; failure: AgentCliFailure };
 
 /** Never carries what was said: these events reach every client and the event log. */
+export type VoiceTimingStage = LiveVoiceTiming["stage"] | "transcript_started" | "transcript_done"
+  | "handoff" | "relay_request" | "no_handoff_observed" | "delivered" | "agent_text" | "speech_requested" | "assistant_transcript";
+
 export type VoiceEvent =
+  | { kind: "voice.turn_timing"; callId: string; runId?: string; utterance: number; stage: VoiceTimingStage; elapsedMs: number }
   | { kind: "voice.engine_selected"; engine: VoiceEngineId }
   | { kind: "voice.model_download_started"; model: VoiceModelId; bytes: number }
   | { kind: "voice.model_download_completed"; model: VoiceModelId }
@@ -1230,6 +1237,7 @@ export type VoiceEvent =
   | { kind: "voice.call_ended"; callId: string; runId?: string; reason: LiveVoiceEndReason; detail?: string }
   | { kind: "voice.call_interrupt_failed"; callId: string; runId?: string; reason: string }
   | { kind: "voice.request_sent"; callId: string; runId?: string }
+  | { kind: "voice.attachment_ignored"; callId: string; runId?: string }
   | { kind: "voice.repeated_request_ignored"; callId: string; runId?: string }
   | { kind: "voice.request_failed"; callId: string; runId?: string; reason: string }
   | { kind: "voice.speech_failed"; callId: string; runId?: string; reason: string };
@@ -1360,10 +1368,12 @@ const DELTA_ONLY_EVENT_KINDS = new Set<string>([
   "voice.sign_in_check_failed",
   "voice.transcribed",
   "voice.transcription_failed",
+  "voice.turn_timing",
   "voice.call_started",
   "voice.call_ended",
   "voice.call_interrupt_failed",
   "voice.request_sent",
+  "voice.attachment_ignored",
   "voice.repeated_request_ignored",
   "voice.request_failed",
   "voice.speech_failed",

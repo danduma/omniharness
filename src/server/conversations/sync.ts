@@ -523,10 +523,13 @@ export async function drainQueuedWorkerMessagesWithObservation(args: {
         : "worker_not_drainable",
   });
   // Another agent's message does not have to wait out the turn: it can go into
-  // the running one. An open question is the exception, because it holds the turn.
+  // the running one (including autonomous provider turns where the runner has
+  // no ask in flight). An open question is the exception, because it holds the turn.
+  const turnRunning = hasLiveWorkerTurn(args.workerId)
+    || normalizedStatus(snapshot?.state) === "working";
   const steerPeerMessages = !hasPendingElicitation
     && pendingCount > fromUserCount
-    && hasLiveWorkerTurn(args.workerId);
+    && turnRunning;
   if (!drainable) {
     if (steerPeerMessages) {
       trackConversationBackgroundTask(

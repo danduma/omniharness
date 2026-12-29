@@ -190,6 +190,18 @@ function isDirectRunMode(mode: string | null | undefined) {
   return mode === "direct" || mode === "commit";
 }
 
+function isWorkingAgentSnapshot(snapshot: { state?: string | null } | null | undefined) {
+  return (snapshot?.state ?? "").trim().toLowerCase() === "working";
+}
+
+async function hasRunningWorkerTurn(workerId: string): Promise<boolean> {
+  if (hasLiveWorkerTurn(workerId)) {
+    return true;
+  }
+  const snapshot = await Promise.resolve(getAgent(workerId, { retryIndefinitely: false })).catch(() => null);
+  return isWorkingAgentSnapshot(snapshot);
+}
+
 async function persistOutputBeforeSteer(args: {
   workerId: string;
   boundaryEntryId: string | null;
@@ -529,7 +541,7 @@ async function deliverClaimedInterrupt(args: {
   }
 
   // Prefer delivering the steer into the running turn.
-  if (isDirectRunMode(run.mode) && hasLiveWorkerTurn(worker.id)) {
+  if (isDirectRunMode(run.mode) && await hasRunningWorkerTurn(worker.id)) {
     const injected = await tryInjectSteer({ run, worker, record, source, requestedAt, onHandedOff });
     if (injected) {
       return injected;
@@ -1182,19 +1194,29 @@ async function steerWaitingPeerMessagesUnlocked(runId: string, workerId: string)
 
   let steeredCount = 0;
   for (const record of records) {
-    // The turn may have ended while this waited for the conversation mutex or
-    // the previous steer. The turn-end drain delivers what is left.
-    if (!hasLiveWorkerTurn(workerId)) break;
-
     const snapshot = await Promise.resolve(getAgent(workerId, { retryIndefinitely: false })).catch(() => null);
-    if (!snapshot || selectPendingWorkerElicitation(snapshot)) {
+    if (!snapshot) {
       peerSteerRetryAt.set(record.id, Date.now() + PEER_STEER_RETRY_MS);
       emitNamedEvent({
         kind: "queue.peer_message_held",
         runId,
         workerId,
         queuedMessageId: record.id,
-        reason: snapshot ? "pending_elicitation" : "agent_unreachable",
+        reason: "agent_unreachable",
+      });
+      break;
+    }
+    // The turn may have ended while this waited for the conversation mutex or
+    // the previous steer. The turn-end drain delivers what is left.
+    if (!hasLiveWorkerTurn(workerId) && !isWorkingAgentSnapshot(snapshot)) break;
+    if (selectPendingWorkerElicitation(snapshot)) {
+      peerSteerRetryAt.set(record.id, Date.now() + PEER_STEER_RETRY_MS);
+      emitNamedEvent({
+        kind: "queue.peer_message_held",
+        runId,
+        workerId,
+        queuedMessageId: record.id,
+        reason: "pending_elicitation",
       });
       break;
     }

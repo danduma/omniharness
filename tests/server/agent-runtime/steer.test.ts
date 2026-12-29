@@ -234,6 +234,51 @@ describe("AgentRuntimeManager.steerAgent", () => {
     }
   });
 
+  it("steers into an unprompted Claude turn without promptRequired and treats startedNewTurn as injected", async () => {
+    const { manager, fake } = await startAgent({ unpromptedTurnAfterMs: 30, turnDurationMs: 4_000 });
+    const record = manager.agents.get("worker")!;
+    await waitUntil(() => record.state === "working" && record.currentText.includes("Autonomous work running"));
+    expect(record.promptInFlight).toBeFalsy();
+
+    const boundary = record.outputEntries.at(-1)?.id;
+    const steer = await manager.steerAgent("worker", "Check the failing test");
+    expect(steer).toEqual({ name: "worker", outcome: "injected", outputBoundaryEntryId: boundary });
+
+    const steerCall = fake.methods().find((entry) => entry.method === "_session/steering")!;
+    expect(steerCall.params?._meta).toBeUndefined();
+    expect(methodNames(fake)).not.toContain("session/cancel");
+    expect(eventsOfKind("acp.steer_injected")).toHaveLength(1);
+
+    await waitUntil(() => record.state === "idle" && record.lastText.includes("Steer received: Check the failing test"));
+    const messages = record.outputEntries.filter((entry) => entry.type === "message").map((entry) => entry.text);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain("Autonomous work running");
+    expect(messages[1]).toContain("Steer received: Check the failing test");
+  });
+
+  it("steers into an unprompted Codex-style provider turn with promptRequired", async () => {
+    const { manager, fake } = await startAgent({
+      promptQueueing: false,
+      unpromptedTurnAfterMs: 30,
+      turnDurationMs: 4_000,
+    });
+    const record = manager.agents.get("worker")!;
+    await waitUntil(() => record.state === "working" && record.currentText.includes("Autonomous goal turn running"));
+    expect(record.promptInFlight).toBeFalsy();
+    expect(record.providerTurnActive).toBe(true);
+
+    const boundary = record.outputEntries.at(-1)?.id;
+    const steer = await manager.steerAgent("worker", "Focus on tests");
+    expect(steer).toEqual({ name: "worker", outcome: "injected", outputBoundaryEntryId: boundary });
+
+    const steerCall = fake.methods().find((entry) => entry.method === "_session/steering")!;
+    expect(steerCall.params?._meta).toEqual({ steering: { idleBehavior: "promptRequired" } });
+    expect(methodNames(fake)).not.toContain("session/cancel");
+    expect(eventsOfKind("acp.steer_injected")).toHaveLength(1);
+
+    await waitUntil(() => record.state === "idle" && record.lastText.includes("Steer received: Focus on tests"));
+  });
+
   it("404s for an unknown worker", async () => {
     const { manager } = await startAgent();
     await expect(manager.steerAgent("nope", "x")).rejects.toMatchObject({ statusCode: 404 });

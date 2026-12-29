@@ -656,7 +656,8 @@ function ConversationComposerInner({
           ) : null}
 
         {attachments.length > 0 ? (
-          <div className="mt-3 flex flex-wrap gap-2">
+          // One row to swipe through: stacked chips would push the text out of view on a phone.
+          <div data-composer-attachments="true" className="-mx-1 mt-2 flex gap-2 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:thin]">
             {attachments.map((attachment) => {
               const { previewUrl } = attachment;
               const details = (
@@ -670,8 +671,10 @@ function ConversationComposerInner({
                 key={attachment.id}
                 className={cn(
                   attachment.kind === "image"
-                    ? "inline-flex max-w-full items-center gap-2 rounded-2xl px-2 py-1.5 text-xs shadow-sm"
-                    : "inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1.5 text-xs shadow-sm",
+                    ? "inline-flex items-center gap-2 rounded-2xl px-2 py-1.5 text-xs shadow-sm"
+                    : "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs shadow-sm",
+                  "shrink-0",
+                  attachments.length > 1 ? "max-w-52" : "max-w-full",
                   themeMode === "night"
                     ? "bg-background/65 text-foreground dark:bg-black/20"
                     : "border border-[#e2e2df] bg-white/95 text-[#4d4d4d] dark:border-transparent dark:bg-black/20 dark:text-foreground",
@@ -680,7 +683,12 @@ function ConversationComposerInner({
                 {attachment.kind === "image" && previewUrl ? (
                   <button
                     type="button"
-                    onClick={() => attachmentImagePreviewManager.open({ url: previewUrl, name: attachment.name, size: attachment.size })}
+                    onClick={() => attachmentImagePreviewManager.open(
+                      { url: previewUrl, name: attachment.name, size: attachment.size },
+                      attachments.flatMap((other) => other.kind === "image" && other.previewUrl
+                        ? [{ url: other.previewUrl, name: other.name, size: other.size }]
+                        : []),
+                    )}
                     aria-label={t("attachment.preview.openAria", { attachment: attachment.name })}
                     title={t("attachment.preview.openAria", { attachment: attachment.name })}
                     className="flex min-w-0 items-center gap-2 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"

@@ -56,7 +56,10 @@ export function ComposerVoiceButtons({ commandInputRef, runId, busyAction, hasDr
         aria-pressed={recording}
         title={label}
         className={cn(roundButton, recording && "bg-destructive/15 text-destructive hover:bg-destructive/25 hover:text-destructive")}
-        onClick={() => void (recording ? voiceManager.finish() : voiceManager.start(insert))}
+        onClick={() => {
+          liveVoiceManager.dismissProblem();
+          void (recording ? voiceManager.finish() : voiceManager.start(insert));
+        }}
       >
         {busy ? <LoaderCircle className="size-[18px] animate-spin motion-reduce:animate-none" /> : recording ? <Square className="size-[13px] fill-current" /> : <Mic className="size-[18px]" />}
       </Button>
@@ -154,9 +157,10 @@ function CallStatus({ runId }: { runId: string | null }) {
 /** What the microphone or a call is doing, above the composer's buttons. */
 export function ComposerVoiceStatus({ runId }: { runId: string | null }) {
   useI18nSnapshot();
+  const idle = useManagerSelector(liveVoiceManager, state => state.phase === "idle");
   return (
     <>
-      <DictationStatus />
+      {idle && <DictationStatus />}
       <CallStatus runId={runId} />
     </>
   );

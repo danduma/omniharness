@@ -974,6 +974,32 @@ describe("queued conversation message interrupt", () => {
         await finish();
       });
 
+      it("joins an autonomous turn when the runtime is working without a live runner turn", async () => {
+        const runId = await createRun("direct");
+        const workerId = await createBusyWorker(runId);
+        const queued = await createQueuedConversationMessage({
+          runId, targetWorkerId: workerId, action: "queue", content: "From a peer", peerSender: sender,
+        });
+        const working = agentSnapshot({ name: workerId, state: "working" });
+        mockGetAgent.mockResolvedValue(working);
+        mockSteerAgentTurn.mockResolvedValue({ name: workerId, outcome: "injected" });
+
+        type Snapshot = Parameters<typeof drainQueuedWorkerMessagesWithObservation>[0]["snapshot"];
+        await drainQueuedWorkerMessagesWithObservation({
+          runId, workerId, workerStatus: "working", source: "test", snapshot: working as Snapshot,
+        });
+        await vi.waitFor(async () => {
+          const row = await db.select().from(queuedConversationMessages)
+            .where(eq(queuedConversationMessages.id, queued.id)).get();
+          expect(row?.status).toBe("delivered");
+        });
+
+        expect(mockSteerAgentTurn).toHaveBeenCalledTimes(1);
+        expect(mockSteerAgentTurn.mock.calls[0]?.[1]).toBe("From a peer");
+        expect(mockCancelAgentTurn).not.toHaveBeenCalled();
+        expect(mockAskAgent).not.toHaveBeenCalled();
+      });
+
       it("stops the turn when the user forces it and the agent cannot be steered", async () => {
         const { runId, live, queued, row } = await setup();
 
@@ -1057,6 +1083,32 @@ describe("queued conversation message interrupt", () => {
 
       expect(mockSteerAgentTurn).not.toHaveBeenCalled();
       expect(mockCancelAgentTurn).toHaveBeenCalledWith(workerId);
+    });
+
+    it("steers a user interrupt into a running autonomous turn without cancelling it", async () => {
+      const runId = await createRun("direct");
+      const workerId = await createBusyWorker(runId);
+      mockGetAgent.mockResolvedValue({
+        name: workerId,
+        type: "claude",
+        cwd: "/workspace/app",
+        state: "working",
+        outputEntries: [],
+        renderedOutput: null,
+        lastText: "",
+        currentText: "Running autonomous turn...",
+        stderrBuffer: [],
+        stopReason: null,
+      });
+      mockSteerAgentTurn.mockResolvedValue({ name: workerId, outcome: "injected" });
+
+      const result = await interruptWithDraftMessage({ runId, content: "Change course.", targetWorkerId: workerId, source: "api" });
+      await waitForConversationBackgroundTasksForTests();
+
+      expect(result.interruption.status).toBe("injected");
+      expect(mockSteerAgentTurn).toHaveBeenCalledTimes(1);
+      expect(mockCancelAgentTurn).not.toHaveBeenCalled();
+      expect(mockAskAgent).not.toHaveBeenCalled();
     });
 
     it("does not try an in-turn steer when no worker turn is live", async () => {

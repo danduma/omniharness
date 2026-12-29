@@ -1139,6 +1139,7 @@
   "voice.live.connecting": "Conectando…",
   "voice.live.listening": "Escuchando. Pide lo que necesites.",
   "voice.live.muted": "Tu micrófono está silenciado.",
+  "voice.live.delegating": "Enviando tu solicitud al agente…",
   "voice.live.working": "Enviado. El agente está trabajando en ello…",
   "voice.live.undelivered": "Tu petición no llegó al agente. Repítela o escríbela.",
   "voice.live.partial_answer": "La respuesta completa está en la conversación.",

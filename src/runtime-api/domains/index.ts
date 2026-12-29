@@ -371,6 +371,9 @@ export function createRuntimeDomains({
       callEvents(input, options) {
         return get(`/api/voice/calls/${encodeURIComponent(input.callId)}?after=${input.after}`, options) as Promise<{ events: LiveVoiceEvent[] }>;
       },
+      reportCallTiming(input, options) {
+        return post(`/api/voice/calls/${encodeURIComponent(input.callId)}`, { timing: input.timing }, options);
+      },
       attachCall(input, options) {
         return post(`/api/voice/calls/${encodeURIComponent(input.callId)}`, { conversationId: input.conversationId }, options);
       },

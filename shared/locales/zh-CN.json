@@ -1139,6 +1139,7 @@
   "voice.live.connecting": "正在连接…",
   "voice.live.listening": "正在聆听，请说出你的需求。",
   "voice.live.muted": "你的麦克风已静音。",
+  "voice.live.delegating": "正在向代理发送请求…",
   "voice.live.working": "已发送，代理正在处理…",
   "voice.live.undelivered": "你的请求没有送达代理。请再说一遍或输入文字。",
   "voice.live.partial_answer": "完整回答在对话中。",

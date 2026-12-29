@@ -62,9 +62,14 @@ export const VOICE_MAX_RECORDING_SECONDS = 10 * 60;
 
 export type LiveVoiceEndReason = "stopped" | "replaced" | "abandoned" | "closed" | "failed";
 
+/** Browser estimates relative to the report time, without client/server clock synchronization. */
+export const LIVE_AUDIO_STAGES = ["input_quiet", "local_cue", "playback_started"] as const;
+export type LiveVoiceTiming = { stage: typeof LIVE_AUDIO_STAGES[number]; agoMs: number };
+
 export type LiveVoiceEvent = { seq: number } & (
   | { type: "caption"; role: "user" | "assistant"; delta: string }
   | { type: "caption_done"; role: "user" | "assistant"; text: string }
+  | { type: "delegating" }
   /** The first request of a call without a conversation: the client creates one for it and reports back. */
   | { type: "start_conversation"; text: string }
   /** A spoken request reached the conversation, or couldn't. */

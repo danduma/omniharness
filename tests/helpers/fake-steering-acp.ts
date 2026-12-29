@@ -24,6 +24,8 @@ export type FakeSteeringAcpOptions = {
   antigravity?: boolean;
   /** Advertise `_meta.steering.supported`. Default true. */
   steeringSupported?: boolean;
+  /** Advertise `_meta.claudeCode.promptQueueing`. Default `!antigravity`. */
+  promptQueueing?: boolean;
   /** How `_session/steering` behaves during a turn. Default "inject". */
   steerBehavior?: "inject" | "error" | "hang";
   /** How long a prompted turn runs before finishing on its own. */
@@ -36,6 +38,12 @@ export type FakeSteeringAcpOptions = {
    * unprompted turn starts.
    */
   backgroundContinuationMs?: number;
+  /**
+   * Model a turn the provider starts on its own (no `session/prompt` from us),
+   * such as Claude resuming after a background-task notification or a Codex
+   * `/goal` turn. Value: ms after `session/new` until that turn starts.
+   */
+  unpromptedTurnAfterMs?: number;
 };
 
 export type FakeSteeringAcp = {
@@ -52,9 +60,11 @@ export function createFakeSteeringAcp(options: FakeSteeringAcpOptions = {}): Fak
   const config = {
     antigravity: options.antigravity ?? false,
     steeringSupported: options.steeringSupported ?? !options.antigravity,
+    promptQueueing: options.promptQueueing ?? !options.antigravity,
     steerBehavior: options.steerBehavior ?? "inject",
     turnDurationMs: options.turnDurationMs ?? 4_000,
     backgroundContinuationMs: options.backgroundContinuationMs ?? 0,
+    unpromptedTurnAfterMs: options.unpromptedTurnAfterMs ?? 0,
     logPath,
   };
   writeFileSync(command, script(config), { mode: 0o755 });
@@ -83,6 +93,9 @@ let sessionCounter = 0;
 let toolCalls = 0;
 // The running turn: { message, timer, steered }.
 let turn = null;
+// An unprompted turn started by the provider without a session/prompt.
+let unpromptedTurn = null;
+let providerTurn = null;
 
 function log(message) {
   fs.appendFileSync(CONFIG.logPath, JSON.stringify({ method: message.method, params: message.params }) + '\\n');
@@ -105,6 +118,33 @@ function say(text) {
 // The usage update claude-agent-acp sends when the SDK reports a cycle result.
 function cycleResult() {
   update({ sessionUpdate: 'usage_update', used: 100, size: 1000, cost: { amount: 0.01, currency: 'USD' } });
+}
+function codexThreadStatus(type) {
+  update({ sessionUpdate: 'session_info_update', _meta: { codex: { threadStatus: { type } } } });
+}
+function startUnpromptedTurn() {
+  if (CONFIG.promptQueueing) {
+    toolCalls += 1;
+    update({ sessionUpdate: 'tool_call', toolCallId: 'tool-' + toolCalls, title: 'Background task', kind: 'execute', status: 'in_progress' });
+    say('Autonomous work running');
+    unpromptedTurn = {
+      timer: setTimeout(() => {
+        say(' Autonomous work finished.');
+        cycleResult();
+        unpromptedTurn = null;
+      }, CONFIG.turnDurationMs),
+    };
+  } else {
+    codexThreadStatus('active');
+    say('Autonomous goal turn running');
+    providerTurn = {
+      timer: setTimeout(() => {
+        say(' Autonomous goal finished.');
+        codexThreadStatus('idle');
+        providerTurn = null;
+      }, CONFIG.turnDurationMs),
+    };
+  }
 }
 function promptText(prompt) {
   return (prompt || []).filter((block) => block && block.type === 'text').map((block) => block.text).join('\\n');
@@ -154,10 +194,47 @@ function handle(message) {
       ? message.params._meta.steering.idleBehavior
       : undefined;
     if (!turn) {
+      if (providerTurn) {
+        if (CONFIG.steerBehavior === 'error') {
+          fail(message, -32603, 'steering exploded');
+          return;
+        }
+        if (CONFIG.steerBehavior === 'hang') {
+          return;
+        }
+        const steerText = promptText(message.params.prompt);
+        clearTimeout(providerTurn.timer);
+        providerTurn = null;
+        respond(message, { outcome: 'injected' });
+        setTimeout(() => {
+          say('Steer received: ' + steerText);
+          codexThreadStatus('idle');
+        }, 60);
+        return;
+      }
       if (idleBehavior === 'promptRequired') {
         respond(message, { outcome: 'promptRequired', reason: 'noRunningTurn' });
       } else {
-        respond(message, { outcome: 'startedNewTurn' });
+        if (CONFIG.steerBehavior === 'error') {
+          fail(message, -32603, 'steering exploded');
+          return;
+        }
+        if (CONFIG.steerBehavior === 'hang') {
+          return;
+        }
+        const steerText = promptText(message.params.prompt);
+        if (unpromptedTurn) {
+          clearTimeout(unpromptedTurn.timer);
+          unpromptedTurn = null;
+          respond(message, { outcome: 'startedNewTurn' });
+          cycleResult();
+        } else {
+          respond(message, { outcome: 'startedNewTurn' });
+        }
+        setTimeout(() => {
+          say('Steer received: ' + steerText);
+          cycleResult();
+        }, 60);
       }
       return;
     }
@@ -203,6 +280,16 @@ function handle(message) {
     return;
   }
   if (message.method === 'session/cancel') {
+    if (unpromptedTurn) {
+      clearTimeout(unpromptedTurn.timer);
+      unpromptedTurn = null;
+      cycleResult();
+    }
+    if (providerTurn) {
+      clearTimeout(providerTurn.timer);
+      providerTurn = null;
+      codexThreadStatus('idle');
+    }
     finishTurn('cancelled');
     return;
   }
@@ -225,7 +312,9 @@ process.stdin.on('data', (chunk) => {
         protocolVersion: 1,
         agentCapabilities: { loadSession: true, _meta: CONFIG.antigravity
           ? { antigravity: { autoReview: true } }
-          : { claudeCode: { promptQueueing: true } } },
+          : CONFIG.promptQueueing
+            ? { claudeCode: { promptQueueing: true } }
+            : {} },
         authMethods: [],
         _meta: CONFIG.steeringSupported ? { steering: { supported: true } } : {},
       });
@@ -233,6 +322,9 @@ process.stdin.on('data', (chunk) => {
       sessionCounter += 1;
       sessionId = 'fake-steer-session-' + sessionCounter;
       respond(message, { sessionId });
+      if (CONFIG.unpromptedTurnAfterMs > 0) {
+        setTimeout(startUnpromptedTurn, CONFIG.unpromptedTurnAfterMs);
+      }
     } else if (message.method === 'session/load' || message.method === 'session/resume') {
       sessionId = message.params.sessionId;
       respond(message, {});

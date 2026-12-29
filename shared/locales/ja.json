@@ -1139,6 +1139,7 @@
   "voice.live.connecting": "接続中…",
   "voice.live.listening": "聞いています。何でも頼んでください。",
   "voice.live.muted": "マイクはミュートされています。",
+  "voice.live.delegating": "エージェントにリクエストを送信中…",
   "voice.live.working": "送信しました。エージェントが作業中です…",
   "voice.live.undelivered": "依頼がエージェントに届きませんでした。もう一度話すか、入力してください。",
   "voice.live.partial_answer": "回答の全文は会話にあります。",

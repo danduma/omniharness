@@ -109,7 +109,7 @@ describe("dictation", () => {
   });
 });
 
-function liveCall(batches: LiveVoiceEvent[][]) {
+function liveCall(batches: LiveVoiceEvent[][], recording?: VoiceManager) {
   const peer = { offer: "v=0", accept: vi.fn(async () => {}), setMuted: vi.fn(), close: vi.fn() };
   let resume: () => void = () => {};
   const api = {
@@ -122,13 +122,54 @@ function liveCall(batches: LiveVoiceEvent[][]) {
     endCall: vi.fn(async () => ({})),
   };
   let lost: () => void = () => {};
-  const manager = new LiveVoiceManager(async (onLost) => { lost = onLost; return peer; }, 1);
+  const manager = new LiveVoiceManager(async (onLost) => { lost = onLost; return peer; }, 1, recording);
   const connection = { scope: "a", api: api as unknown as Api, startsConversations: true };
   manager.configure({ ...connection, startConversation: null });
   return { manager, connection, api, peer, lose: () => lost(), more: (events: LiveVoiceEvent[]) => { batches.push(events); resume(); } };
 }
 
 describe("live voice", () => {
+  it("clears stale silence on connecting, without discarding retryable dictation", async () => {
+    const { manager, api, onText } = dictation();
+    const call = liveCall([], manager);
+    await manager.start(onText);
+    api.transcribe.mockResolvedValueOnce({ text: "" });
+    await manager.finish();
+    expect(manager.getSnapshot().problem).toBe("nothing_heard");
+    const start = call.manager.start("run", "queue");
+    expect(call.manager.getSnapshot().phase).toBe("connecting");
+    expect(manager.getSnapshot().problem).toBeNull();
+    await start;
+    call.manager.hangUp();
+    expect(manager.getSnapshot().problem).toBeNull();
+
+    await manager.start(onText);
+    api.transcribe.mockRejectedValueOnce(new Error("network"));
+    await manager.finish();
+    await call.manager.start("run", "queue");
+    call.manager.hangUp();
+    await manager.retry();
+    expect(onText).toHaveBeenCalledWith("Hello");
+  });
+
+  it("preserves overlapping captions and starts fresh on the next turn", async () => {
+    const call = liveCall([[
+      { seq: 1, type: "caption", role: "user", delta: "Hello" },
+      { seq: 2, type: "delegating" },
+      { seq: 3, type: "caption", role: "assistant", delta: "Got" },
+      { seq: 4, type: "caption_done", role: "user", text: "Hello." },
+      { seq: 5, type: "caption", role: "assistant", delta: " it." },
+    ]]);
+    await call.manager.start("run", "queue");
+    await vi.waitFor(() => expect(call.manager.getSnapshot()).toMatchObject({ progress: "delegating", caption: { text: "Got it." } }));
+    call.more([
+      { seq: 6, type: "caption_done", role: "assistant", text: "Got it." },
+      { seq: 7, type: "caption", role: "assistant", delta: "The answer" },
+    ]);
+    await vi.waitFor(() => expect(call.manager.getSnapshot().caption?.text).toBe("The answer"));
+    call.manager.hangUp();
+  });
+
   it("follows a call from request to answer to the end", async () => {
     const call = liveCall([[{ seq: 1, type: "caption", role: "user", delta: "Fix" }, { seq: 2, type: "caption", role: "user", delta: " it" }, { seq: 3, type: "request", text: "Fix it", delivered: true }]]);
     await call.manager.start("run", "steer");
@@ -154,6 +195,24 @@ describe("live voice", () => {
     await vi.waitFor(() => expect(call.api.attachCall).toHaveBeenCalledWith({ callId: "c", conversationId }));
     expect(startConversation).toHaveBeenCalledWith("Build it");
     expect(call.manager.getSnapshot().runId).toBe(conversationId);
+  });
+
+  it("reports rejected creation immediately and ignores a late creation after hangup", async () => {
+    const call = liveCall([]);
+    const late = Promise.withResolvers<boolean>();
+    const startConversation = vi.fn()
+      .mockImplementationOnce(() => ({ runId: "failed", started: Promise.reject(new Error("rejected")) }))
+      .mockImplementationOnce(() => ({ runId: "late", started: late.promise }));
+    call.manager.configure({ ...call.connection, startConversation });
+    await call.manager.start(null, "steer");
+    call.more([{ seq: 1, type: "start_conversation", text: "Build it" }]);
+    await vi.waitFor(() => expect(call.api.attachCall).toHaveBeenCalledWith({ callId: "c", conversationId: null }));
+    call.more([{ seq: 2, type: "start_conversation", text: "Try again" }]);
+    await vi.waitFor(() => expect(call.manager.getSnapshot().runId).toBe("late"));
+    call.manager.hangUp();
+    late.resolve(true);
+    await Promise.resolve();
+    expect(call.api.attachCall).toHaveBeenCalledTimes(1);
   });
 
   it("mutes, hangs up and ignores the call from then on", async () => {

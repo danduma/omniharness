@@ -68,19 +68,20 @@ export function antigravityWindows(report: unknown) {
   return windows;
 }
 
-// The probe runs in UTC. Claude omits the date for short windows.
+// The probe runs in UTC. Claude can omit the date for short windows, and adds
+// the year only when the reset falls in a different one.
 function claudeReset(text: string, now: number) {
-  const match = /resets\s*(?:([a-z]{3})\s*(\d{1,2})\s*(?:at|,)?\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(text);
+  const match = /resets\s*(?:([a-z]{3})\s*(\d{1,2})(?:,\s*(\d{4}))?\s*(?:at|,)?\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(text);
   if (!match) return null;
-  const [, month, day, hour, minute, suffix] = match;
+  const [, month, day, year, hour, minute, suffix] = match;
   const date = new Date(now);
   if (month) {
     const index = "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(month.toLowerCase());
     if (index < 0 || index % 3) return null;
-    date.setUTCMonth(index / 3, Number(day));
+    date.setUTCFullYear(year ? Number(year) : date.getUTCFullYear(), index / 3, Number(day));
   }
   date.setUTCHours(Number(hour) % 12 + (suffix.toLowerCase() === "pm" ? 12 : 0), Number(minute ?? 0), 0, 0);
-  if (date.getTime() < now - 60_000) {
+  if (!year && date.getTime() < now - 60_000) {
     if (month) date.setUTCFullYear(date.getUTCFullYear() + 1);
     else date.setUTCDate(date.getUTCDate() + 1);
   }
