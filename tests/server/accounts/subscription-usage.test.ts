@@ -39,6 +39,17 @@ describe("provider quota windows", () => {
     expect(claudeWindows("Usage credits 15% used")).toEqual([]);
   });
 
+  it("reads Claude weekly resets that name the next year", () => {
+    const windows = claudeWindows([
+      "Current session: 15% used · 50m of 5h · resets Dec 29 at 2:30pm (UTC)",
+      "Current week (all models): 14% used · day 1 of 7 · resets Jan 4, 2027 at 6pm (UTC)",
+      "Current week (Fable): 0% used · resets Jan 4, 2027 at 6pm (UTC)",
+    ].join("\n"), Date.parse("2026-12-29T10:20:00Z"));
+    expect(windows.map((window) => window.resetsAt)).toEqual([
+      Date.parse("2026-12-29T14:30Z"), Date.parse("2027-01-04T18:00Z"), Date.parse("2027-01-04T18:00Z"),
+    ]);
+  });
+
   it("preserves Antigravity groups, fractions, zero quotas and count-only buckets", () => {
     expect(antigravityWindows({ command: { data: { groups: [
       { name: "Gemini", buckets: [
