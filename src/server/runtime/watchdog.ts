@@ -3,6 +3,7 @@ import { compactStaleArtifactStreams } from "@/server/artifacts/compaction";
 import { reapStuckDirectWorkers } from "@/server/workers/stuck-worker-reaper";
 import { syncConversationSessionsFromBridge } from "@/server/conversations/sync";
 import { resumeElapsedQuotaWaits } from "@/server/quota/worker-resume";
+import { deliverPendingGoalControls } from "@/server/runs/goal-control-delivery";
 import { continueStalledGoals } from "@/server/runs/goal-worker-continuation";
 import { continueArmedWakeWorkers } from "@/server/runs/armed-wake-continuation";
 import { emitNamedEvent } from "@/server/events/named-events";
@@ -17,7 +18,8 @@ let watchdogInterval: ReturnType<typeof setInterval> | null = null;
 /**
  * One pass of the background sweeps that keep conversations moving when no
  * request is in flight: bridge reconciliation, stuck-worker recovery, quota
- * resumes, goal and armed-wake continuation, and output compaction.
+ * resumes, goal delivery, goal and armed-wake continuation, and output
+ * compaction.
  */
 export async function runRuntimeSweeps() {
   await reconcileExpiredHandoffs();
@@ -50,6 +52,11 @@ export async function runRuntimeSweeps() {
   // recover it.
   await resumeElapsedQuotaWaits().catch((error) => {
     process.stderr.write(`[quota-sweep] sweep failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  });
+  // A goal set mid-turn is refused by the busy agent and has to be sent again
+  // once the turn ends.
+  await deliverPendingGoalControls().catch((error) => {
+    process.stderr.write(`[goal-delivery] sweep failed: ${error instanceof Error ? error.message : String(error)}\n`);
   });
   // A goal outlives the agent process pursuing it. After a restart or crash
   // nothing else starts that agent's next turn, so the goal would sit stalled

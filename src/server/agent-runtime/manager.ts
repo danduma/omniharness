@@ -2568,7 +2568,14 @@ export class AgentRuntimeManager {
     return { name, outcome: "failed", reason };
   }
 
-  async askAgent(name: string, prompt: string, imageAttachments?: Array<{ path: string; mimeType: string }>, onChunk?: (chunk: string) => void): Promise<AskResult> {
+  async askAgent(
+    name: string,
+    prompt: string,
+    imageAttachments?: Array<{ path: string; mimeType: string }>,
+    onChunk?: (chunk: string) => void,
+    /** Called once the agent is claimed for this prompt, so it can no longer be refused as busy. */
+    onAccepted?: () => void,
+  ): Promise<AskResult> {
     const record = this.agents.get(name);
     if (!record) {
       throw new RuntimeHttpError(404, `Agent not found: ${name}`);
@@ -2590,6 +2597,7 @@ export class AgentRuntimeManager {
     const unsubscribe = onChunk ? this.subscribeChunks(name, onChunk) : null;
 
     try {
+      onAccepted?.();
       const contentBlocks = await this.buildPromptContentBlocks(name, prompt, imageAttachments);
       const promptParams = {
         sessionId: record.sessionId,

@@ -12,6 +12,7 @@ type WorkerRecord = typeof workers.$inferSelect;
 type ActiveGoalLease = { runId: string; goalId: string; workerId: string };
 
 export type GoalContinuationDependencies = {
+  /** Goals the agent has been given and is still working on. */
   listPursuedGoals(): Promise<ActiveGoalLease[]>;
   loadRun(runId: string): Promise<RunRecord | undefined>;
   loadWorker(workerId: string): Promise<WorkerRecord | undefined>;
@@ -60,9 +61,13 @@ function lastActivityMs(run: RunRecord, worker: WorkerRecord) {
 
 const defaultDependencies: GoalContinuationDependencies = {
   async listPursuedGoals() {
+    // Claude never reports goal status, so a goal it took through `/goal` stays
+    // `pending` for its whole life. One the agent has not been given yet (no
+    // `control_method`) belongs to `deliverPendingGoalControls`.
     const result = await dbClient.execute(
       `SELECT run_id, goal_id, worker_id FROM run_goals
-       WHERE status = 'pursuing' AND visible = 1 AND worker_id IS NOT NULL`,
+       WHERE status IN ('pending', 'pursuing') AND visible = 1
+         AND worker_id IS NOT NULL AND control_method IS NOT NULL`,
     );
     return result.rows.map((row) => ({
       runId: String(row.run_id),
@@ -143,6 +148,24 @@ export async function continueStalledGoals(
 export type StoppedWorkerDependencies = Omit<GoalContinuationDependencies, "listPursuedGoals" | "sendContinuation">;
 
 /**
+ * Continue the goal of an agent the stuck-worker reaper just replaced.
+ *
+ * The replacement is alive and idle, which the sweep above reads as "waiting
+ * for its own background work". It is not: the hung turn and everything it was
+ * waiting on were torn down, so without this the goal stops there for good.
+ */
+export async function continueReapedGoal(
+  workerId: string,
+  dependencies: GoalContinuationDependencies = defaultDependencies,
+) {
+  const goal = (await dependencies.listPursuedGoals()).find((candidate) => candidate.workerId === workerId);
+  if (!goal || isContinuationCoolingDown(goal.runId, dependencies.now())) return false;
+  const found = await findReachableWorker(goal, dependencies);
+  if (!found || found.agentState === "active") return false;
+  return sendGoalContinuation(goal, found.worker, dependencies);
+}
+
+/**
  * The worker, when its agent process is gone and a continuation may be sent to
  * it now; null otherwise. Shared by every sweep that resumes a stopped agent,
  * so they agree on what counts as stopped and share one cooldown per run.
@@ -151,26 +174,49 @@ export async function findContinuableStoppedWorker(
   lease: { runId: string; workerId: string },
   dependencies: StoppedWorkerDependencies,
 ) {
-  const now = dependencies.now();
-  const lastAttempt = lastContinuationAt.get(lease.runId);
-  if (lastAttempt !== undefined && now - lastAttempt < CONTINUATION_COOLDOWN_MS) return null;
+  if (isContinuationCoolingDown(lease.runId, dependencies.now())) return null;
+  const found = await findReachableWorker(lease, dependencies);
+  return found?.agentState === "stopped" ? found.worker : null;
+}
 
+export function isContinuationCoolingDown(runId: string, now: number) {
+  const lastAttempt = lastContinuationAt.get(runId);
+  return lastAttempt !== undefined && now - lastAttempt < CONTINUATION_COOLDOWN_MS;
+}
+
+/**
+ * The worker and what its agent is doing, when nothing else owns the
+ * conversation's next turn; null when something does, or when the runtime
+ * cannot say yet.
+ */
+export async function findReachableWorker(
+  lease: { runId: string; workerId: string },
+  dependencies: StoppedWorkerDependencies,
+): Promise<{ run: RunRecord; worker: WorkerRecord; agentState: "stopped" | "idle" | "active" } | null> {
   const [run, worker] = await Promise.all([
     dependencies.loadRun(lease.runId),
     dependencies.loadWorker(lease.workerId),
   ]);
   if (!run || !worker || worker.runId !== run.id) return null;
-  return await isStoppedAndContinuable(run, worker, now, dependencies) ? worker : null;
+  if (!await isContinuable(run, worker, dependencies)) return null;
+  try {
+    const state = normalizedStatus((await dependencies.getAgent(worker.id)).state);
+    const agentState = state === "stopped" || state === "error" ? "stopped" : state === "idle" ? "idle" : "active";
+    return { run, worker, agentState };
+  } catch (error) {
+    // Anything but a definite "no such agent" (the runtime still starting, a
+    // dropped connection) is retried on the next sweep.
+    return isRuntimeAgentMissingError(error) ? { run, worker, agentState: "stopped" } : null;
+  }
 }
 
 export function markWorkerContinued(runId: string, now: number) {
   lastContinuationAt.set(runId, now);
 }
 
-async function isStoppedAndContinuable(
+async function isContinuable(
   run: RunRecord,
   worker: WorkerRecord,
-  now: number,
   dependencies: StoppedWorkerDependencies,
 ) {
   if (run.archivedAt) return false;
@@ -184,31 +230,26 @@ async function isStoppedAndContinuable(
   // recovery resumes it at the reset. The sweep can run before that incident
   // is recorded, and a continuation sent then can only hit the same limit.
   if (providerQuotaNoticeText(worker.lastText)) return false;
-  if (now - lastActivityMs(run, worker) > MAX_IDLE_MS) return false;
+  if (dependencies.now() - lastActivityMs(run, worker) > MAX_IDLE_MS) return false;
   if (await dependencies.hasUndeliveredMessages(run.id)) return false;
   if (await dependencies.hasResumableQuotaIncident(run.id)) return false;
   // Recovery owns a run with an open incident. Sending past it queued a
   // continuation that could only fail against the missing agent, and each
   // failure refreshed the worker's activity stamp, so the sweep re-sent one
   // every cooldown for as long as the incident stayed open.
-  if (await dependencies.hasOpenRecoveryIncident(run.id)) return false;
-
-  try {
-    const agent = await dependencies.getAgent(worker.id);
-    const agentState = normalizedStatus(agent.state);
-    if (agentState !== "stopped" && agentState !== "error") return false;
-  } catch (error) {
-    // Anything but a definite "no such agent" (the runtime still starting, a
-    // dropped connection) is retried on the next sweep.
-    if (!isRuntimeAgentMissingError(error)) return false;
-  }
-  return true;
+  return !await dependencies.hasOpenRecoveryIncident(run.id);
 }
 
 async function continueStalledGoal(goal: ActiveGoalLease, dependencies: GoalContinuationDependencies) {
   const worker = await findContinuableStoppedWorker(goal, dependencies);
-  if (!worker) return false;
+  return worker ? sendGoalContinuation(goal, worker, dependencies) : false;
+}
 
+async function sendGoalContinuation(
+  goal: ActiveGoalLease,
+  worker: WorkerRecord,
+  dependencies: GoalContinuationDependencies,
+) {
   markWorkerContinued(goal.runId, dependencies.now());
   emitNamedEvent({
     kind: "goal.worker_continuation.started",

@@ -365,6 +365,8 @@ export function createAgentRuntimeServer(options: CreateAgentRuntimeServerOption
         try {
           const result = await manager.askAgent(parts[1], body.prompt, imageAttachments, (chunk) => {
             writeSse(res, "chunk", { chunk });
+          }, () => {
+            writeSse(res, "accepted", {});
           });
           writeSse(res, "done", result);
         } catch (error) {

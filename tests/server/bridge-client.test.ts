@@ -295,6 +295,40 @@ describe("bridge client", () => {
     expect(isPromptNotAcceptedError(error)).toBe(false);
   });
 
+  // 9c64c414ea49: a goal was recorded as delivered on the 200 the runtime sends
+  // before it refuses a busy agent, so nothing ever sent it again.
+  it("does not report a prompt as accepted when the refusal arrives inside the stream", async () => {
+    vi.useFakeTimers();
+    global.fetch = vi.fn().mockImplementation(async () => new Response(
+      'event: progress\ndata: {}\n\nevent: error\ndata: {"error":"Agent is busy: worker-1","statusCode":409}\n\n',
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    )) as typeof fetch;
+    const onAccepted = vi.fn();
+
+    const { askAgent } = await import("@/server/bridge-client");
+    const failure = askAgent("worker-1", "/goal ship it", undefined, { onAccepted }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(String(await failure)).toMatch(/agent is busy/i);
+    expect(onAccepted).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the runtime says so", "accepted"],
+    ["output arrives from a runtime that does not say so", "chunk"],
+  ])("reports a prompt as accepted once, when %s", async (_label, event) => {
+    global.fetch = vi.fn().mockResolvedValue(new Response(
+      `event: progress\ndata: {}\n\nevent: ${event}\ndata: {"chunk":"Hi"}\n\nevent: done\ndata: {"response":"Hi","state":"idle"}\n\n`,
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    )) as typeof fetch;
+    const onAccepted = vi.fn();
+
+    const { askAgent } = await import("@/server/bridge-client");
+    await askAgent("worker-1", "hello", undefined, { onAccepted });
+
+    expect(onAccepted).toHaveBeenCalledTimes(1);
+  });
+
   it("does not retry an incomplete ACP diagnostic ask", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({

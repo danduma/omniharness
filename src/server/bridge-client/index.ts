@@ -446,9 +446,13 @@ function parseServerSentEventBlock(block: string): AskStreamEvent | null {
   };
 }
 
+/** `accepted` is explicit; the others only follow it, and cover a runtime that predates it. */
+const ACCEPTED_ASK_STREAM_EVENTS = new Set(["accepted", "chunk", "done"]);
+
 async function readAskStream(
   response: Response,
   signal?: AbortSignal,
+  onAccepted?: () => void | Promise<void>,
 ): Promise<{ response: string; state: string; stopReason?: string | null }> {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -471,8 +475,14 @@ async function readAskStream(
   let buffer = "";
   let completed: { response: string; state: string; stopReason?: string | null } | null = null;
   let streamedResponse = "";
+  let accepted = false;
 
-  const handleEvent = (streamEvent: AskStreamEvent) => {
+  const handleEvent = async (streamEvent: AskStreamEvent) => {
+    if (!accepted && ACCEPTED_ASK_STREAM_EVENTS.has(streamEvent.event)) {
+      accepted = true;
+      await onAccepted?.();
+    }
+
     if (streamEvent.event === "chunk") {
       try {
         const payload = JSON.parse(streamEvent.data) as { chunk?: unknown };
@@ -539,7 +549,7 @@ async function readAskStream(
       buffer = buffer.slice(buffer[separatorIndex] === "\r" ? separatorIndex + 4 : separatorIndex + 2);
       const streamEvent = parseServerSentEventBlock(block);
       if (streamEvent) {
-        handleEvent(streamEvent);
+        await handleEvent(streamEvent);
       }
       separatorIndex = buffer.search(/\r?\n\r?\n/);
     }
@@ -551,7 +561,7 @@ async function readAskStream(
 
   const trailingEvent = parseServerSentEventBlock(buffer.trim());
   if (trailingEvent) {
-    handleEvent(trailingEvent);
+    await handleEvent(trailingEvent);
   }
 
   if (signal?.aborted) {
@@ -695,7 +705,10 @@ export async function askAgent(
   options: {
     signal?: AbortSignal;
     expectedTurnGeneration?: number;
-    /** Called after the runtime has accepted the prompt with a successful HTTP response. */
+    /**
+     * Called once the agent has taken the prompt. The HTTP response alone does
+     * not show that: the runtime opens the stream before it refuses a busy agent.
+     */
     onAccepted?: () => void | Promise<void>;
   } = {},
 ) {
@@ -747,8 +760,7 @@ export async function askAgent(
         });
       }
       promptAccepted = true;
-      await options.onAccepted?.();
-      const result = await readAskStream(res, signal).catch((error: unknown) => {
+      const result = await readAskStream(res, signal, options.onAccepted).catch((error: unknown) => {
         // The stream opens before the runtime checks for a running turn, so a
         // refusal arrives inside it.
         if (isAgentBusyError(error)) promptAccepted = false;

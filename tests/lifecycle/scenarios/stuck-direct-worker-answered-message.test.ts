@@ -13,7 +13,7 @@ import { randomUUID } from "crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db";
-import { artifactStreams, executionEvents, messages, plans, runs, workers } from "@/server/db/schema";
+import { artifactStreams, executionEvents, messages, plans, runGoals, runs, workers } from "@/server/db/schema";
 import {
   __resetNamedEventsForTests,
   getNamedEventsSince,
@@ -40,8 +40,9 @@ vi.mock("@/server/bridge-client", async (importOriginal) => {
   };
 });
 
-const { mockResumeMissingDirectWorker } = vi.hoisted(() => ({
+const { mockResumeMissingDirectWorker, mockSendConversationMessage } = vi.hoisted(() => ({
   mockResumeMissingDirectWorker: vi.fn(),
+  mockSendConversationMessage: vi.fn(),
 }));
 
 vi.mock("@/server/conversations/send-message", async (importOriginal) => {
@@ -49,9 +50,11 @@ vi.mock("@/server/conversations/send-message", async (importOriginal) => {
   return {
     ...actual,
     resumeMissingDirectWorker: mockResumeMissingDirectWorker,
+    sendConversationMessage: mockSendConversationMessage,
   };
 });
 
+import { __resetGoalContinuationForTests, GOAL_CONTINUATION_PROMPT } from "@/server/runs/goal-worker-continuation";
 import { reapStuckDirectWorkers } from "@/server/workers/stuck-worker-reaper";
 
 beforeEach(async () => {
@@ -61,6 +64,9 @@ beforeEach(async () => {
   mockCancelAgent.mockReset();
   mockGetAgent.mockReset();
   mockResumeMissingDirectWorker.mockReset();
+  mockSendConversationMessage.mockReset();
+  __resetGoalContinuationForTests();
+  await db.delete(runGoals);
   await db.delete(executionEvents);
   await db.delete(artifactStreams);
   await db.delete(messages);
@@ -68,6 +74,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await db.delete(runGoals);
   await db.delete(executionEvents);
   await db.delete(artifactStreams);
   await db.delete(messages);
@@ -209,5 +216,34 @@ describe("lifecycle — stuck direct-worker reaper and an answered message", () 
       reason: "already_answered",
     }));
     expect(events.map((event) => event.kind)).not.toContain("worker.recovery_continuation_started");
+  });
+
+  // 9c64c414ea49: the replaced agent sat idle for hours with its goal active.
+  it.each([
+    ["continues the goal of the agent it replaced", "slash:session:1:1", 1],
+    ["leaves a goal the agent was never given to goal delivery", null, 0],
+  ])("%s", async (_label, controlMethod, continuations) => {
+    const { runId, workerId, lastTurnEndedAt } = await seedAnsweredConversation();
+    const now = new Date();
+    await db.insert(runGoals).values({
+      runId, goalId: "goal-1", objective: "Ship the app", status: "pending", revision: 1, leaseGeneration: 1,
+      workerId, acpSessionId: "session-3d628f9b568a", controlMethod, transitionSource: "api",
+      startedAt: now, updatedAt: now,
+    });
+    mockGetAgent.mockResolvedValueOnce(claudeAgent(workerId, "working", lastTurnEndedAt));
+    mockGetAgent.mockResolvedValue(claudeAgent(workerId, "idle", new Date()));
+    mockCancelAgent.mockResolvedValue({ ok: true });
+    mockResumeMissingDirectWorker.mockResolvedValue({ name: workerId, state: "idle" });
+    mockSendConversationMessage.mockResolvedValue({ ok: true });
+
+    await expect(reapStuckDirectWorkers()).resolves.toMatchObject({ ok: true });
+
+    expect(mockSendConversationMessage).toHaveBeenCalledTimes(continuations);
+    if (continuations) {
+      expect(mockSendConversationMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ runId, content: GOAL_CONTINUATION_PROMPT }),
+      );
+    }
+    expect(mockAskAgent).not.toHaveBeenCalled();
   });
 });

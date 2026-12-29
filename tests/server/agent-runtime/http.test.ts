@@ -1450,6 +1450,8 @@ process.stdout.write(JSON.stringify({
     expect(streamText).toContain("event: progress");
     expect(streamText).toContain("event: chunk");
     expect(streamText).toContain("event: done");
+    expect(streamText.indexOf("event: accepted")).toBeGreaterThan(-1);
+    expect(streamText.indexOf("event: accepted")).toBeLessThan(streamText.indexOf("event: chunk"));
   }, 15_000);
 
   it("stops a single reported terminal process without deleting the agent", async () => {

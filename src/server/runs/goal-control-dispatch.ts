@@ -47,7 +47,8 @@ export class GoalControlDispatchCoordinator {
    * request is parked here instead of being recorded as a failure, and replayed
    * once the turn settles. Losing the map on restart is safe: a deferred
    * control leaves `control_method` NULL, which is exactly what
-   * `recoverPendingGoalControlsAtStartup` re-dispatches.
+   * `recoverPendingGoalControlsAtStartup` and `deliverPendingGoalControls`
+   * re-dispatch.
    */
   private readonly deferredByRun = new Map<string, { snapshot: GoalSnapshot; action: GoalMutationAction }>();
 
@@ -136,7 +137,23 @@ export async function retryDeferredGoalControl(
   coordinator: GoalControlDispatchCoordinator = goalControlDispatchCoordinator,
 ) {
   const pending = coordinator.retryDeferredControl(runId);
-  if (!pending) return null;
+  return pending ? settleGoalControlDispatch(runId, pending) : null;
+}
+
+/** Send a control that never reached the agent, whether or not it is still parked in memory. */
+export async function redispatchGoalControl(
+  runId: string,
+  coordinator: GoalControlDispatchCoordinator = goalControlDispatchCoordinator,
+) {
+  const parked = coordinator.retryDeferredControl(runId);
+  if (parked) return settleGoalControlDispatch(runId, parked);
+  const snapshot = await goalControl.getGoal(runId);
+  return snapshot
+    ? settleGoalControlDispatch(runId, coordinator.dispatch(snapshot, recoveryAction(snapshot)))
+    : null;
+}
+
+async function settleGoalControlDispatch(runId: string, pending: Promise<GoalControlDispatchOutcome>) {
   let outcome: GoalControlDispatchOutcome;
   try {
     outcome = await pending;

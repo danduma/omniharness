@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetNamedEventsForTests, getNamedEventsSince } from "@/server/events/named-events";
 import {
   __resetGoalContinuationForTests,
+  continueReapedGoal,
   continueStalledGoals,
   defaultContinuationDependencies,
   GOAL_CONTINUATION_PROMPT,
@@ -168,5 +169,23 @@ describe("continueStalledGoals", () => {
       runId: "run-1",
       workerId: "worker-1",
     }));
+  });
+
+  it("continues the goal of an agent the stuck-worker reaper just replaced", async () => {
+    const deps = dependencies({ agent: { state: "idle" } });
+
+    await expect(continueReapedGoal("worker-1", deps)).resolves.toBe(true);
+    expect(deps.sendContinuation).toHaveBeenCalledWith("run-1", GOAL_CONTINUATION_PROMPT);
+  });
+
+  it.each([
+    ["holds no goal", "worker-2", { agent: { state: "idle" } }],
+    ["is already working again", "worker-1", { agent: { state: "working" } }],
+    ["waits on recovery", "worker-1", { agent: { state: "idle" }, recoveryIncident: true }],
+  ] as Array<[string, string, Overrides]>)("sends nothing to a replaced agent that %s", async (_label, workerId, overrides) => {
+    const deps = dependencies(overrides);
+
+    await expect(continueReapedGoal(workerId, deps)).resolves.toBe(false);
+    expect(deps.sendContinuation).not.toHaveBeenCalled();
   });
 });

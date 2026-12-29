@@ -39,6 +39,7 @@ import { closeStaleHumanInputEntries } from "@/server/workers/human-input-entrie
 import { recordExecutionEvent } from "@/server/events/execution-event-store";
 import { emitNamedEvent } from "@/server/events/named-events";
 import { persistRunFailure } from "@/server/runs/failures";
+import { continueReapedGoal } from "@/server/runs/goal-worker-continuation";
 import { runQuotaRecoveryMutation } from "@/server/quota/recovery-mutation";
 import { handleWorkerQuotaExhaustion } from "@/server/quota/recovery";
 import { extractQuotaResetInfo } from "@/server/quota/reset-parser";
@@ -764,6 +765,9 @@ export async function reapStuckDirectWorkers(now: Date = new Date()): Promise<Re
           },
         });
         notifyEventStreamSubscribers();
+        // Re-sending the message would read as fresh consent, but an active
+        // goal is still the user's instruction, so its agent is told to go on.
+        if (!liveAgentQuiesced) await continueReapedGoal(worker.id);
         recovered++;
         continue;
       }
