@@ -1,5 +1,5 @@
 import type { AgentCliAction, AgentCliSnapshot } from "@/shared/agent-clis";
-import type { LiveVoiceEvent, LiveVoiceStart, VoiceAction, VoiceSnapshot } from "@/shared/voice";
+import type { LiveVoiceEvent, LiveVoiceStart, LiveVoiceTiming, VoiceAction, VoiceSnapshot } from "@/shared/voice";
 import type { ProjectDirectoryResponse, ProjectFileContentResponse } from "@/shared/home-types";
 
 export type RuntimeSurface = "web" | "electron" | "vscode" | "capacitor";
@@ -209,6 +209,7 @@ export interface RuntimeAPIs {
     /** Answers as soon as something happens after `after`, or empty after a while. */
     callEvents(input: { callId: string; after: number }, options?: RuntimeCallOptions): Promise<{ events: LiveVoiceEvent[] }>;
     /** Answers `start_conversation`: the conversation the client created, or null when it couldn't. */
+    reportCallTiming(input: { callId: string; timing: LiveVoiceTiming }, options?: RuntimeCallOptions): Promise<unknown>;
     attachCall(input: { callId: string; conversationId: string | null }, options?: RuntimeCallOptions): Promise<unknown>;
     endCall(input: { callId: string }, options?: RuntimeCallOptions): Promise<unknown>;
   };

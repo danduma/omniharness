@@ -1139,6 +1139,7 @@
   "voice.live.connecting": "Verbindung wird hergestellt…",
   "voice.live.listening": "Hört zu. Sag, was du brauchst.",
   "voice.live.muted": "Dein Mikrofon ist stummgeschaltet.",
+  "voice.live.delegating": "Anfrage wird an den Agenten gesendet…",
   "voice.live.working": "Gesendet. Der Agent arbeitet daran…",
   "voice.live.undelivered": "Deine Anfrage hat den Agenten nicht erreicht. Wiederhole sie oder tippe sie ein.",
   "voice.live.partial_answer": "Die vollständige Antwort steht in der Unterhaltung.",

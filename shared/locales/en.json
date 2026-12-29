@@ -1139,6 +1139,7 @@
   "voice.live.connecting": "Connecting…",
   "voice.live.listening": "Listening. Ask for anything.",
   "voice.live.muted": "Your microphone is muted.",
+  "voice.live.delegating": "Sending your request to the agent…",
   "voice.live.working": "Sent. The agent is working on it…",
   "voice.live.undelivered": "Your request didn't reach the agent. Say it again or type it.",
   "voice.live.partial_answer": "The full answer is in the conversation.",

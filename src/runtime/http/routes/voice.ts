@@ -3,7 +3,7 @@ import { requireApiSession } from "@/server/auth/guards";
 import { VoiceError } from "@/server/voice/failure";
 import { getVoiceService } from "@/server/voice/service";
 import type { OmniHttpHandler } from "@/runtime/http/registry";
-import { isVoiceEngineId, isVoiceModelId, type LiveVoiceStart, type VoiceAction, type VoiceFailure } from "@/shared/voice";
+import { LIVE_AUDIO_STAGES, isVoiceEngineId, isVoiceModelId, type LiveVoiceStart, type VoiceAction, type VoiceFailure } from "@/shared/voice";
 
 const NO_STORE = { "cache-control": "no-store" };
 // Ten minutes of 16 kHz 16-bit audio is 19 MB.
@@ -100,10 +100,10 @@ export const handleVoiceCallsRequest: OmniHttpHandler = async (request) => {
 
 /**
  * GET /api/voice/calls/:id?after=seq waits for events. DELETE hangs up. POST
- * { conversationId } answers `start_conversation`; null means it failed.
+ * { conversationId } answers `start_conversation`; null means it failed. POST { timing } reports a WebRTC audio boundary.
  */
 export const handleVoiceCallRequest: OmniHttpHandler = async (request, context) => {
-  const action = request.method === "GET" ? "Follow a voice call" : request.method === "POST" ? "Start a conversation by voice" : "End a voice call";
+  const action = request.method === "GET" ? "Follow a voice call" : request.method === "POST" ? "Update a voice call" : "End a voice call";
   try {
     const auth = await requireApiSession(request, { source: "Voice", action, enforceSameOrigin: request.method !== "GET" });
     if (auth.response) return auth.response;
@@ -111,6 +111,16 @@ export const handleVoiceCallRequest: OmniHttpHandler = async (request, context) 
     if (!call) return refused(404, "voice.call_not_found", "This voice call has ended.");
     if (request.method === "POST") {
       const body: unknown = await request.json().catch(() => null);
+      if (body && typeof body === "object" && "timing" in body) {
+        const timing = body.timing as { stage?: unknown; agoMs?: unknown } | null;
+        const stage = LIVE_AUDIO_STAGES.find(value => value === timing?.stage);
+        if (!stage || !timing
+          || typeof timing.agoMs !== "number" || !Number.isInteger(timing.agoMs) || timing.agoMs < 0 || timing.agoMs > 60_000) {
+          return refused(400, "voice.invalid_call", "Invalid voice timing.");
+        }
+        call.recordTiming({ stage, agoMs: timing.agoMs });
+        return Response.json({ ok: true }, { headers: NO_STORE });
+      }
       const conversationId = body && typeof body === "object" ? readConversationId(body as Record<string, unknown>) : undefined;
       if (conversationId === undefined) return refused(400, "voice.invalid_call", "The voice call request is incomplete.");
       await call.conversationStarted(conversationId);

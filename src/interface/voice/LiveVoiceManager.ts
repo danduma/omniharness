@@ -1,8 +1,9 @@
 import { StateManager } from "@/lib/state-manager";
 import type { RuntimeAPIs } from "@/runtime-api/types";
-import type { LiveVoiceEvent } from "@/shared/voice";
+import type { LiveVoiceEvent, LiveVoiceTiming } from "@/shared/voice";
+import { monitorCallAudio } from "./live-audio-timing";
 import { openMicrophone } from "./recorder";
-import { voiceProblem, type VoiceProblem } from "./VoiceManager";
+import { voiceManager, voiceProblem, type VoiceManager, type VoiceProblem } from "./VoiceManager";
 
 const ICE_WAIT_MS = 2_000;
 const POLL_FAILURES_ALLOWED = 5;
@@ -14,7 +15,7 @@ export type LiveVoiceState = {
   muted: boolean;
   caption: { role: "user" | "assistant"; text: string } | null;
   /** `working` from a delivered request until the agent answers. */
-  progress: "working" | "undelivered" | "partial_answer" | null;
+  progress: "delegating" | "working" | "undelivered" | "partial_answer" | null;
   problem: VoiceProblem | null;
   /** False on runners that can only call into an existing conversation. */
   startsConversations: boolean;
@@ -41,22 +42,35 @@ type Connection = {
 
 const initialState = (startsConversations: boolean): LiveVoiceState => ({ startsConversations, phase: "idle", runId: null, muted: false, caption: null, progress: null, problem: null });
 
-export async function openVoicePeer(onLost: () => void): Promise<VoicePeer> {
+type TimingListener = (timing: LiveVoiceTiming) => void;
+
+export async function openVoicePeer(onLost: () => void, report: TimingListener): Promise<VoicePeer> {
   const microphone = await openMicrophone();
   const peer = new RTCPeerConnection();
   const speaker = new Audio();
+  let monitor: ReturnType<typeof monitorCallAudio> | undefined;
   const close = () => {
+    monitor?.close();
     peer.close();
     microphone.getTracks().forEach((track) => track.stop());
     speaker.srcObject = null;
   };
   try {
     speaker.autoplay = true;
-    peer.addEventListener("track", (event) => { speaker.srcObject = event.streams[0] ?? new MediaStream([event.track]); });
+    peer.addEventListener("track", (event) => {
+      const stream = event.streams[0] ?? new MediaStream([event.track]);
+      speaker.srcObject = stream;
+      monitor?.listen(stream);
+    });
     peer.addEventListener("connectionstatechange", () => { if (peer.connectionState === "failed") onLost(); });
     microphone.getTracks().forEach((track) => peer.addTrack(track, microphone));
     // ChatGPT expects its events channel in the offer.
-    peer.createDataChannel("oai-events", { ordered: true });
+    const events = peer.createDataChannel("oai-events", { ordered: true });
+    try {
+      monitor = monitorCallAudio(microphone, events, report);
+    } catch {
+      // WebRTC can still run when Web Audio is unavailable.
+    }
     await peer.setLocalDescription(await peer.createOffer());
     if (peer.iceGatheringState !== "complete") {
       await new Promise<void>((resolve) => {
@@ -87,10 +101,12 @@ export class LiveVoiceManager extends StateManager<LiveVoiceState> {
   private callId: string | null = null;
   private polling: AbortController | null = null;
   private attempt = 0;
+  private readonly transcripts = { user: "", assistant: "" };
 
   constructor(
-    private readonly openPeer: (onLost: () => void) => Promise<VoicePeer> = openVoicePeer,
+    private readonly openPeer: (onLost: () => void, report: TimingListener) => Promise<VoicePeer> = openVoicePeer,
     private readonly retryDelayMs = 1_000,
+    private readonly dictation: VoiceManager = voiceManager,
   ) {
     super(initialState(false));
   }
@@ -109,11 +125,21 @@ export class LiveVoiceManager extends StateManager<LiveVoiceState> {
   /** Without a conversation, the first thing asked for starts one. */
   async start(runId: string | null, busyAction: "steer" | "queue") {
     if (this.getSnapshot().phase !== "idle" || !this.connection) return;
+    const dictation = this.dictation.getSnapshot();
+    if (dictation.phase !== "idle") return;
+    // Keep an unsent recording available to retry once the call ends.
+    if (dictation.problem && !dictation.canRetry) this.dictation.cancel();
     const { api } = this.connection;
     const attempt = ++this.attempt;
     this.update({ ...initialState(this.connection.startsConversations), phase: "connecting", runId });
     try {
-      const peer = await this.openPeer(() => { if (attempt === this.attempt) this.finish("network"); });
+      const peer = await this.openPeer(
+        () => { if (attempt === this.attempt) this.finish("network"); },
+        timing => {
+          if (attempt !== this.attempt || !this.callId) return;
+          void api.reportCallTiming({ callId: this.callId, timing }).catch(() => {});
+        },
+      );
       if (attempt !== this.attempt) return peer.close();
       this.peer = peer;
       const { callId, sdp } = await api.startCall({ conversationId: runId, sdp: peer.offer, busyAction });
@@ -174,13 +200,21 @@ export class LiveVoiceManager extends StateManager<LiveVoiceState> {
   private apply(event: LiveVoiceEvent) {
     switch (event.type) {
       case "caption":
-        this.setKey("caption", (caption) => ({ role: event.role, text: (caption?.role === event.role ? caption.text : "") + event.delta }));
+        this.transcripts[event.role] += event.delta;
+        this.setKey("caption", { role: event.role, text: this.transcripts[event.role] });
         return;
       case "caption_done":
-        if (event.text) this.setKey("caption", { role: event.role, text: event.text });
+        this.transcripts[event.role] = "";
+        // A final user transcript often arrives after the reply has begun.
+        if (event.text && !this.transcripts[event.role === "user" ? "assistant" : "user"]) {
+          this.setKey("caption", { role: event.role, text: event.text });
+        }
         return;
       case "start_conversation":
         void this.startConversation(event.text);
+        return;
+      case "delegating":
+        this.setKey("progress", "delegating");
         return;
       case "request":
         this.setKey("progress", event.delivered ? "working" : "undelivered");
@@ -198,13 +232,18 @@ export class LiveVoiceManager extends StateManager<LiveVoiceState> {
     const { attempt, callId, connection } = this;
     if (!connection || !callId) return;
     let conversationId: string | null = null;
-    const created = connection.startConversation?.(text);
-    if (created) {
-      this.setKey("runId", created.runId);
-      if (await created.started) conversationId = created.runId;
-      else if (attempt === this.attempt) this.setKey("runId", null);
+    try {
+      const created = connection.startConversation?.(text);
+      if (created) {
+        this.setKey("runId", created.runId);
+        if (await created.started) conversationId = created.runId;
+      }
+    } catch {
+      // A rejected creation must also settle the server's pending handoff.
+      conversationId = null;
     }
-    // The call ends by itself if this can't get through, and reports the request as undelivered.
+    if (attempt !== this.attempt) return;
+    this.setKey("runId", conversationId);
     await connection.api.attachCall({ callId, conversationId }).catch(() => {});
   }
 
@@ -215,6 +254,7 @@ export class LiveVoiceManager extends StateManager<LiveVoiceState> {
 
   private release() {
     this.attempt += 1;
+    this.transcripts.user = this.transcripts.assistant = "";
     this.polling?.abort();
     this.polling = null;
     this.peer?.close();

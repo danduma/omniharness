@@ -50,6 +50,20 @@ describe("/api/voice", () => {
     expect(await response.json()).toMatchObject({ error: { code: "voice.not_installed" } });
   });
 
+  it("only accepts bounded browser audio timings and never forwards content", async () => {
+    const call = { recordTiming: vi.fn(), conversationStarted: vi.fn() };
+    const report = async (timing: unknown) => {
+      mocks.service.call.mockReturnValueOnce(call);
+      return (await post(handleVoiceCallRequest, JSON.stringify({ timing }))).status;
+    };
+    expect(await report({ stage: "input_quiet", agoMs: 125, text: "private" })).toBe(200);
+    expect(await report({ stage: "playback_started", agoMs: 0 })).toBe(200);
+    expect(await report({ stage: "delivered", agoMs: 10 })).toBe(400);
+    expect(await report({ stage: "playback_started", agoMs: -1 })).toBe(400);
+    expect(call.recordTiming.mock.calls).toEqual([[{ stage: "input_quiet", agoMs: 125 }], [{ stage: "playback_started", agoMs: 0 }]]);
+    expect(call.conversationStarted).not.toHaveBeenCalled();
+  });
+
   it("checks a call before starting it, and reports one that has ended", async () => {
     expect((await post(handleVoiceCallsRequest, JSON.stringify({ conversationId: "r", sdp: "nope" }))).status).toBe(400);
     expect((await post(handleVoiceCallsRequest, JSON.stringify({ conversationId: "r", sdp: "v=0" }))).status).toBe(200);
