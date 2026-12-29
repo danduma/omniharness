@@ -7,9 +7,6 @@ import { chromium } from "@playwright/test";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const logo = readFileSync(path.join(root, "public/icons/oh1-vector.svg"), "utf8");
-// The same longer crossbar as `OmniHarnessMark`, which these icons sit beside.
-const webLogo = readFileSync(path.join(root, "public/icons/oh1-split.svg"), "utf8")
-  .replace("M 27.372 32 L 36.467 32", "M 26.417 32 L 37.466 32");
 const android = path.join(root, "apps/mobile/android/app/src/main/res");
 const iosAssets = path.join(root, "apps/mobile/ios/App/App/Assets.xcassets");
 const PAPER = "#fffefa";
@@ -20,7 +17,7 @@ const browser = await chromium.launch({ channel: "chrome" });
  * `logoSize` and `inset` are fractions of the shorter side. `inset` is the
  * transparent margin around the background, `radius` rounds the background.
  */
-async function render(file, { width, height = width, logoSize, background = PAPER, inset = 0, radius = 0, artwork = logo }) {
+async function render(file, { width, height = width, logoSize, background = PAPER, inset = 0, radius = 0 }) {
   const side = Math.min(width, height);
   // Whole pixels on every side, or the browser nudges a small logo off centre.
   const logoPixels = Math.round((logoSize * side) / 2) * 2;
@@ -30,7 +27,7 @@ async function render(file, { width, height = width, logoSize, background = PAPE
     html, body { margin: 0; background: transparent }
     div { position: fixed; inset: ${inset * side}px; border-radius: ${radius * side}px; background: ${background} }
     svg { position: fixed; inset: 0; margin: auto; width: ${logoPixels}px; height: ${logoPixels}px }
-  </style><div></div>${artwork}`);
+  </style><div></div>${logo}`);
   const image = await page.screenshot({ path: file, omitBackground: true });
   await page.close();
   return image;
@@ -65,7 +62,7 @@ for (const directory of readdirSync(android).filter((name) => /^drawable(-(land|
   await render(file, { width: png.readUInt32BE(16), height: png.readUInt32BE(20), logoSize: 0.3 });
 }
 
-const web = { artwork: webLogo, background: "#fffdf8", logoSize: 0.86, inset: 0.02, radius: 0.5 };
+const web = { background: "#fffdf8", logoSize: 0.86, inset: 0.02, radius: 0.5 };
 const interfaceIcons = path.join(root, "apps/interface/public/icons");
 const publicIcons = path.join(root, "public/icons");
 for (const [file, width] of [
