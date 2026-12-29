@@ -2504,10 +2504,9 @@ export class AgentRuntimeManager {
       emitNamedEvent({ kind: "acp.steer_skipped", workerId: name, reason: "unsupported" });
       return { name, outcome: "promptRequired", reason: "unsupported" };
     }
-    // Only a prompt we own carries the steer's reply back to the control plane.
-    // A turn the provider started on its own has no request to stream into.
     const previous = this.antigravityPrompts.get(record);
-    if (!record.promptInFlight || (nativePrompt && !previous)) {
+    const providerTurn = !nativePrompt && !record.promptInFlight && record.state === "working";
+    if (nativePrompt ? (!record.promptInFlight || !previous) : (!record.promptInFlight && !providerTurn)) {
       emitNamedEvent({ kind: "acp.steer_skipped", workerId: name, reason: "no_prompt_in_flight" });
       return { name, outcome: "promptRequired", reason: "no_prompt_in_flight" };
     }
@@ -2520,6 +2519,16 @@ export class AgentRuntimeManager {
       }
       return this.steerAntigravity(record, previous, contentBlocks);
     }
+    if (providerTurn && !record.promptInFlight && record.state !== "working") {
+      emitNamedEvent({ kind: "acp.steer_skipped", workerId: name, reason: "adapter_idle" });
+      return { name, outcome: "promptRequired", reason: "adapter_idle" };
+    }
+    // Claude's autonomous turns (such as one started by a background-task
+    // notification) have no ACP prompt in the adapter, so `promptRequired`
+    // refuses the steer with `noRunningTurn`. Omitting it pushes the message
+    // into the SDK input stream, where the running cycle picks it up or a
+    // detached turn answers it.
+    const allowDetachedTurn = !record.promptInFlight && record.state === "working" && adapterQueuesPrompts(record);
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let response: unknown;
     try {
@@ -2527,10 +2536,12 @@ export class AgentRuntimeManager {
         this.runAgentRequest(record, () => invokeAgentRequest(record.connection, ACP_STEER_METHOD, {
           sessionId: record.sessionId,
           prompt: contentBlocks,
-          // Without this the adapter starts a detached turn when it is idle,
-          // whose reply no prompt request would carry. With it the adapter
-          // hands the message back and the caller sends a normal prompt.
-          _meta: { steering: { idleBehavior: "promptRequired" } },
+          ...(allowDetachedTurn ? {} : {
+            // Without this the adapter starts a detached turn when it is idle,
+            // whose reply no prompt request would carry. With it the adapter
+            // hands the message back and the caller sends a normal prompt.
+            _meta: { steering: { idleBehavior: "promptRequired" } },
+          }),
         })),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => reject(new Error(`Steer request timed out after ${this.steerRequestTimeoutMs}ms`)), this.steerRequestTimeoutMs);
@@ -2546,12 +2557,16 @@ export class AgentRuntimeManager {
       if (timeout) clearTimeout(timeout);
     }
     const outcome = asRecord(response)?.outcome;
-    if (outcome === "injected") {
+    if (outcome === "injected" || (allowDetachedTurn && outcome === "startedNewTurn")) {
       const outputBoundaryEntryId = record.outputEntries.at(-1)?.id ?? null;
       // End the assistant message that was streaming when the steer landed, so
       // the reply to the steer starts a new entry after the user's message
       // instead of being glued onto the text written before it.
       record.activeOutputEntryId = null;
+      if (outcome === "startedNewTurn") {
+        record.state = "working";
+        record.stopReason = null;
+      }
       record.updatedAt = nowIso();
       emitNamedEvent({ kind: "acp.method_completed", workerId: name, method: ACP_STEER_METHOD, notification: false });
       emitNamedEvent({ kind: "acp.steer_injected", workerId: name });
