@@ -29,6 +29,7 @@ const homeAppSource = [
 ].map(readSource).join("\n");
 const terminalSource = [
   "src/components/Terminal.tsx",
+  "src/components/AnimatedStatusText.tsx",
   "src/components/terminal/UserMessageAttachments.tsx",
   "src/components/terminal/scroll-state.ts",
 ].map(readSource).join("\n");
@@ -475,8 +476,7 @@ test("direct control conversations show a tiny animated working indicator while 
   expect(terminalSource).toContain('"terminal.pending.thinking"');
   expect(terminalSource).toContain('"terminal.pending.working"');
   expect(terminalSource).toContain('kind: "pending_assistant"');
-  expect(terminalSource).toContain("aria-label={text}");
-  expect(terminalSource).toContain("Array.from(text)");
+  expect(terminalSource).toContain("<AnimatedStatusText");
   expect(terminalSource).toContain("text-[calc(var(--terminal-message-size)+1px)]");
   expect(pageSource).toContain("showDirectControlWorkingIndicator={showDirectControlWorkingIndicator}");
   expect(pageSource).toContain("directControlPendingAssistantStatus={directControlPendingAssistantStatus}");
@@ -508,7 +508,7 @@ test("direct control conversations show a tiny animated working indicator while 
   expect(terminalSource).toContain('const scrollBehavior: ScrollBehavior = isFirstRenderedActivity ? "auto" : "smooth";');
   expect(terminalSource).toContain('scrollTerminalToBottom(container, "auto")');
   expect(terminalSource).not.toContain('requestAnimationFrame(() => {\n        scrollTerminalToBottom(container, "auto");');
-  expect(terminalSource).toContain("inline-block animate-pulse text-foreground/80");
+  expect(terminalSource).toContain("inline-block animate-pulse");
   expect(terminalSource).toContain("animationDuration:");
   expect(terminalSource).toContain("relative z-10 mt-3 flex w-full justify-start px-1");
   expect(terminalSource).toContain("animationDelay:");

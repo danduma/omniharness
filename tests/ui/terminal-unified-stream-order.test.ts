@@ -78,8 +78,10 @@ test("pending assistant animation preserves spaces between words", () => {
     showTextSizeControl: false,
   }));
 
-  expect(html).toContain('aria-label="Connecting to CLI..."');
-  expect(html.match(/>\u00a0<\/span>/g)).toHaveLength(2);
+  const [, label, letters] = html.match(/<span class="sr-only">([^<]*)<\/span><span aria-hidden="true">(.*)/) ?? [];
+  expect(label).toBe("Connecting to CLI...");
+  expect(letters.replace(/<[^>]*>/g, "")).toMatch(/^Connecting to CLI\.\.\./);
+  expect(letters.match(/animate-pulse/g)).toHaveLength("ConnectingtoCLI...".length);
 });
 
 test("native conversation terminal starts at meaningful output without chasing pending space", () => {
