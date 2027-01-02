@@ -5,7 +5,7 @@ import { t, useI18nSnapshot } from "@/lib/i18n";
 import { useManagerSelector } from "@/lib/use-manager-snapshot";
 import { VoiceEngineList } from "./VoiceEngineList";
 
-/** Opens instead of recording when nothing can transcribe yet. */
+/** Opens when nothing can transcribe yet. */
 export function VoiceSetupDialog() {
   useI18nSnapshot();
   const open = useManagerSelector(voiceManager, (state) => state.setupOpen);

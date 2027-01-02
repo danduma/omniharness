@@ -1126,6 +1126,7 @@
   "voice.dictation.finish": "Finish dictating",
   "voice.dictation.listening": "Listening…",
   "voice.dictation.transcribing": "Transcribing…",
+  "voice.dictation.retrying": "Your recording is safe. Trying again ({attempt} of {total})…",
   "voice.setup.title": "Set up dictation",
   "voice.setup.help": "Choose what turns your speech into text. You can change it later in Settings → Voice.",
   "voice.setup.ready": "Ready. Press the microphone and speak.",

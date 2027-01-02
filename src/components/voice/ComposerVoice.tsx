@@ -1,10 +1,11 @@
 import type { RefObject } from "react";
 import { AudioLines, LoaderCircle, Mic, MicOff, PhoneOff, Square } from "lucide-react";
+import { AnimatedStatusText } from "@/components/AnimatedStatusText";
 import { Button } from "@/components/ui/button";
 import { homeUiSetters, homeUiStateManager } from "@/interface/home/HomeUiStateManager";
 import { insertDictation } from "@/interface/voice/insert-dictation";
 import { liveVoiceManager } from "@/interface/voice/LiveVoiceManager";
-import { voiceManager } from "@/interface/voice/VoiceManager";
+import { VOICE_RETRIES, voiceManager } from "@/interface/voice/VoiceManager";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { useManagerSelector, useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import { cn } from "@/lib/utils";
@@ -91,7 +92,7 @@ function Problem({ text, retry, onDismiss }: { text: string; retry?: () => void;
 }
 
 function DictationStatus() {
-  const { phase, seconds, level, problem, canRetry } = useManagerSnapshot(voiceManager);
+  const { phase, seconds, level, retries, problem, canRetry } = useManagerSnapshot(voiceManager);
   if (problem) return <Problem text={problemText(problem)} retry={canRetry ? () => void voiceManager.retry() : undefined} onDismiss={() => voiceManager.cancel()} />;
   if (phase !== "recording" && phase !== "transcribing") return null;
   return (
@@ -104,7 +105,11 @@ function DictationStatus() {
           <span role="status">{t("voice.dictation.listening")}</span>
           <span className="text-muted-foreground tabular-nums">{duration(seconds)}</span>
         </>
-      ) : <span role="status">{t("voice.dictation.transcribing")}</span>}
+      ) : (
+        <span role="status" className="min-w-0 [overflow-wrap:anywhere]">
+          <AnimatedStatusText text={retries > 0 ? t("voice.dictation.retrying", { attempt: retries, total: VOICE_RETRIES }) : t("voice.dictation.transcribing")} />
+        </span>
+      )}
       <Button type="button" variant="ghost" size="sm" className="ml-auto max-md:min-h-11" onClick={() => voiceManager.cancel()}>{t("common.cancel")}</Button>
     </div>
   );

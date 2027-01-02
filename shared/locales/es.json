@@ -1126,6 +1126,7 @@
   "voice.dictation.finish": "Terminar dictado",
   "voice.dictation.listening": "Escuchando…",
   "voice.dictation.transcribing": "Transcribiendo…",
+  "voice.dictation.retrying": "Tu grabación está a salvo. Reintentando ({attempt} de {total})…",
   "voice.setup.title": "Configurar el dictado",
   "voice.setup.help": "Elige qué convierte tu voz en texto. Puedes cambiarlo después en Ajustes → Voz.",
   "voice.setup.ready": "Listo. Pulsa el micrófono y habla.",

@@ -5,6 +5,7 @@ import { ALargeSmall, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Exter
 import { incomingAgentCommunication, parsePeerMessageEnvelope } from "@/lib/agent-communication";
 import { dropResolvedAuthFailureEntries } from "@/lib/resolved-auth-failure-entries";
 import { AgentCommunicationCard } from "@/components/terminal/AgentCommunicationCard";
+import { AnimatedStatusText } from "@/components/AnimatedStatusText";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { ProjectFileContextMenu } from "@/components/ProjectFileContextMenu";
 import { conversationCopyNoticeManager, terminalUiManager } from "@/components/component-state-managers";
@@ -1254,25 +1255,11 @@ const PENDING_ASSISTANT_LABEL_KEYS: Record<TerminalPendingAssistantStatus, strin
 };
 
 function PendingAssistantActivity({ status }: { status: TerminalPendingAssistantStatus }) {
-  const text = t(PENDING_ASSISTANT_LABEL_KEYS[status]);
   return (
-    <div
-      className="inline-flex items-baseline text-[calc(var(--terminal-message-size)+1px)] font-medium leading-5 text-muted-foreground/55"
-      aria-label={text}
-    >
-      {Array.from(text).map((character, index) => (
-        <span
-          key={index}
-          className="inline-block animate-pulse text-foreground/80"
-          style={{
-            animationDelay: `${index * 90}ms`,
-            animationDuration: "1.15s",
-          }}
-        >
-          {character === " " ? "\u00a0" : character}
-        </span>
-      ))}
-    </div>
+    <AnimatedStatusText
+      text={t(PENDING_ASSISTANT_LABEL_KEYS[status])}
+      className="text-[calc(var(--terminal-message-size)+1px)] leading-5"
+    />
   );
 }
 
