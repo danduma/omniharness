@@ -1849,7 +1849,7 @@ describe("POST /api/runs/[id]", () => {
 
   it("parks direct saved-session recovery when Claude hits its session limit", async () => {
     vi.useFakeTimers();
-    const localNow = new Date(2026, 6, 5, 16, 0, 0, 0);
+    const localNow = new Date("2026-07-05T14:00:00.000Z");
     vi.setSystemTime(localNow);
     try {
       mockAskAgent.mockClear();
@@ -1948,9 +1948,8 @@ describe("POST /api/runs/[id]", () => {
       expect(incident).toMatchObject({ kind: "quota_exhausted", status: "open" });
       expect(details.recommendedAction).toBe("wait_for_quota_reset");
       expect(details.quotaResetSource).toBe("time-of-day");
-      expect(wake?.wakeAt.getHours()).toBe(16);
-      expect(wake?.wakeAt.getMinutes()).toBe(50);
-      expect(wake?.wakeAt.getSeconds()).toBe(1);
+      // 4:50pm in Madrid plus the one-second grace, whatever zone the test runs in.
+      expect(wake?.wakeAt.toISOString()).toBe("2026-07-05T14:50:01.000Z");
     } finally {
       vi.useRealTimers();
     }

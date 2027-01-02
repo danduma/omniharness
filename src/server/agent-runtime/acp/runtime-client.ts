@@ -486,8 +486,10 @@ export class RuntimeClient implements acp.Client {
       return;
     }
     const extension = this.extensions.get(method);
-    if (extension?.notify) return extension.notify(params);
-    throw acp.RequestError.methodNotFound(method);
+    // ACP extension notifications are optional: an unknown one is ignored, not an
+    // error. Throwing made the SDK log every `quota/status_update` and
+    // `auth/status_update` Codex sends, which filled the server log.
+    await extension?.notify?.(params);
   }
 
   async unstable_createElicitation(

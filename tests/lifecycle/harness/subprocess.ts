@@ -41,6 +41,9 @@ async function spawnRunner(omniRoot: string): Promise<{ child: ChildProcess; por
     env: {
       ...process.env,
       OMNIHARNESS_ROOT: omniRoot,
+      // Nothing listens here. Left to the default, the child spawned real agents
+      // on whatever runtime the developer had running on port 7800.
+      OMNIHARNESS_BRIDGE_URL: "http://127.0.0.1:1",
       OMNIHARNESS_TEST_BYPASS_AUTH: "true",
       OMNIHARNESS_E2E_BYPASS_AUTH: "true",
       OMNIHARNESS_LIFECYCLE_SUBPROCESS: "1",

@@ -152,7 +152,10 @@ function describeError(error: unknown, seen = new Set<unknown>()): string {
 
 function isBridgeConnectionRefused(error: unknown) {
   const details = describeError(error).toUpperCase();
-  return details.includes("ECONNREFUSED") && (details.includes("127.0.0.1:7800") || details.includes("LOCALHOST:7800"));
+  const bridge = new URL(BRIDGE_URL);
+  const port = bridge.port || (bridge.protocol === "https:" ? "443" : "80");
+  return details.includes("ECONNREFUSED")
+    && [bridge.hostname, "127.0.0.1", "localhost"].some((host) => details.includes(`${host}:${port}`.toUpperCase()));
 }
 
 function stripRepeatedActionPrefix(detail: string, action: string) {

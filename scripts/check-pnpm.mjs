@@ -76,7 +76,12 @@ if (args.has("--verify-native")) {
 
   for (const nativeModule of ["better-sqlite3", "node-pty"]) {
     try {
-      await import(nativeModule);
+      const loaded = await import(nativeModule);
+      // better-sqlite3 only loads its binary when a database is opened, so the
+      // import alone passes on an install that never built it.
+      if (nativeModule === "better-sqlite3") {
+        new loaded.default(":memory:").close();
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`Failed to load ${nativeModule} with Node ${process.version} (${process.arch}).`);
