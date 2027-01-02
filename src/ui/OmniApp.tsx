@@ -65,7 +65,7 @@ export function OmniApp({
 
 function ActiveRunnerApp() {
   useRunnerConnections();
-  const { profileStore } = useRunnerRegistryContext();
+  const { profileStore, registry } = useRunnerRegistryContext();
   const connection = useActiveRunnerConnection();
   const connectionSnapshot = connection?.getSnapshot();
   const runtimeApis = connection?.getRuntimeAPIs();
@@ -88,6 +88,7 @@ function ActiveRunnerApp() {
           key={connectionSnapshot.profileId}
           bootstrap={bootstrap}
           runnerConnection={connection}
+          dictationConnection={registry.getDictationConnection()}
         />
       </Suspense>
     </RuntimeApiProvider>

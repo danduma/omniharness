@@ -118,6 +118,25 @@ export class RunnerRegistry extends StateManager<RunnerRegistrySnapshot> {
     return active ? this.getConnection(active) : null;
   }
 
+  /** The server this page comes from. Native apps have none. */
+  getServingConnection() {
+    return [...this.connections.values()].find((connection) => connection.isSameOrigin()) ?? null;
+  }
+
+  /**
+   * Where dictation is transcribed: the server this page comes from, whichever
+   * server is open, so that a recording isn't sent to a slow or distant one. A
+   * server that is only briefly offline is kept; the transcription is retried.
+   */
+  getDictationConnection() {
+    const serving = this.getServingConnection();
+    const state = serving?.getSnapshot();
+    const canTranscribe = state?.bootstrap?.runner.capabilities?.includes("voice_input")
+      && state.status !== "needs-reauth" && state.status !== "incompatible" && state.status !== "identity-mismatch"
+      && serving?.getRuntimeAPIs();
+    return canTranscribe ? serving : this.getActiveConnection();
+  }
+
   retryRecoverableConnections() {
     for (const connection of this.connections.values()) {
       const status = connection.getSnapshot().status;

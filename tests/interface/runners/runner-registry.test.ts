@@ -83,6 +83,31 @@ describe("RunnerRegistry", () => {
     expect(connections.get("two")?.setActive).toHaveBeenLastCalledWith(true);
   });
 
+  it("dictates to the server of the page, and to the open one when that can't", async () => {
+    const connections = new Map<string, FakeConnection>();
+    const registry = new RunnerRegistry({
+      profileStore: profileStore([profile("serving"), profile("remote")], "remote"),
+      connectionFactory: (item) => {
+        const connection = Object.assign(new FakeConnection(item.id, []), {
+          isSameOrigin: () => item.id === "serving",
+          getRuntimeAPIs: () => ({}),
+        });
+        connections.set(item.id, connection);
+        return connection as unknown as RunnerConnection;
+      },
+    });
+    await registry.start();
+    const target = () => (registry.getDictationConnection() as unknown as FakeConnection).profileId;
+    expect(target()).toBe("remote");
+    const serving = connections.get("serving")!;
+    serving.patch({ bootstrap: { runner: { capabilities: ["voice_input"] } } as unknown as RunnerConnectionSnapshot["bootstrap"] });
+    expect(target()).toBe("serving");
+    serving.patch({ status: "offline" });
+    expect(target()).toBe("serving");
+    serving.patch({ status: "needs-reauth" });
+    expect(target()).toBe("remote");
+  });
+
   it("resolves deep links against only the active runner", async () => {
     const registry = new RunnerRegistry({
       profileStore: profileStore([profile("one"), profile("two")]),

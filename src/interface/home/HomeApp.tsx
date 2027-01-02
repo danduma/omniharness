@@ -216,9 +216,12 @@ function shouldShowRecoverRunError(args: {
 export function HomeApp({
   bootstrap,
   runnerConnection,
+  dictationConnection,
 }: {
   bootstrap?: HomeBootstrapPayload | null;
   runnerConnection?: RunnerConnection;
+  /** The server that transcribes dictation, which needn't be the one that is open. */
+  dictationConnection?: RunnerConnection | null;
 }) {
   const runtimeApis = useRuntimeAPIs();
   const claudeAccountAuthManager = useMemo(() => {
@@ -581,7 +584,15 @@ export function HomeApp({
     () => false,
   ));
   const agentCliScope = runnerConnection?.getSnapshot().profileId ?? "local-runner";
-  voiceManager.configure({ scope: agentCliScope, supported: supportsVoice, api: runtimeApis.voice });
+  const dictationServer = dictationConnection?.getSnapshot();
+  const dictatesElsewhere = Boolean(dictationServer && dictationServer.profileId !== agentCliScope);
+  voiceManager.configure({
+    viewing: agentCliScope,
+    scope: dictationServer?.profileId ?? agentCliScope,
+    elsewhere: dictatesElsewhere ? dictationServer?.runnerName ?? null : null,
+    supported: supportsVoice,
+    api: (dictatesElsewhere && dictationConnection?.getRuntimeAPIs()?.voice) || runtimeApis.voice,
+  });
   agentCliManager.configure({
     scope: agentCliScope,
     api: runtimeApis.agentClis,

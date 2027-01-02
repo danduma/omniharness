@@ -22,6 +22,8 @@ export type SendAfterDictation = {
 export type VoiceState = {
   /** Whether the server being viewed has voice at all. */
   supported: boolean;
+  /** The name of the server that transcribes, when it isn't the one being viewed. */
+  elsewhere: string | null;
   /** Null until loaded, and for servers without voice. */
   snapshot: VoiceSnapshot | null;
   settingsProblem: VoiceProblem | null;
@@ -38,10 +40,18 @@ export type VoiceState = {
   canRetry: boolean;
 };
 
-type Connection = { scope: string; supported: boolean; api: RuntimeAPIs["voice"] };
+type Connection = {
+  /** The server being viewed, whose conversations the text is for. */
+  viewing: string;
+  /** The server that transcribes. */
+  scope: string;
+  elsewhere: string | null;
+  supported: boolean;
+  api: RuntimeAPIs["voice"];
+};
 
-const initialState = (supported = false): VoiceState => ({
-  supported,
+const initialState = (supported = false, elsewhere: string | null = null): VoiceState => ({
+  supported, elsewhere,
   snapshot: null, settingsProblem: null, setupOpen: false, phase: "idle", seconds: 0, level: 0, send: null, retries: 0, problem: null, canRetry: false,
 });
 
@@ -81,11 +91,18 @@ export class VoiceManager extends StateManager<VoiceState> {
 
   /** Safe to call while rendering: a new server's state replaces the old one without notifying. */
   configure(connection: Connection) {
-    const changed = this.connection?.scope !== connection.scope || this.connection.supported !== connection.supported;
+    const previous = this.connection;
+    const moved = previous?.viewing !== connection.viewing;
+    const changed = moved || previous?.scope !== connection.scope || previous.supported !== connection.supported;
+    // What is being dictated stays with the server it began with; a later render switches over.
+    if (changed && !moved && (this.getSnapshot().phase !== "idle" || this.kept)) return;
     this.connection = connection;
-    if (!changed) return;
+    if (!changed) {
+      this.setKey("elsewhere", connection.elsewhere, false);
+      return;
+    }
     this.discard();
-    this.update(initialState(connection.supported), false);
+    this.update(initialState(connection.supported, connection.elsewhere), false);
   }
 
   /** Keeps the snapshot current while something shows it. */

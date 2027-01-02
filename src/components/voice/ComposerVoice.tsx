@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { homeUiSetters, homeUiStateManager } from "@/interface/home/HomeUiStateManager";
 import { insertDictation } from "@/interface/voice/insert-dictation";
 import { liveVoiceManager } from "@/interface/voice/LiveVoiceManager";
-import { VOICE_RETRIES, voiceManager } from "@/interface/voice/VoiceManager";
+import { voiceManager } from "@/interface/voice/VoiceManager";
 import { t, useI18nSnapshot } from "@/lib/i18n";
 import { useManagerSelector, useManagerSnapshot } from "@/lib/use-manager-snapshot";
 import { cn } from "@/lib/utils";
@@ -107,7 +107,7 @@ function DictationStatus() {
         </>
       ) : (
         <span role="status" className="min-w-0 [overflow-wrap:anywhere]">
-          <AnimatedStatusText text={retries > 0 ? t("voice.dictation.retrying", { attempt: retries, total: VOICE_RETRIES }) : t("voice.dictation.transcribing")} />
+          <AnimatedStatusText text={retries > 0 ? t("voice.dictation.retrying") : t("voice.dictation.transcribing")} />
         </span>
       )}
       <Button type="button" variant="ghost" size="sm" className="ml-auto max-md:min-h-11" onClick={() => voiceManager.cancel()}>{t("common.cancel")}</Button>

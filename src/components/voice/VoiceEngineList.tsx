@@ -83,11 +83,13 @@ export function VoiceEngineList({ onLeave }: { onLeave?: () => void }) {
   useI18nSnapshot();
   const snapshot = useManagerSelector(voiceManager, (state) => state.snapshot);
   const problem = useManagerSelector(voiceManager, (state) => state.settingsProblem);
+  const elsewhere = useManagerSelector(voiceManager, (state) => state.elsewhere);
   useEffect(() => voiceManager.watch(), []);
   const chatgptSelected = snapshot?.engine === "chatgpt";
 
   return (
     <div>
+      {elsewhere && <p className="py-2 text-sm [overflow-wrap:anywhere]">{t("voice.dictation.elsewhere", { server: elsewhere })}</p>}
       {problem && <p role="alert" className="py-2 text-sm text-destructive">{problemText(problem)}</p>}
       {snapshot ? (
         <ul className="divide-y">
@@ -101,7 +103,8 @@ export function VoiceEngineList({ onLeave }: { onLeave?: () => void }) {
               <p className="text-sm text-muted-foreground">{t("voice.engine.chatgpt")}</p>
               {snapshot.chatgptSignedIn === false && <p className="mt-1 text-sm">{problemText("signed_out")}</p>}
             </div>
-            {snapshot.chatgptSignedIn === false ? (
+            {snapshot.chatgptSignedIn === false ? !elsewhere && (
+              // Agent settings are those of the server being viewed.
               <Button
                 variant="outline"
                 className={buttonClass}

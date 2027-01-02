@@ -17,8 +17,9 @@ function dictation(options: { ready?: boolean; record?: () => Promise<never> } =
     transcribe: vi.fn(async (audio: Blob | null) => ({ text: audio ? "Hello" : "" })),
   };
   const manager = new VoiceManager(options.record ?? (async () => recording));
-  manager.configure({ scope: "a", supported: true, api: api as unknown as Api });
-  return { manager, api, recording, onText: vi.fn() };
+  const connection = { viewing: "a", scope: "a", elsewhere: null, supported: true, api: api as unknown as Api };
+  manager.configure(connection);
+  return { manager, connection, api, recording, onText: vi.fn() };
 }
 
 /** Lets every pause between tries pass at once. */
@@ -175,9 +176,27 @@ describe("dictation", () => {
     await finishing;
     expect(onText).not.toHaveBeenCalled();
     await manager.start(onText);
-    manager.configure({ scope: "b", supported: true, api: api as unknown as Api });
+    manager.configure({ viewing: "b", scope: "b", elsewhere: null, supported: true, api: api as unknown as Api });
     expect(recording.cancel).toHaveBeenCalled();
     expect(manager.getSnapshot()).toMatchObject({ phase: "idle", snapshot: null });
+  });
+
+  it("finishes a recording where it began before another server takes over transcribing", async () => {
+    const { manager, connection, api, recording, onText } = dictation();
+    const other = { load: vi.fn(async () => snapshot()), transcribe: vi.fn(async () => ({ text: "Other" })) };
+    const next = { ...connection, scope: "serving", elsewhere: "MiniMax", api: other as unknown as Api };
+    await manager.start(onText);
+    manager.configure(next);
+    expect(recording.cancel).not.toHaveBeenCalled();
+    await manager.finish();
+    expect(onText).toHaveBeenLastCalledWith("Hello");
+    manager.configure(next);
+    expect(manager.getSnapshot().elsewhere).toBe("MiniMax");
+    api.transcribe.mockClear();
+    await manager.start(onText);
+    await manager.finish();
+    expect(onText).toHaveBeenLastCalledWith("Other");
+    expect(api.transcribe).not.toHaveBeenCalled();
   });
 
   it.each([
