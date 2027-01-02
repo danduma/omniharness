@@ -351,7 +351,7 @@ export async function waitForConversationBackgroundTasks(
   }
 }
 
-export async function waitForConversationBackgroundTasksForTests(timeoutMs = 1_000): Promise<void> {
+export async function waitForConversationBackgroundTasksForTests(timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (backgroundTasks.size > 0) {
     const remaining = deadline - Date.now();

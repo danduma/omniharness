@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { promises as fs, existsSync } from "node:fs";
 import path from "node:path";
@@ -656,6 +657,48 @@ export function withWorkerOutputWriteFence<T>(
   task: () => Promise<T>,
 ): Promise<T> {
   return runOnChain(runId, workerId, () => withWorkerFileLock(runId, workerId, task));
+}
+
+/** Above the runtime's own 10s steer timeout, so a lost release cannot block output for good. */
+const AGENT_OUTPUT_HOLD_MAX_MS = 15_000;
+const agentOutputHolds = new Map<string, Promise<void>>();
+const agentOutputHoldOwner = new AsyncLocalStorage<string>();
+
+/**
+ * Make other writers of a worker's agent output wait while `task` runs.
+ *
+ * The stream is append-only, so order on disk is order on screen. A message
+ * steered into a running turn is recorded only after the agent accepts it, and
+ * the agent can answer first; a sync pass that saved the answer in that gap put
+ * it above the message it replies to. Writes made by `task` itself go through.
+ */
+export async function withAgentOutputHeld<T>(workerId: string, task: () => Promise<T>): Promise<T> {
+  let release!: () => void;
+  const mine = new Promise<void>((resolve) => { release = resolve; });
+  const previous = agentOutputHolds.get(workerId);
+  const held = previous ? Promise.all([previous, mine]).then(() => undefined) : mine;
+  agentOutputHolds.set(workerId, held);
+  try {
+    return await agentOutputHoldOwner.run(workerId, task);
+  } finally {
+    release();
+    if (agentOutputHolds.get(workerId) === held) {
+      agentOutputHolds.delete(workerId);
+    }
+  }
+}
+
+async function waitForAgentOutputHold(workerId: string) {
+  const held = agentOutputHolds.get(workerId);
+  if (!held || agentOutputHoldOwner.getStore() === workerId) {
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    held,
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, AGENT_OUTPUT_HOLD_MAX_MS); }),
+  ]);
+  clearTimeout(timer);
 }
 
 async function readWorkerTurnGenerationMatch(workerId: string, expectedTurnGeneration?: number) {
@@ -1457,6 +1500,7 @@ export async function writeWorkerOutputEntries(
     return true;
   }
 
+  await waitForAgentOutputHold(workerId);
   return runOnChain(runId, workerId, async () => {
     return withWorkerFileLock(runId, workerId, async (paths) => {
       const generation = await readWorkerTurnGenerationMatch(workerId, options.expectedTurnGeneration);

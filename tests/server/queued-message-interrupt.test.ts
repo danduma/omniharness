@@ -832,6 +832,38 @@ describe("queued conversation message interrupt", () => {
       expect(mockAskAgent).not.toHaveBeenCalled();
     });
 
+    it("keeps the reply below the steer when a sync saves it before the steer is recorded", async () => {
+      // On a loaded machine the agent answered, and a background sync wrote the
+      // answer, before the steer itself reached the append-only stream.
+      const runId = await createRun("direct");
+      const workerId = await createBusyWorker(runId);
+      const live = holdLiveTurn(workerId);
+      await delay(5);
+      const output = [
+        { id: "before-steer", type: "message" as const, text: "Working on it.", timestamp: new Date().toISOString() },
+        { id: "steer-reply", type: "message" as const, text: "Steer received.", timestamp: new Date().toISOString() },
+      ];
+      mockGetAgent.mockResolvedValue({ name: workerId, type: "codex", state: "working", outputEntries: output, currentText: "", lastText: "" });
+      const steerReachedAgent = deferred<void>();
+      mockSteerAgentTurn.mockImplementation(async () => {
+        steerReachedAgent.resolve();
+        await delay(100);
+        return { name: workerId, outcome: "injected", outputBoundaryEntryId: "before-steer" };
+      });
+
+      const steer = interruptWithDraftMessage({ runId, content: "Also this.", targetWorkerId: workerId, source: "api" });
+      await steerReachedAgent.promise;
+      const sync = writeWorkerOutputEntries(runId, workerId, output);
+      const result = await steer;
+      await sync;
+
+      const ids = (await readWorkerOutputEntries(runId, workerId)).map((entry) => entry.id)
+        .filter((id) => ["before-steer", result.queuedMessage.id, "steer-reply"].includes(id));
+      expect(ids).toEqual(["before-steer", result.queuedMessage.id, "steer-reply"]);
+      live.release();
+      await live.turn;
+    });
+
     it.each([
       ["the worker does not support steering", () => mockSteerAgentTurn.mockResolvedValue({ name: "w", outcome: "promptRequired", reason: "unsupported" })],
       ["the adapter turn already ended", () => mockSteerAgentTurn.mockResolvedValue({ name: "w", outcome: "promptRequired", reason: "adapter_idle" })],

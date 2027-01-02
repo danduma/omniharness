@@ -215,6 +215,11 @@ mirror/index and must never get ahead of the stream. If an existing user
 message row has no matching `user_input` entry, the server refuses the
 next message instead of inserting another row.
 
+Order on disk is order on screen. A message steered into a running turn is
+written only after the agent accepts it, and the agent may answer before that
+write lands. `withAgentOutputHeld` therefore makes other snapshot writes for
+the worker wait until the steer is recorded (at most 15 seconds).
+
 ## One writer, one reader
 
 There is one writer per worker file (`appendWorkerEntry`) and one

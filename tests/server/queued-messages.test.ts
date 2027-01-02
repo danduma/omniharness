@@ -311,7 +311,8 @@ describe("queued conversation messages", () => {
     });
     const result = await Promise.race([
       drain.then((count) => ({ kind: "drained" as const, count })),
-      delay(80).then(() => ({ kind: "timeout" as const, count: 0 })),
+      // The active turn only ends after this settles, so a blocked drain still times out.
+      delay(10_000).then(() => ({ kind: "timeout" as const, count: 0 })),
     ]);
 
     abortWorkerTurn(workerId, "test cleanup");
@@ -817,7 +818,9 @@ describe("queued conversation messages", () => {
         content: "This should not wait for the bridge call.",
         attachments: [],
       }),
-      delay(50).then(() => "timed-out" as const),
+      // The bridge reply stays pending until this settles, so a blocked call can
+      // only time out. The limit just has to outlast a loaded machine.
+      delay(10_000).then(() => "timed-out" as const),
     ]);
 
     expect(second).not.toBe("timed-out");

@@ -10,6 +10,7 @@ import { reconcileRunRecovery } from "@/server/runs/recovery-reconciler";
 import { appendAttachmentContext, normalizeChatAttachments, resolveImageAttachments, type ChatAttachment } from "@/lib/chat-attachments";
 import { getAppDataPath } from "@/server/app-root";
 import { normalizeWorkerType } from "@/shared/worker-types";
+import { withAgentOutputHeld } from "@/server/workers/output-store";
 import { appendUserInputOnDelivery } from "@/server/workers/stream-writer";
 import { persistRunFailure } from "@/server/runs/failures";
 import { persistWorkerSnapshot } from "@/server/workers/snapshots";
@@ -542,7 +543,9 @@ async function deliverClaimedInterrupt(args: {
 
   // Prefer delivering the steer into the running turn.
   if (isDirectRunMode(run.mode) && await hasRunningWorkerTurn(worker.id)) {
-    const injected = await tryInjectSteer({ run, worker, record, source, requestedAt, onHandedOff });
+    const injected = await withAgentOutputHeld(worker.id, () => (
+      tryInjectSteer({ run, worker, record, source, requestedAt, onHandedOff })
+    ));
     if (injected) {
       return injected;
     }
@@ -1233,7 +1236,7 @@ async function steerWaitingPeerMessagesUnlocked(runId: string, workerId: string)
     let handedOff = false;
     let notInjectedReason = "steer_failed";
     try {
-      const injected = await tryInjectSteer({
+      const injected = await withAgentOutputHeld(worker.id, () => tryInjectSteer({
         run,
         worker,
         record,
@@ -1241,7 +1244,7 @@ async function steerWaitingPeerMessagesUnlocked(runId: string, workerId: string)
         requestedAt: Date.now(),
         onHandedOff: () => { handedOff = true; },
         onNotInjected: (reason) => { notInjectedReason = reason; },
-      });
+      }));
       if (injected) {
         peerSteerRetryAt.delete(record.id);
         steeredCount += 1;
