@@ -41,7 +41,8 @@ import {
 } from "./recovery";
 
 type ResumeQuotaWorkersResult =
-  | { state: "none"; resumedCount: number }
+  // `claimedElsewhere`: another wake, sweep or click is already resuming it.
+  | { state: "none"; resumedCount: number; claimedElsewhere?: boolean }
   | { state: "resumed"; resumedCount: number }
   | QuotaRecoveryResult;
 
@@ -251,6 +252,7 @@ export async function resumeQuotaExhaustedWorkers(args: {
   }
 
   let resumedCount = 0;
+  let claimedElsewhere = false;
   const yoloModeEnabled = await readWorkerYoloModeEnabled();
   const { env: envParams } = await readRuntimeEnvFromSettings();
   for (const candidateIncident of workerIncidents) {
@@ -278,6 +280,7 @@ export async function resumeQuotaExhaustedWorkers(args: {
       });
     });
     if (!incident) {
+      claimedElsewhere = true;
       continue;
     }
     if ("state" in incident) return incident;
@@ -457,11 +460,25 @@ export async function resumeQuotaExhaustedWorkers(args: {
             now: new Date(),
           });
           if (refused) return refused;
+          // Put the whole wait back, not just the incident. The quota sweep
+          // retries a run only when its incident still has the reset time and
+          // its worker reads `cred-exhausted`; a manual retry starts from an
+          // `idle` worker, and the sweep would have closed that as recovered.
+          const retryAt = new Date();
           await db.update(recoveryIncidents).set({
             status: "open",
+            resolvedAt: null,
             lastError: reason,
-            updatedAt: new Date(),
+            details: candidateIncident.details,
+            updatedAt: retryAt,
           }).where(eq(recoveryIncidents.id, incident.id));
+          await db.update(workers).set({
+            status: "cred-exhausted",
+            updatedAt: retryAt,
+          }).where(and(
+            eq(workers.id, worker.id),
+            eq(workers.turnGeneration, turnGeneration),
+          ));
           return null;
         });
         if (transientRefusal) return transientRefusal;
@@ -539,7 +556,7 @@ export async function resumeQuotaExhaustedWorkers(args: {
     notifyEventStreamSubscribers();
     return { state: "resumed", resumedCount };
   }
-  return { state: "none", resumedCount: 0 };
+  return { state: "none", resumedCount: 0, ...(claimedElsewhere ? { claimedElsewhere } : {}) };
 }
 
 /**
@@ -576,6 +593,12 @@ export async function resumeDirectRunAfterQuotaReset(args: {
     includeNeedsUser: args.includeNeedsUser,
   });
   if (result.state !== "none" || result.resumedCount !== 0) {
+    return result;
+  }
+  // Losing the claim means a resume is in flight, not that the session is gone.
+  // The winner settles the run; reporting a missing session here put up an error
+  // banner over a conversation that was coming back.
+  if (result.claimedElsewhere) {
     return result;
   }
 
@@ -696,8 +719,27 @@ export async function resumeElapsedQuotaWaits(options: { now?: Date } = {}) {
       continue;
     }
 
-    const resumeResult = await resumeDirectRunAfterQuotaReset({ run, source: "watchdog_sweep" });
-    if (resumeResult.state === "ignored") {
+    let resumeResult: ResumeQuotaWorkersResult;
+    try {
+      resumeResult = await resumeDirectRunAfterQuotaReset({ run, source: "watchdog_sweep" });
+    } catch (error) {
+      // One unreachable session must not keep every other parked run waiting.
+      // The incident stays open, so the next sweep tries this run again.
+      const reason = formatErrorMessage(error);
+      emitNamedEvent({
+        kind: "error.surfaced",
+        code: "quota.wake.failed",
+        message: reason,
+        surface: "log",
+        runId,
+        workerId: blockedWorker.id,
+      });
+      process.stderr.write(`[quota-sweep] resume of ${runId} failed; will retry: ${reason}\n`);
+      continue;
+    }
+    if (resumeResult.state !== "resumed") {
+      // Parked again, needs the user, superseded, or already being resumed.
+      // Each of those recorded its own event, so do not also report a resume.
       continue;
     }
     emitNamedEvent({ kind: "quota.wake_swept", runId, status: run.status, action: "resumed" });

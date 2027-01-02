@@ -115,6 +115,7 @@ async function seedAnsweredConversation() {
     status: "working",
     workerNumber: 1,
     bridgeSessionId: "session-3d628f9b568a",
+    activeWorkStartedAt: lastTurnEndedAt,
     createdAt: now,
     updatedAt: lastTurnEndedAt,
   });

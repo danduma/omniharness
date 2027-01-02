@@ -105,6 +105,7 @@ describe("lifecycle — stuck direct-worker redelivery", () => {
       status: "working",
       workerNumber: 1,
       bridgeSessionId: "session-054dc5ddea78",
+      activeWorkStartedAt: staleAt,
       createdAt: now,
       updatedAt: staleAt,
     });

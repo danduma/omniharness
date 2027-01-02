@@ -441,7 +441,12 @@ export async function reapStuckDirectWorkers(now: Date = new Date()): Promise<Re
         skipped++;
         continue;
       }
-      const idleMs = nowMs - lastEntryTs;
+      // Silence only counts while the worker is meant to be producing output. A
+      // quota wait writes nothing for hours, so a worker resumed at the reset
+      // has an ancient last entry; timing from that entry cancelled the agent
+      // one second into its resume (session 8a95a4a0aee3).
+      const silentSinceMs = Math.max(lastEntryTs, worker.activeWorkStartedAt?.getTime() ?? -1);
+      const idleMs = nowMs - silentSinceMs;
       if (idleMs < timeoutMs) {
         skipped++;
         continue;
@@ -463,7 +468,7 @@ export async function reapStuckDirectWorkers(now: Date = new Date()): Promise<Re
       // A turn the bridge still holds open gets the longer active-turn
       // ceiling: silent generation (one big file write) is not a hang.
       const bridgeActivityMs = liveAgent ? readLatestBridgeActivityMs(liveAgent) : null;
-      const lastActivityMs = Math.max(bridgeActivityMs ?? -1, lastEntryTs);
+      const lastActivityMs = Math.max(bridgeActivityMs ?? -1, silentSinceMs);
       if (
         liveAgent
         && isActiveAgentState(normalizeStatus(liveAgent.state))

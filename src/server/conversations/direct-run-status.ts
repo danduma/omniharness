@@ -142,6 +142,32 @@ export function resolveDirectRunStatusFromWorkerOutput(source: WorkerOutputSourc
   return directWorkerOutputAsksBlockingQuestion(source) ? "awaiting_user" : "done";
 }
 
+/**
+ * Whether an active `quota_exhausted` incident, rather than worker output,
+ * decides the run's status.
+ *
+ * `recovering` covers the seconds between claiming the incident and the saved
+ * session coming back. A manual retry can start from a worker that is already
+ * `idle`, and reading that as a finished conversation settled the run as `done`
+ * mid-resume, which then discarded the resume as late (session 8a95a4a0aee3).
+ * A worker that is already active again is past that window.
+ */
+export function quotaIncidentOwnsRunStatus(args: {
+  incidentStatus: string;
+  runStatus: string;
+  workerStatus: string | null | undefined;
+}) {
+  const workerStatus = normalizeWorkerStatus(args.workerStatus);
+  return args.incidentStatus === "needs_user"
+    || args.runStatus === "quota_waiting"
+    || workerStatus === "cred-exhausted"
+    || (
+      args.incidentStatus === "recovering"
+      && args.runStatus === "running"
+      && !ACTIVE_DIRECT_WORKER_STATUSES.has(workerStatus)
+    );
+}
+
 function isCancelledStatus(status: string | null | undefined) {
   const normalized = normalizeWorkerStatus(status);
   return normalized === "cancelled" || normalized === "canceled";
@@ -217,15 +243,11 @@ export async function updateDirectRunStatusFromWorkerOutput(args: WorkerOutputSo
   const quotaWorker = args.workerId
     ? await db.select({ status: workers.status }).from(workers).where(eq(workers.id, args.workerId)).get()
     : null;
-  const quotaRecoveryOwnsPersistedState = Boolean(
-    quotaIncident
-    && (
-      quotaIncident.status === "needs_user"
-      || run.status === "quota_waiting"
-      || normalizeWorkerStatus(quotaWorker?.status) === "cred-exhausted"
-    ),
-  );
-  if (quotaIncident && quotaRecoveryOwnsPersistedState) {
+  if (quotaIncident && quotaIncidentOwnsRunStatus({
+    incidentStatus: quotaIncident.status,
+    runStatus: run.status,
+    workerStatus: quotaWorker?.status,
+  })) {
     const normalizedRunStatus = run.status.trim().toLowerCase();
     if (normalizedRunStatus === "cancelled" || normalizedRunStatus === "canceled" || normalizedRunStatus === "done") {
       return run.status;

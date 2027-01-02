@@ -37,6 +37,39 @@ function parseDetails(details: string | null | undefined): Record<string, unknow
   }
 }
 
+const QUOTA_FACT_KEYS = [
+  "accountId",
+  "provider",
+  "quotaResetConfidence",
+  "quotaResetSource",
+  "rawText",
+  "resetAt",
+  "resumeAt",
+  "retryAfterMs",
+  "scheduledWakeAt",
+  "sourceType",
+] as const;
+
+/**
+ * Details for a quota incident that is changing state but is still about the
+ * same quota window. Replacing them wholesale dropped `resumeAt`, and an
+ * incident without one is skipped by the quota sweep forever while also
+ * counting its account as blocked with no end.
+ */
+function withQuotaFacts(
+  existing: { kind: string; details: string | null } | null | undefined,
+  details: Record<string, unknown> | undefined,
+) {
+  if (existing?.kind !== "quota_exhausted") {
+    return details;
+  }
+  const previous = parseDetails(existing.details);
+  const facts = Object.fromEntries(QUOTA_FACT_KEYS
+    .filter((key) => previous[key] !== undefined)
+    .map((key) => [key, previous[key]]));
+  return { ...facts, ...(details ?? {}) };
+}
+
 async function insertRecoveryEvent(
   runId: string,
   workerId: string | null | undefined,
@@ -194,10 +227,11 @@ export async function claimRecoveryIncident(args: {
   const now = new Date();
   const staleAfterMs = Math.max(0, args.staleAfterMs ?? 60_000);
   const staleBefore = new Date(now.getTime() - staleAfterMs);
+  const existing = await db.select().from(recoveryIncidents).where(eq(recoveryIncidents.id, args.incidentId)).get();
   const claimed = await db.update(recoveryIncidents).set({
     status: "recovering",
     autoAttemptCount: sql`${recoveryIncidents.autoAttemptCount} + 1`,
-    details: serializeDetails(args.details),
+    details: serializeDetails(withQuotaFacts(existing, args.details)),
     updatedAt: now,
   }).where(and(
     eq(recoveryIncidents.id, args.incidentId),
@@ -271,7 +305,7 @@ export async function markRecoveryIncidentNeedsUser(args: {
   await db.update(recoveryIncidents).set({
     status: "needs_user",
     lastError: args.reason,
-    details: serializeDetails(args.details),
+    details: serializeDetails(withQuotaFacts(existing, args.details)),
     updatedAt: now,
     // A resumed session can still fail later — during the continuation turn that
     // follows recovery, for instance. Clear the resolution stamp so a reopened

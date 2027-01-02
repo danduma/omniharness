@@ -41,6 +41,7 @@ import { runSyncPassWithStallGuard, type SyncPassProgress } from "./sync-pass-gu
 import {
   directWorkerOutputHasPendingHumanInput,
   resolveDirectRunStatusFromWorkerOutput,
+  quotaIncidentOwnsRunStatus,
   updateDirectRunStatusFromWorkerOutput,
 } from "./direct-run-status";
 
@@ -814,15 +815,11 @@ async function syncConversationSessionsUnlocked(
 
     const quotaIncident = activeQuotaIncidents.find((incident) => incident.runId === run.id);
     const quotaWorker = allWorkers.find((candidate) => candidate.id === quotaIncident?.workerId);
-    const quotaRecoveryOwnsPersistedState = Boolean(
-      quotaIncident
-      && (
-        quotaIncident.status === "needs_user"
-        || run.status === "quota_waiting"
-        || normalizedStatus(quotaWorker?.status) === "cred-exhausted"
-      ),
-    );
-    if (quotaIncident && quotaRecoveryOwnsPersistedState) {
+    if (quotaIncident && quotaIncidentOwnsRunStatus({
+      incidentStatus: quotaIncident.status,
+      runStatus: run.status,
+      workerStatus: quotaWorker?.status,
+    })) {
       quotaOwnedRunIds.add(run.id);
       const quotaRunStatus = quotaIncident.status === "needs_user" ? "needs_recovery" : "quota_waiting";
       if (run.status !== quotaRunStatus || (quotaRunStatus === "quota_waiting" && (run.lastError || run.failedAt))) {

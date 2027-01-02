@@ -39,7 +39,11 @@ vi.mock("@/server/bridge-client", async (importOriginal) => {
   };
 });
 
-import { resumeElapsedQuotaWaits, resumeQuotaExhaustedWorkers } from "@/server/quota/worker-resume";
+import {
+  resumeDirectRunAfterQuotaReset,
+  resumeElapsedQuotaWaits,
+  resumeQuotaExhaustedWorkers,
+} from "@/server/quota/worker-resume";
 
 function agentSnapshot(workerId: string, state: string) {
   return {
@@ -210,6 +214,32 @@ describe("resumeQuotaExhaustedWorkers", () => {
     expect(persistedWorker?.outputLog).toContain("Finished the interrupted work.");
     expect(events.some((event) => event.eventType === "worker_prompted")).toBe(true);
     expect(events.some((event) => event.eventType === "quota_recovery_refused")).toBe(false);
+  });
+
+  it("does not let sync finish the run while a manual resume is still starting the agent (session 8a95a4a0aee3)", async () => {
+    // An earlier failed resume left the worker `idle` and the incident at
+    // `needs_user`. Spawning the saved session takes seconds, and a sync pass in
+    // that window read the idle worker as a finished conversation, so the resume
+    // was then discarded as a late callback with `reason: run_terminal`.
+    const { runId, workerId, incidentId, run } = await insertRunWithQuotaIncident();
+    await db.update(runs).set({ status: "needs_recovery" }).where(eq(runs.id, runId));
+    await db.update(workers).set({ status: "idle", outputLog: "Earlier work." }).where(eq(workers.id, workerId));
+    await db.update(recoveryIncidents).set({ status: "needs_user" }).where(eq(recoveryIncidents.id, incidentId));
+    mockGetAgent.mockResolvedValue(agentSnapshot(workerId, "idle"));
+    let releaseSpawn: (value: ReturnType<typeof agentSnapshot>) => void = () => {};
+    mockSpawnAgent.mockImplementationOnce(() => new Promise((resolve) => {
+      releaseSpawn = resolve;
+    }));
+
+    const resume = resumeDirectRunAfterQuotaReset({ run, source: "manual_resume", includeNeedsUser: true });
+    await vi.waitFor(() => expect(mockSpawnAgent).toHaveBeenCalledTimes(1));
+    await syncConversationSessions([], { selectedRunId: runId });
+    await updateDirectRunStatusFromWorkerOutput({ runId, workerId, workerStatus: "idle" });
+    expect((await db.select().from(runs).where(eq(runs.id, runId)).get())?.status).not.toBe("done");
+
+    releaseSpawn(agentSnapshot(workerId, "idle"));
+    await expect(resume).resolves.toMatchObject({ state: "resumed", resumedCount: 1 });
+    expect(mockAskAgent).toHaveBeenCalledTimes(1);
   });
 
   it("parks the worker back on the quota block when the resume turn never lands", async () => {
@@ -549,6 +579,94 @@ describe("resumeElapsedQuotaWaits", () => {
     expect(incident?.status).toBe("resolved");
     // The finished conversation is left exactly as the user left it.
     expect(persistedRun?.status).toBe("done");
+  });
+
+  it("retries after the bridge drops during a resume instead of losing the reset time", async () => {
+    // Claiming the incident replaced its details, so a resume that hit a dropped
+    // connection reopened it without `resumeAt`. The sweep skips those, and the
+    // account behind it then counted as quota-blocked with no end.
+    const { runId, workerId, incidentId, run } = await insertRunWithQuotaIncident();
+    const resumeAt = new Date(now.getTime() - 60_000);
+    await db.update(recoveryIncidents).set({
+      status: "needs_user",
+      details: JSON.stringify({ recoveryState: "quota_waiting", resumeAt: resumeAt.toISOString(), accountId: "account-1" }),
+    }).where(eq(recoveryIncidents.id, incidentId));
+    await db.update(workers).set({ status: "idle" }).where(eq(workers.id, workerId));
+    mockSpawnAgent.mockRejectedValueOnce(Object.assign(new Error("fetch failed"), { code: "ECONNRESET" }));
+
+    await expect(resumeDirectRunAfterQuotaReset({ run, source: "manual_resume", includeNeedsUser: true }))
+      .rejects.toThrow("fetch failed");
+
+    const reopened = await db.select().from(recoveryIncidents).where(eq(recoveryIncidents.id, incidentId)).get();
+    expect(reopened?.status).toBe("open");
+    expect(JSON.parse(reopened?.details ?? "{}")).toMatchObject({
+      resumeAt: resumeAt.toISOString(),
+      accountId: "account-1",
+    });
+
+    mockSpawnAgent.mockResolvedValue(agentSnapshot(workerId, "idle"));
+    mockGetAgent.mockResolvedValue(agentSnapshot(workerId, "idle"));
+    await expect(resumeElapsedQuotaWaits({ now })).resolves.toEqual({ sweptCount: 1, clearedCount: 0 });
+    expect(mockAskAgent).toHaveBeenCalledTimes(1);
+    expect((await db.select().from(runs).where(eq(runs.id, runId)).get())?.status).toBe("running");
+  });
+
+  it("keeps the reset time and account when a failed resume is handed to the user", async () => {
+    const { workerId, incidentId, run } = await insertRunWithQuotaIncident();
+    const resumeAt = new Date(now.getTime() - 60_000).toISOString();
+    await db.update(recoveryIncidents).set({
+      details: JSON.stringify({ recoveryState: "quota_waiting", resumeAt, accountId: "account-1" }),
+    }).where(eq(recoveryIncidents.id, incidentId));
+    await db.update(workers).set({ status: "cred-exhausted" }).where(eq(workers.id, workerId));
+    mockSpawnAgent.mockRejectedValue(new Error("Agent not found"));
+
+    // The failure is not a resume, so the sweep must not report it as one.
+    await expect(resumeElapsedQuotaWaits({ now })).resolves.toEqual({ sweptCount: 0, clearedCount: 0 });
+
+    const incident = await db.select().from(recoveryIncidents).where(eq(recoveryIncidents.id, incidentId)).get();
+    expect(incident?.status).toBe("needs_user");
+    const details = JSON.parse(incident?.details ?? "{}");
+    expect(details).toMatchObject({ resumeFailed: true, resumeAt, accountId: "account-1" });
+    expect(details.recoveryState).toBeUndefined();
+    const events = await db.select().from(executionEvents).where(eq(executionEvents.runId, run.id));
+    expect(events.map((event) => event.eventType)).not.toContain("quota_wait_swept");
+  });
+
+  it("does not report a missing session while another resume of the same run is in flight", async () => {
+    const { runId, workerId, incidentId, run } = await insertRunWithQuotaIncident();
+    await db.update(workers).set({ status: "cred-exhausted" }).where(eq(workers.id, workerId));
+    await setElapsedIncident(incidentId, new Date(now.getTime() - 60_000));
+    mockGetAgent.mockResolvedValue(agentSnapshot(workerId, "idle"));
+    let releaseSpawn: (value: ReturnType<typeof agentSnapshot>) => void = () => {};
+    mockSpawnAgent.mockImplementationOnce(() => new Promise((resolve) => {
+      releaseSpawn = resolve;
+    }));
+
+    const wake = resumeDirectRunAfterQuotaReset({ run, source: "durable_wake" });
+    await vi.waitFor(() => expect(mockSpawnAgent).toHaveBeenCalledTimes(1));
+    await expect(resumeElapsedQuotaWaits({ now })).resolves.toEqual({ sweptCount: 0, clearedCount: 0 });
+
+    const during = await db.select().from(runs).where(eq(runs.id, runId)).get();
+    expect(during?.status).not.toBe("needs_recovery");
+    expect(during?.lastError).toBeNull();
+    releaseSpawn(agentSnapshot(workerId, "idle"));
+    await expect(wake).resolves.toMatchObject({ state: "resumed", resumedCount: 1 });
+    expect(mockSpawnAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it("still resumes the other parked runs when one of them cannot be reached", async () => {
+    const parked = [await insertRunWithQuotaIncident(), await insertRunWithQuotaIncident()];
+    for (const { workerId, incidentId } of parked) {
+      await db.update(workers).set({ status: "cred-exhausted" }).where(eq(workers.id, workerId));
+      await setElapsedIncident(incidentId, new Date(now.getTime() - 60_000));
+    }
+    mockSpawnAgent.mockRejectedValueOnce(Object.assign(new Error("fetch failed"), { code: "ECONNRESET" }));
+    mockSpawnAgent.mockImplementation(async ({ name }: { name: string }) => agentSnapshot(name, "idle"));
+    mockGetAgent.mockImplementation(async (name: string) => agentSnapshot(name, "idle"));
+
+    await expect(resumeElapsedQuotaWaits({ now })).resolves.toEqual({ sweptCount: 1, clearedCount: 0 });
+    // The unreachable one is still owed a resume, and the next sweep gives it.
+    await expect(resumeElapsedQuotaWaits({ now })).resolves.toEqual({ sweptCount: 1, clearedCount: 0 });
   });
 
   it("leaves a run alone while its quota reset is still in the future", async () => {

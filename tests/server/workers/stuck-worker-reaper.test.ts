@@ -67,6 +67,7 @@ async function setupRun(opts: {
   workerStatus?: string;
   workerBridgeSessionId?: string | null;
   workerUpdatedAt?: Date;
+  workingSince?: Date;
 } = {}) {
   const planId = randomUUID();
   const runId = randomUUID();
@@ -94,6 +95,8 @@ async function setupRun(opts: {
     status: opts.workerStatus ?? "working",
     workerNumber: 1,
     bridgeSessionId: opts.workerBridgeSessionId ?? "saved-session-1",
+    // The work timer starts at insert for a worker seeded as `working`.
+    activeWorkStartedAt: opts.workingSince ?? opts.workerUpdatedAt ?? null,
     createdAt: new Date(),
     updatedAt: opts.workerUpdatedAt ?? new Date(),
   });
@@ -433,6 +436,59 @@ describe("reapStuckDirectWorkers", () => {
       .where(eq(supervisorScheduledWakes.runId, runId)).get();
     expect(wake).toBeTruthy();
     expect(new Date(wake!.wakeAt).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it("leaves a worker alone when it only just started working after a quota wait (session 8a95a4a0aee3)", async () => {
+    // The stream is silent for the whole quota wait, so its last entry is hours
+    // old when the reset arrives. The resume marked the worker `working`, and
+    // one second later the reaper read that wait as a 5476s hang and cancelled
+    // the agent before the resume prompt reached it.
+    const NINETY_MIN_AGO = new Date(Date.now() - 90 * 60_000);
+    const { runId, workerId } = await setupRun({
+      workerStatus: "cred-exhausted",
+      workerUpdatedAt: NINETY_MIN_AGO,
+    });
+    const userMessageId = randomUUID();
+    await writeUserInputEntry(runId, workerId, {
+      id: userMessageId,
+      text: "build the editors",
+      timestamp: NINETY_MIN_AGO,
+    });
+    await writeWorkerOutputEntries(runId, workerId, [{
+      id: randomUUID(),
+      type: "message",
+      text: "You've hit your 5-hour limit · resets 3:50am (Asia/Shanghai)",
+      timestamp: NINETY_MIN_AGO.toISOString(),
+      seq: 2,
+    }]);
+    await db.update(workers).set({ status: "working", updatedAt: new Date() }).where(eq(workers.id, workerId));
+    // The runtime keeps a quota-blocked agent at `error` until its next prompt.
+    mockGetAgent.mockResolvedValue({
+      name: workerId,
+      type: "claude",
+      cwd: "/tmp",
+      state: "error",
+      stopReason: null,
+      currentText: "",
+      lastText: "",
+      stderrBuffer: [],
+      outputEntries: [],
+      pendingPermissions: [],
+      pendingElicitations: [],
+      updatedAt: NINETY_MIN_AGO.toISOString(),
+    });
+    mockResumeMissingDirectWorker.mockResolvedValue({ name: workerId, state: "idle" });
+
+    await reapStuckDirectWorkers();
+
+    expect(mockCancelAgent).not.toHaveBeenCalledWith(workerId);
+    expect(mockResumeMissingDirectWorker).not.toHaveBeenCalled();
+    const workerAfter = await db.select().from(workers).where(eq(workers.id, workerId)).get();
+    expect(workerAfter?.status).toBe("working");
+
+    // A resumed worker that then stays silent past the timeout is still reaped.
+    await reapStuckDirectWorkers(new Date(Date.now() + FIVE_MIN_MS + 60_000));
+    expect(mockCancelAgent).toHaveBeenCalledWith(workerId);
   });
 
   it("does not touch workers whose stream activity is recent", async () => {
