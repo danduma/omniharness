@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeAPIs } from "@/runtime-api/types";
 import { insertDictation } from "@/interface/voice/insert-dictation";
 import { LiveVoiceManager } from "@/interface/voice/LiveVoiceManager";
 import { MicrophoneError } from "@/interface/voice/recorder";
-import { VoiceManager } from "@/interface/voice/VoiceManager";
+import { VOICE_RETRIES, VoiceManager } from "@/interface/voice/VoiceManager";
 import type { LiveVoiceEvent, VoiceSnapshot } from "@/shared/voice";
 
 type Api = RuntimeAPIs["voice"];
@@ -21,7 +21,16 @@ function dictation(options: { ready?: boolean; record?: () => Promise<never> } =
   return { manager, api, recording, onText: vi.fn() };
 }
 
+/** Lets every pause between tries pass at once. */
+async function throughRetries(work: Promise<void>) {
+  await vi.runOnlyPendingTimersAsync();
+  for (let index = 0; index < VOICE_RETRIES; index += 1) await vi.advanceTimersByTimeAsync(30_000);
+  await work;
+}
+
 describe("dictation", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
   it("records, transcribes and hands over the text", async () => {
     const { manager, onText } = dictation();
     await manager.start(onText);
@@ -34,7 +43,34 @@ describe("dictation", () => {
   it("asks for a model instead of recording when none is ready", async () => {
     const { manager, onText } = dictation({ ready: false });
     await manager.start(onText);
-    expect(manager.getSnapshot()).toMatchObject({ phase: "idle", setupOpen: true, problem: null });
+    await vi.waitFor(() => expect(manager.getSnapshot()).toMatchObject({ phase: "idle", setupOpen: true, problem: null }));
+  });
+
+  it("records at once, whether the server is slow or away", async () => {
+    for (const load of [() => new Promise<never>(() => {}), async () => { throw new TypeError("offline"); }]) {
+      const { manager, api, onText } = dictation();
+      api.load.mockImplementation(load);
+      await manager.start(onText);
+      expect(manager.getSnapshot()).toMatchObject({ phase: "recording", problem: null });
+      await manager.finish();
+      expect(onText).toHaveBeenCalledWith("Hello");
+    }
+  });
+
+  it("keeps what was said when the server is slow to say that nothing can transcribe", async () => {
+    vi.useFakeTimers();
+    const { manager, api, recording, onText } = dictation();
+    let answer: (value: VoiceSnapshot) => void = () => {};
+    api.load.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await manager.start(onText);
+    await vi.advanceTimersByTimeAsync(3_000);
+    api.transcribe.mockRejectedValueOnce({ code: "voice.not_installed" });
+    answer(snapshot({ ready: false }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(recording.cancel).not.toHaveBeenCalled();
+    expect(manager.getSnapshot()).toMatchObject({ phase: "idle", setupOpen: true, problem: "not_installed", canRetry: true });
+    await manager.retry();
+    expect(onText).toHaveBeenCalledWith("Hello");
   });
 
   it("explains a blocked microphone", async () => {
@@ -43,12 +79,57 @@ describe("dictation", () => {
     expect(manager.getSnapshot()).toMatchObject({ phase: "idle", problem: "denied", canRetry: false });
   });
 
-  it("keeps a recording that couldn't be transcribed", async () => {
+  it("keeps trying on a bad connection, then sends as asked", async () => {
+    vi.useFakeTimers();
     const { manager, api, recording, onText } = dictation();
     await manager.start(onText);
-    api.transcribe.mockRejectedValueOnce(new TypeError("offline"));
+    for (const error of [new TypeError("offline"), { code: "voice.network" }, { code: "runtime.http_502" }, { code: "voice.failed" }, new TypeError("offline")]) {
+      api.transcribe.mockRejectedValueOnce(error);
+    }
+    manager.finishAndSend({ target: "run", choice: null });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.getSnapshot()).toMatchObject({ phase: "transcribing", retries: 1, problem: null });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(onText).toHaveBeenCalledTimes(1);
+    expect(recording.finish).toHaveBeenCalledTimes(1);
+    expect(manager.getSnapshot()).toMatchObject({ phase: "idle", retries: 0, problem: null });
+    expect(manager.takeSend()).toMatchObject({ target: "run" });
+  });
+
+  it.each([["voice.signed_out", "signed_out"], ["voice.limit", "limit"], ["runtime.http_401", "failed"]])("doesn't repeat a request refused with %s", async (code, problem) => {
+    const { manager, api, onText } = dictation();
+    await manager.start(onText);
+    api.transcribe.mockClear();
+    api.transcribe.mockRejectedValueOnce({ code });
     await manager.finish();
+    expect(api.transcribe).toHaveBeenCalledTimes(1);
+    expect(manager.getSnapshot()).toMatchObject({ phase: "idle", problem, canRetry: true });
+  });
+
+  it("stops trying once cancelled", async () => {
+    vi.useFakeTimers();
+    const { manager, api, onText } = dictation();
+    await manager.start(onText);
+    api.transcribe.mockClear();
+    api.transcribe.mockRejectedValue(new TypeError("offline"));
+    const finishing = manager.finish();
+    await vi.advanceTimersByTimeAsync(0);
+    manager.cancel();
+    await throughRetries(finishing);
+    expect(api.transcribe).toHaveBeenCalledTimes(1);
+    expect(manager.getSnapshot()).toMatchObject({ phase: "idle", retries: 0, problem: null });
+  });
+
+  it("keeps a recording that couldn't be transcribed after every try", async () => {
+    vi.useFakeTimers();
+    const { manager, api, recording, onText } = dictation();
+    await manager.start(onText);
+    api.transcribe.mockClear();
+    api.transcribe.mockRejectedValue(new TypeError("offline"));
+    await throughRetries(manager.finish());
+    expect(api.transcribe).toHaveBeenCalledTimes(1 + VOICE_RETRIES);
     expect(manager.getSnapshot()).toMatchObject({ problem: "unreachable", canRetry: true });
+    api.transcribe.mockResolvedValue({ text: "Hello" });
     await manager.retry();
     expect(onText).toHaveBeenCalledWith("Hello");
     expect(recording.finish).toHaveBeenCalledTimes(1);
@@ -71,7 +152,7 @@ describe("dictation", () => {
 
   it.each([
     ["nothing was said", async () => ({ text: "" })],
-    ["the text couldn't be made", async () => { throw new TypeError("offline"); }],
+    ["the text couldn't be made", async () => { throw { code: "voice.signed_out" }; }],
   ])("doesn't send when %s", async (_case, answer) => {
     const { manager, api, onText } = dictation();
     await manager.start(onText);
@@ -144,7 +225,7 @@ describe("live voice", () => {
     expect(manager.getSnapshot().problem).toBeNull();
 
     await manager.start(onText);
-    api.transcribe.mockRejectedValueOnce(new Error("network"));
+    api.transcribe.mockRejectedValueOnce({ code: "voice.signed_out" });
     await manager.finish();
     await call.manager.start("run", "queue");
     call.manager.hangUp();
